@@ -113,9 +113,10 @@ export const BUILTIN_PRESETS_LIBRARY = {
   "MAIN BAZAR": mainBazarPreset
 };
 
-const STORAGE_KEY = 'adminPublishedCharts_v24';
+const STORAGE_KEY = 'adminPublishedCharts_v25';
 
 const POSSIBLE_STORAGE_KEYS = [
+  'adminPublishedCharts_v25',
   'adminPublishedCharts_v24',
   'adminPublishedCharts_v23',
   'adminPublishedCharts_v22',
@@ -137,7 +138,7 @@ const POSSIBLE_STORAGE_KEYS = [
 
 const REMOVED_CHARTS = new Set(["MADHUR DAY", "SRIDEVIIII", "KALYAN NIGHT", "RAJADHANI NIGHT", "SRIDEVI PANEL"]);
 
-const CURRENT_PRESET_BUILD_VERSION = 'v27_20261014_chart_update';
+const CURRENT_PRESET_BUILD_VERSION = 'v28_20261115_revert_chart_numbers';
 
 const getInitialCharts = () => {
   try {
