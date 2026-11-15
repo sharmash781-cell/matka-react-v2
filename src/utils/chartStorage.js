@@ -236,9 +236,7 @@ export const migrateLegacyCharts = (baseChartNamesSet) => {
               const cleanName = chartName.trim().toUpperCase();
               const chart = parsed[chartName];
               if (chart && chart.data && Array.isArray(chart.data)) {
-                if (baseChartNamesSet.has(cleanName)) {
-                  migratedEdits[cleanName] = chart;
-                } else {
+                if (!baseChartNamesSet.has(cleanName)) {
                   migratedCustom[cleanName] = chart;
                 }
               }
@@ -257,9 +255,7 @@ export const migrateLegacyCharts = (baseChartNamesSet) => {
             const cleanName = chartName.trim().toUpperCase();
             const chart = parsed[chartName];
             if (chart && chart.data && Array.isArray(chart.data)) {
-              if (baseChartNamesSet.has(cleanName)) {
-                migratedEdits[cleanName] = chart;
-              } else {
+              if (!baseChartNamesSet.has(cleanName)) {
                 migratedCustom[cleanName] = chart;
               }
             }

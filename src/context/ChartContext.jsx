@@ -123,14 +123,22 @@ const getInitialCharts = () => {
 
   const finalCharts = {};
 
-  // 2. Add base presets unless deleted
+  // 2. Add base presets unless deleted (base preset wins if it has more data or is newer than stale cache)
   Object.keys(BASE_CHARTS).forEach((name) => {
     const cleanName = name.trim().toUpperCase();
     if (!REMOVED_CHARTS.has(cleanName) && !deletedSet.has(cleanName)) {
-      if (modifiedPresets[cleanName] && modifiedPresets[cleanName].data) {
-        finalCharts[cleanName] = modifiedPresets[cleanName];
+      const baseChart = BASE_CHARTS[name];
+      const modChart = modifiedPresets[cleanName];
+      if (
+        modChart &&
+        modChart.data &&
+        Array.isArray(modChart.data) &&
+        modChart.data.length >= baseChart.data.length &&
+        new Date(modChart.updatedAt || 0).getTime() > new Date(baseChart.updatedAt || 0).getTime()
+      ) {
+        finalCharts[cleanName] = modChart;
       } else {
-        finalCharts[cleanName] = BASE_CHARTS[name];
+        finalCharts[cleanName] = baseChart;
       }
     }
   });
@@ -226,11 +234,26 @@ export const ChartProvider = ({ children }) => {
           Object.keys(idbCharts).forEach((name) => {
             const clean = name.trim().toUpperCase();
             if (!REMOVED_CHARTS.has(clean) && !deletedSet.has(clean)) {
-              const idbTime = new Date(idbCharts[name].updatedAt || 0).getTime();
-              const curTime = new Date(merged[clean]?.updatedAt || 0).getTime();
-              if (!merged[clean] || idbTime > curTime) {
-                merged[clean] = idbCharts[name];
-                hasNewFromIdb = true;
+              const idbChart = idbCharts[name];
+              const curChart = merged[clean];
+              if (BASE_CHART_NAMES.has(clean)) {
+                const baseChart = BASE_CHARTS[clean];
+                if (
+                  idbChart.data &&
+                  baseChart.data &&
+                  idbChart.data.length >= baseChart.data.length &&
+                  new Date(idbChart.updatedAt || 0).getTime() > new Date(baseChart.updatedAt || 0).getTime()
+                ) {
+                  merged[clean] = idbChart;
+                  hasNewFromIdb = true;
+                }
+              } else {
+                const idbTime = new Date(idbChart.updatedAt || 0).getTime();
+                const curTime = new Date(curChart?.updatedAt || 0).getTime();
+                if (!curChart || idbTime > curTime) {
+                  merged[clean] = idbChart;
+                  hasNewFromIdb = true;
+                }
               }
             }
           });
