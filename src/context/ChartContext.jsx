@@ -1,17 +1,28 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import publishedChartsData from '../data/published_charts.json';
-import srideviPreset from '../data/sridevi_preset.json';
 import starTaraMorningPreset from '../data/star_tara_morning_preset.json';
-
-import mainBazarPreset from '../data/main_bazar_preset.json';
+import srideviPreset from '../data/sridevi_preset.json';
+import timeBazarPreset from '../data/time_bazar_preset.json';
 import milanDayyPreset from '../data/milan_dayy_preset.json';
-import milanNighttPreset from '../data/milan_nightt_preset.json';
 import kalyanPreset from '../data/kalyan_preset.json';
 import srideviNightPreset from '../data/sridevi_night_preset.json';
 import sitaNightPreset from '../data/sita_night_preset.json';
-import timeBazarPreset from '../data/time_bazar_preset.json';
+import milanNighttPreset from '../data/milan_nightt_preset.json';
+import mainBazarPreset from '../data/main_bazar_preset.json';
 import srideviPanelPreset from '../data/sridevi_panel_preset.json';
 import { fetchLiveChartData } from '../utils/dpbossSync';
+import {
+  idbSaveChart,
+  idbDeleteChart,
+  idbGetAllCharts,
+  idbClearAll,
+  getStoredCustomCharts,
+  setStoredCustomCharts,
+  getStoredModifiedPresets,
+  setStoredModifiedPresets,
+  getDeletedChartNames,
+  setDeletedChartNames,
+  migrateLegacyCharts
+} from '../utils/chartStorage';
 
 const ChartContext = createContext();
 
@@ -76,7 +87,7 @@ export const calculateDiffTotal = (val) => {
   return ((10 - c) + o) % 10;
 };
 
-export const DEFAULT_PUBLISHED_CHARTS = {
+export const BASE_CHARTS = {
   "STAR TARA MORNING": starTaraMorningPreset,
   "SRIDEVI": srideviPreset,
   "TIME BAZAR": timeBazarPreset,
@@ -88,150 +99,51 @@ export const DEFAULT_PUBLISHED_CHARTS = {
   "MAIN BAZAR": mainBazarPreset
 };
 
-export const DEFAULT_PRESETS = {
-  "STAR TARA MORNING": starTaraMorningPreset,
-  "SRIDEVI": srideviPreset,
-  "TIME BAZAR": timeBazarPreset,
-  "MILAN DAYY": milanDayyPreset,
-  "KALYAN": kalyanPreset,
-  "SRIDEVI NIGHT": srideviNightPreset,
-  "SITA NIGHT": sitaNightPreset,
-  "MILAN NIGHTT": milanNighttPreset,
-  "MAIN BAZAR": mainBazarPreset
-};
+export const BASE_CHART_NAMES = new Set(Object.keys(BASE_CHARTS));
+
+export const DEFAULT_PUBLISHED_CHARTS = BASE_CHARTS;
+export const DEFAULT_PRESETS = BASE_CHARTS;
 
 export const BUILTIN_PRESETS_LIBRARY = {
-  "STAR TARA MORNING": starTaraMorningPreset,
-  "SRIDEVI": srideviPreset,
-  "SRIDEVI PANEL": srideviPanelPreset,
-  "TIME BAZAR": timeBazarPreset,
-  "MILAN DAYY": milanDayyPreset,
-  "KALYAN": kalyanPreset,
-  "SRIDEVI NIGHT": srideviNightPreset,
-  "SITA NIGHT": sitaNightPreset,
-  "MILAN NIGHTT": milanNighttPreset,
-  "MAIN BAZAR": mainBazarPreset
+  ...BASE_CHARTS,
+  "SRIDEVI PANEL": srideviPanelPreset
 };
-
-const STORAGE_KEY = 'adminPublishedCharts_v25';
-
-const POSSIBLE_STORAGE_KEYS = [
-  'adminPublishedCharts_v25',
-  'adminPublishedCharts_v24',
-  'adminPublishedCharts_v23',
-  'adminPublishedCharts_v22',
-  'adminPublishedCharts_v21',
-  'adminPublishedCharts_v20',
-  'adminPublishedCharts_v19',
-  'adminPublishedCharts_v18',
-  'adminPublishedCharts_v17',
-  'adminPublishedCharts_v16',
-  'adminPublishedCharts_v15',
-  'adminPublishedCharts_v14',
-  'adminPublishedCharts_v13',
-  'adminPublishedCharts_v12',
-  'adminPublishedCharts_v11',
-  'adminPublishedCharts_v10',
-  'userStoreCharts_v3',
-  'chartHistory'
-];
 
 const REMOVED_CHARTS = new Set(["MADHUR DAY", "SRIDEVIIII", "KALYAN NIGHT", "RAJADHANI NIGHT", "SRIDEVI PANEL"]);
 
-const CURRENT_PRESET_BUILD_VERSION = 'v28_20261115_revert_chart_numbers';
-
 const getInitialCharts = () => {
-  try {
-    const savedBuildVer = localStorage.getItem('matka_preset_build_version');
-    if (savedBuildVer !== CURRENT_PRESET_BUILD_VERSION) {
-      POSSIBLE_STORAGE_KEYS.forEach(key => {
-        try { localStorage.removeItem(key); } catch (e) { }
-      });
-      try { localStorage.removeItem('userCustomChartEdits'); } catch (e) { }
-      try { localStorage.setItem('matka_preset_build_version', CURRENT_PRESET_BUILD_VERSION); } catch (e) { }
-    }
-  } catch (e) { }
+  // 1. One-time legacy migration to preserve any old charts while cleaning up bloated keys
+  migrateLegacyCharts(BASE_CHART_NAMES);
 
-  const deletedSet = new Set();
-  try {
-    const savedDeleted = localStorage.getItem('deletedChartNames');
-    if (savedDeleted) {
-      const arr = JSON.parse(savedDeleted);
-      if (Array.isArray(arr)) {
-        arr.forEach(n => deletedSet.add(n.trim().toUpperCase()));
+  const deletedList = getDeletedChartNames();
+  const deletedSet = new Set(deletedList);
+
+  const modifiedPresets = getStoredModifiedPresets();
+  const customCharts = getStoredCustomCharts();
+
+  const finalCharts = {};
+
+  // 2. Add base presets unless deleted
+  Object.keys(BASE_CHARTS).forEach((name) => {
+    const cleanName = name.trim().toUpperCase();
+    if (!REMOVED_CHARTS.has(cleanName) && !deletedSet.has(cleanName)) {
+      if (modifiedPresets[cleanName] && modifiedPresets[cleanName].data) {
+        finalCharts[cleanName] = modifiedPresets[cleanName];
+      } else {
+        finalCharts[cleanName] = BASE_CHARTS[name];
       }
     }
-  } catch (e) { }
-
-  const baseCharts = {
-    "STAR TARA MORNING": starTaraMorningPreset,
-    "SRIDEVI": srideviPreset,
-    "TIME BAZAR": timeBazarPreset,
-    "MILAN DAYY": milanDayyPreset,
-    "KALYAN": kalyanPreset,
-    "SRIDEVI NIGHT": srideviNightPreset,
-    "SITA NIGHT": sitaNightPreset,
-    "MILAN NIGHTT": milanNighttPreset,
-    "MAIN BAZAR": mainBazarPreset
-  };
-
-  const finalCharts = { ...baseCharts };
-
-  POSSIBLE_STORAGE_KEYS.forEach((key) => {
-    try {
-      const saved = localStorage.getItem(key);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object') {
-          Object.keys(parsed).forEach((chartName) => {
-            const cleanName = chartName.trim().toUpperCase();
-            if (!REMOVED_CHARTS.has(cleanName) && !deletedSet.has(cleanName)) {
-              if (baseCharts[cleanName]) {
-                const storedChart = parsed[chartName];
-                const baseChart = baseCharts[cleanName];
-                const storedTime = new Date(storedChart?.updatedAt || 0).getTime();
-                const baseTime = new Date(baseChart?.updatedAt || 0).getTime();
-                if (storedTime > baseTime && storedChart?.data && storedChart.data.length >= baseChart.data.length) {
-                  finalCharts[cleanName] = storedChart;
-                }
-              } else {
-                if (parsed[chartName] && parsed[chartName].data) {
-                  finalCharts[cleanName] = parsed[chartName];
-                }
-              }
-            }
-          });
-        }
-      }
-    } catch (e) { }
   });
 
-  try {
-    const userEdits = localStorage.getItem('userCustomChartEdits');
-    if (userEdits) {
-      const parsedEdits = JSON.parse(userEdits);
-      if (parsedEdits && typeof parsedEdits === 'object') {
-        Object.keys(parsedEdits).forEach((chartName) => {
-          const cleanName = chartName.trim().toUpperCase();
-          if (!REMOVED_CHARTS.has(cleanName) && !deletedSet.has(cleanName)) {
-            if (baseCharts[cleanName]) {
-              const storedChart = parsedEdits[chartName];
-              const baseChart = baseCharts[cleanName];
-              const storedTime = new Date(storedChart?.updatedAt || 0).getTime();
-              const baseTime = new Date(baseChart?.updatedAt || 0).getTime();
-              if (storedTime > baseTime && storedChart?.data && storedChart.data.length >= baseChart.data.length) {
-                finalCharts[cleanName] = storedChart;
-              }
-            } else {
-              if (parsedEdits[chartName] && parsedEdits[chartName].data) {
-                finalCharts[cleanName] = parsedEdits[chartName];
-              }
-            }
-          }
-        });
+  // 3. Add custom charts created by the user
+  Object.keys(customCharts).forEach((name) => {
+    const cleanName = name.trim().toUpperCase();
+    if (!REMOVED_CHARTS.has(cleanName) && !deletedSet.has(cleanName)) {
+      if (customCharts[name] && customCharts[name].data) {
+        finalCharts[cleanName] = customCharts[name];
       }
     }
-  } catch (e) { }
+  });
 
   REMOVED_CHARTS.forEach((removedName) => {
     delete finalCharts[removedName];
@@ -286,7 +198,6 @@ export const ChartProvider = ({ children }) => {
   });
 
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(true);
-
   const [showAdminModal, setShowAdminModal] = useState(false);
 
   const loginAdmin = useCallback((passcode) => {
@@ -298,27 +209,48 @@ export const ChartProvider = ({ children }) => {
     setIsAdminLoggedIn(true);
   }, []);
 
+  // IndexedDB background sync on mount to ensure persistent storage durability
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(charts));
-      localStorage.setItem('userCustomChartEdits', JSON.stringify(charts));
-    } catch (e) { }
-  }, [charts]);
+    let isMounted = true;
+    (async () => {
+      try {
+        const idbCharts = await idbGetAllCharts();
+        if (!isMounted || !idbCharts || Object.keys(idbCharts).length === 0) return;
 
-  // Sync state when storage changes across windows/tabs
-  useEffect(() => {
-    const handleStorage = (e) => {
-      if (e.key === STORAGE_KEY && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (parsed && typeof parsed === 'object') {
-            setCharts(parsed);
-          }
-        } catch (err) { }
-      }
-    };
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
+        const deletedList = getDeletedChartNames();
+        const deletedSet = new Set(deletedList);
+        let hasNewFromIdb = false;
+
+        setCharts((prev) => {
+          const merged = { ...prev };
+          Object.keys(idbCharts).forEach((name) => {
+            const clean = name.trim().toUpperCase();
+            if (!REMOVED_CHARTS.has(clean) && !deletedSet.has(clean)) {
+              const idbTime = new Date(idbCharts[name].updatedAt || 0).getTime();
+              const curTime = new Date(merged[clean]?.updatedAt || 0).getTime();
+              if (!merged[clean] || idbTime > curTime) {
+                merged[clean] = idbCharts[name];
+                hasNewFromIdb = true;
+              }
+            }
+          });
+          return merged;
+        });
+
+        if (hasNewFromIdb) {
+          const currentCustom = getStoredCustomCharts();
+          const updatedCustom = { ...currentCustom };
+          Object.keys(idbCharts).forEach((name) => {
+            const clean = name.trim().toUpperCase();
+            if (!BASE_CHART_NAMES.has(clean) && !deletedSet.has(clean)) {
+              updatedCustom[clean] = idbCharts[name];
+            }
+          });
+          setStoredCustomCharts(updatedCustom);
+        }
+      } catch (e) { }
+    })();
+    return () => { isMounted = false; };
   }, []);
 
   // Check URL Hash for shared published chart code on mobile/desktop mount
@@ -328,14 +260,15 @@ export const ChartProvider = ({ children }) => {
         const hashData = window.location.hash.replace('#share=', '');
         const decoded = JSON.parse(decodeURIComponent(hashData));
         if (decoded && typeof decoded === 'object') {
-          setCharts(prev => {
-            const merged = { ...prev, ...decoded };
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-            return merged;
+          Object.keys(decoded).forEach((name) => {
+            const item = decoded[name];
+            if (item && item.data) {
+              saveChart(name, item.rows || item.data.length, item.cols || (item.data[0] ? item.data[0].length : 7), item.data, item.chartType, item.dates);
+            }
           });
           const keys = Object.keys(decoded);
           if (keys.length > 0) {
-            setActiveChartName(keys[0]);
+            setActiveChartName(keys[0].trim().toUpperCase());
           }
         }
       }
@@ -354,58 +287,62 @@ export const ChartProvider = ({ children }) => {
     } catch (e) { }
   }, [customAIPatterns]);
 
-  useEffect(() => {
-    if (charts && Object.keys(charts).length > 0) {
-      try {
-        POSSIBLE_STORAGE_KEYS.forEach((key) => {
-          localStorage.setItem(key, JSON.stringify(charts));
-        });
-      } catch (e) { }
-    }
-  }, [charts]);
-
   const saveChart = useCallback((name, rows, cols, data, chartType = 'jodi', dates = []) => {
-    const cleanName = name.trim().toUpperCase() || 'CUSTOM CHART';
+    const cleanName = (name || '').trim().toUpperCase() || 'CUSTOM CHART';
     const isPanaType = chartType === 'pana' || cleanName.includes('PANA') || cleanName.includes('PANEL') ||
       (data && data.some(row => row && row.some(c => c && c.val && c.val.includes('-'))));
 
     const finalRows = Math.max(parseInt(rows) || 0, data ? data.length : 500);
     const finalCols = parseInt(cols) || (data && data[0] ? data[0].length : 7);
 
-    // If user re-creates a deleted chart, remove it from deletedChartNames
+    // If user creates a previously deleted chart, remove from deleted list
     try {
-      const savedDeleted = localStorage.getItem('deletedChartNames');
-      if (savedDeleted) {
-        const arr = JSON.parse(savedDeleted);
-        if (Array.isArray(arr)) {
-          const updatedArr = arr.filter(n => n.trim().toUpperCase() !== cleanName);
-          localStorage.setItem('deletedChartNames', JSON.stringify(updatedArr));
-        }
+      const deleted = getDeletedChartNames();
+      if (deleted.includes(cleanName)) {
+        setDeletedChartNames(deleted.filter(n => n !== cleanName));
       }
     } catch (e) { }
 
+    const newChartObj = {
+      name: cleanName,
+      rows: finalRows,
+      cols: finalCols,
+      chartType: isPanaType ? 'pana' : (chartType || 'jodi'),
+      updatedAt: new Date().toISOString(),
+      data: data || [],
+      dates: (dates && dates.length > 0) ? dates : []
+    };
+
+    // 1. Update React memory state
     setCharts((prevCharts) => {
       const existing = prevCharts[cleanName] || {};
-      const updated = {
-        ...prevCharts,
-        [cleanName]: {
-          ...existing,
-          rows: finalRows,
-          cols: finalCols,
-          chartType: isPanaType ? 'pana' : (chartType || 'jodi'),
-          updatedAt: new Date().toISOString(),
-          data: data || [],
-          dates: (dates && dates.length > 0) ? dates : (existing.dates || [])
-        }
+      const updatedChart = {
+        ...existing,
+        ...newChartObj,
+        dates: (dates && dates.length > 0) ? dates : (existing.dates || [])
       };
-      try {
-        POSSIBLE_STORAGE_KEYS.forEach((key) => {
-          localStorage.setItem(key, JSON.stringify(updated));
-        });
-        localStorage.setItem('userCustomChartEdits', JSON.stringify(updated));
-      } catch (e) { }
-      return updated;
+      return {
+        ...prevCharts,
+        [cleanName]: updatedChart
+      };
     });
+
+    // 2. Synchronous LocalStorage save (lightweight: only custom charts / edits, NEVER bloating presets!)
+    try {
+      if (BASE_CHART_NAMES.has(cleanName)) {
+        const mod = getStoredModifiedPresets();
+        mod[cleanName] = newChartObj;
+        setStoredModifiedPresets(mod);
+      } else {
+        const custom = getStoredCustomCharts();
+        custom[cleanName] = newChartObj;
+        setStoredCustomCharts(custom);
+      }
+    } catch (e) { }
+
+    // 3. Asynchronous IndexedDB save (unlimited quota, durable across browser restarts)
+    idbSaveChart(cleanName, newChartObj);
+
     setActiveChartName(cleanName);
   }, []);
 
@@ -424,18 +361,9 @@ export const ChartProvider = ({ children }) => {
       };
     }
 
-    setCharts(prev => {
-      const updated = {
-        ...prev,
-        [syncedData.name]: syncedData
-      };
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-      } catch (e) { }
-      return updated;
-    });
+    saveChart(chartName, syncedData.rows, syncedData.cols, syncedData.data, syncedData.chartType || 'jodi', syncedData.dates || []);
     return syncedData;
-  }, [activeChartName]);
+  }, [activeChartName, saveChart]);
 
   const [recentlyDeleted, setRecentlyDeleted] = useState(() => {
     try {
@@ -455,7 +383,7 @@ export const ChartProvider = ({ children }) => {
   }, [recentlyDeleted]);
 
   const deleteChart = useCallback((name) => {
-    const cleanName = name.trim().toUpperCase();
+    const cleanName = (name || '').trim().toUpperCase();
 
     setCharts((prevCharts) => {
       const chartToDeleteObj = prevCharts[cleanName];
@@ -478,37 +406,6 @@ export const ChartProvider = ({ children }) => {
       const updated = { ...prevCharts };
       delete updated[cleanName];
 
-      // Record deletion so page refresh won't restore base presets
-      try {
-        const savedDeleted = localStorage.getItem('deletedChartNames');
-        const arr = savedDeleted ? JSON.parse(savedDeleted) : [];
-        const set = new Set(Array.isArray(arr) ? arr : []);
-        set.add(cleanName);
-        localStorage.setItem('deletedChartNames', JSON.stringify(Array.from(set)));
-      } catch (e) { }
-
-      // Purge deleted chart from all storage keys
-      try {
-        POSSIBLE_STORAGE_KEYS.forEach((key) => {
-          const saved = localStorage.getItem(key);
-          if (saved) {
-            const parsed = JSON.parse(saved);
-            if (parsed && typeof parsed === 'object' && parsed[cleanName]) {
-              delete parsed[cleanName];
-              localStorage.setItem(key, JSON.stringify(parsed));
-            }
-          }
-        });
-        const userEdits = localStorage.getItem('userCustomChartEdits');
-        if (userEdits) {
-          const parsed = JSON.parse(userEdits);
-          if (parsed && typeof parsed === 'object' && parsed[cleanName]) {
-            delete parsed[cleanName];
-            localStorage.setItem('userCustomChartEdits', JSON.stringify(parsed));
-          }
-        }
-      } catch (e) { }
-
       const keys = Object.keys(updated);
       if (keys.length > 0) {
         setActiveChartName(keys[0]);
@@ -517,10 +414,28 @@ export const ChartProvider = ({ children }) => {
       }
       return updated;
     });
+
+    try {
+      const deleted = getDeletedChartNames();
+      if (!deleted.includes(cleanName)) {
+        setDeletedChartNames([...deleted, cleanName]);
+      }
+      if (BASE_CHART_NAMES.has(cleanName)) {
+        const mod = getStoredModifiedPresets();
+        delete mod[cleanName];
+        setStoredModifiedPresets(mod);
+      } else {
+        const custom = getStoredCustomCharts();
+        delete custom[cleanName];
+        setStoredCustomCharts(custom);
+      }
+    } catch (e) { }
+
+    idbDeleteChart(cleanName);
   }, []);
 
   const restoreDeletedChart = useCallback((name) => {
-    const cleanName = name.trim().toUpperCase();
+    const cleanName = (name || '').trim().toUpperCase();
     const targetChart = recentlyDeleted[cleanName] || BUILTIN_PRESETS_LIBRARY[cleanName];
     if (!targetChart) return false;
 
@@ -541,14 +456,8 @@ export const ChartProvider = ({ children }) => {
     });
 
     try {
-      const savedDeleted = localStorage.getItem('deletedChartNames');
-      if (savedDeleted) {
-        const arr = JSON.parse(savedDeleted);
-        if (Array.isArray(arr)) {
-          const updatedArr = arr.filter(n => n.trim().toUpperCase() !== cleanName);
-          localStorage.setItem('deletedChartNames', JSON.stringify(updatedArr));
-        }
-      }
+      const deleted = getDeletedChartNames();
+      setDeletedChartNames(deleted.filter(n => n !== cleanName));
     } catch (e) { }
 
     setActiveChartName(cleanName);
@@ -556,7 +465,7 @@ export const ChartProvider = ({ children }) => {
   }, [recentlyDeleted, saveChart]);
 
   const permanentDeleteFromTrash = useCallback((name) => {
-    const cleanName = name.trim().toUpperCase();
+    const cleanName = (name || '').trim().toUpperCase();
     setRecentlyDeleted((prev) => {
       const updated = { ...prev };
       delete updated[cleanName];
@@ -566,7 +475,7 @@ export const ChartProvider = ({ children }) => {
   }, []);
 
   const importPresetChart = useCallback((presetName) => {
-    const cleanName = presetName.trim().toUpperCase();
+    const cleanName = (presetName || '').trim().toUpperCase();
     const presetObj = BUILTIN_PRESETS_LIBRARY[cleanName];
     if (!presetObj) return false;
 
@@ -580,14 +489,8 @@ export const ChartProvider = ({ children }) => {
     );
 
     try {
-      const savedDeleted = localStorage.getItem('deletedChartNames');
-      if (savedDeleted) {
-        const arr = JSON.parse(savedDeleted);
-        if (Array.isArray(arr)) {
-          const updatedArr = arr.filter(n => n.trim().toUpperCase() !== cleanName);
-          localStorage.setItem('deletedChartNames', JSON.stringify(updatedArr));
-        }
-      }
+      const deleted = getDeletedChartNames();
+      setDeletedChartNames(deleted.filter(n => n !== cleanName));
     } catch (e) { }
 
     setActiveChartName(cleanName);
@@ -595,21 +498,33 @@ export const ChartProvider = ({ children }) => {
   }, [saveChart]);
 
   const resetToDefaultCharts = useCallback(() => {
-    setCharts({});
-    setActiveChartName("MY NEW CHART");
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({}));
+      setStoredCustomCharts({});
+      setStoredModifiedPresets({});
+      setDeletedChartNames([]);
+      localStorage.removeItem('recentlyDeletedCharts');
     } catch (e) { }
+    idbClearAll();
+    const defaults = {};
+    Object.keys(BASE_CHARTS).forEach(k => {
+      if (!REMOVED_CHARTS.has(k)) {
+        defaults[k] = BASE_CHARTS[k];
+      }
+    });
+    setCharts(defaults);
+    setActiveChartName("MAIN BAZAR");
   }, []);
 
   const clearAllCharts = useCallback(() => {
     setCharts({});
     setActiveChartName("MY NEW CHART");
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({}));
-      localStorage.removeItem('chartHistory');
-      localStorage.removeItem('matkaCharts');
+      setStoredCustomCharts({});
+      setStoredModifiedPresets({});
+      setDeletedChartNames(Array.from(BASE_CHART_NAMES));
+      localStorage.removeItem('recentlyDeletedCharts');
     } catch (e) { }
+    idbClearAll();
   }, []);
 
   const saveCustomAIPattern = useCallback((pattern) => {
@@ -670,18 +585,19 @@ export const ChartProvider = ({ children }) => {
 
   const trainAIModel = useCallback((chartName, epochs = 100, learningRate = 0.05) => {
     const chart = charts[chartName];
-    if (!chart) return null;
+    if (!chart || !chart.data) return null;
 
     let totalCells = 0;
     let redPairsCount = 0;
     let conditionMatches = 0;
 
     chart.data.forEach((row, r) => {
+      if (!Array.isArray(row)) return;
       row.forEach((cell, c) => {
-        if (cell.val && /^\d{2}$/.test(cell.val)) {
+        if (cell && cell.val && /^\d{2}$/.test(cell.val)) {
           totalCells++;
           if (isRedPair(cell.val)) redPairsCount++;
-          if (r > 0 && chart.data[r - 1][c]?.val) {
+          if (r > 0 && chart.data[r - 1] && chart.data[r - 1][c]?.val) {
             const prevVal = chart.data[r - 1][c].val;
             if (calculateCN(prevVal) === calculateTotal(cell.val)) conditionMatches++;
           }

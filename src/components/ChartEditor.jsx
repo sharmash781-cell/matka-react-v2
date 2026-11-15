@@ -115,7 +115,9 @@ export const ChartEditor = () => {
     setNameInput(newName);
     setRowsInput(500);
     setColsInput(7);
-    initEmptyGrid(500, 7);
+    const emptyGrid = Array.from({ length: 500 }, () => Array.from({ length: 7 }, () => ({ val: '' })));
+    setGrid(emptyGrid);
+    saveChart(newName, 500, 7, emptyGrid);
     setSaveSuccessMsg(`Created blank grid for "${newName}". Fill numbers & click Save to Store!`);
     setTimeout(() => setSaveSuccessMsg(''), 4000);
   };

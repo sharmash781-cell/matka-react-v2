@@ -30,7 +30,8 @@ export const ChartStore = () => {
     setActiveTab(targetTab);
   };
 
-  const handleCreateNew = () => {
+  const handleCreateNew = (e) => {
+    if (e && e.preventDefault) e.preventDefault();
     const cleanName = newName.trim().toUpperCase();
     if (!cleanName) return;
     const r = Math.max(1, parseInt(newRows) || 500);
@@ -155,27 +156,25 @@ export const ChartStore = () => {
           </button>
 
           <button
-            onClick={() => {
-              setActiveChartName("MY NEW CHART");
-              setActiveTab('editor');
-            }}
+            onClick={() => setShowNewForm(prev => !prev)}
             className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2 rounded-xl text-xs font-black shadow-md transition-all active:scale-95 shrink-0"
           >
-            <PlusCircle className="w-4 h-4" /> + Create New Chart
+            <PlusCircle className="w-4 h-4" /> {showNewForm ? 'Cancel' : '+ Create New Chart'}
           </button>
         </div>
       </div>
 
       {/* New Chart Form */}
       {showNewForm && (
-        <div className="bg-slate-900 border-2 border-emerald-500/80 rounded-2xl p-4 space-y-3 shadow-2xl animate-fadeIn">
+        <form onSubmit={handleCreateNew} className="bg-slate-900 border-2 border-emerald-500/80 rounded-2xl p-4 space-y-3 shadow-2xl animate-fadeIn">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-black text-emerald-400 uppercase tracking-wider">➕ Create New Blank Chart</h3>
-            <button onClick={() => setShowNewForm(false)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+            <button type="button" onClick={() => setShowNewForm(false)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
           </div>
           <div className="flex flex-col gap-2.5">
             <input
               type="text"
+              autoFocus
               placeholder="ENTER CHART NAME (e.g. KALYAN NIGHT)"
               value={newName}
               onChange={(e) => setNewName(e.target.value.toUpperCase())}
@@ -188,13 +187,13 @@ export const ChartStore = () => {
               <label className="text-[10px] text-slate-400 font-bold ml-1">COLS:</label>
               <input type="number" value={newCols} onChange={(e) => setNewCols(e.target.value)}
                 className="w-14 bg-slate-950 border border-slate-700 text-white font-mono font-bold text-center py-1.5 rounded-lg text-xs" />
-              <button onClick={handleCreateNew}
+              <button type="submit"
                 className="ml-auto bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-black shadow-md transition-all active:scale-95">
                 Create &amp; Open Grid
               </button>
             </div>
           </div>
-        </div>
+        </form>
       )}
 
       {/* Chart Cards or Clean Empty State */}
@@ -211,10 +210,7 @@ export const ChartStore = () => {
           </div>
           <div className="flex items-center justify-center gap-2.5 flex-wrap pt-2">
             <button
-              onClick={() => {
-                setActiveChartName("MY NEW CHART");
-                setActiveTab('editor');
-              }}
+              onClick={() => setShowNewForm(true)}
               className="bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-black px-5 py-2.5 rounded-xl text-xs shadow-lg transition-all active:scale-95 inline-flex items-center gap-1.5"
             >
               <PlusCircle className="w-4 h-4" /> + Create First Chart
