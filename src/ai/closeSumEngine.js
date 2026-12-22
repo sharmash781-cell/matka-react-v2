@@ -47,8 +47,14 @@ export function computeCloseSumSignal(seq) {
   const accuracy = checks ? (hits / checks) * 100 : 0;
 
   let nextTotal = null;
+  let prevClose1 = null;
+  let prevClose2 = null;
+  let rawSum = null;
   if (seq.length >= 2) {
-    nextTotal = (closeDigit(seq[seq.length - 1]) + closeDigit(seq[seq.length - 2])) % 10;
+    prevClose1 = closeDigit(seq[seq.length - 1]);
+    prevClose2 = closeDigit(seq[seq.length - 2]);
+    rawSum = prevClose1 + prevClose2;
+    nextTotal = rawSum % 10;
   }
 
   // Historical frequency of each jodi inside each total bucket (for ranking).
@@ -64,6 +70,9 @@ export function computeCloseSumSignal(seq) {
     hits,
     checks,
     nextTotal,
+    prevClose1,
+    prevClose2,
+    rawSum,
     sampleSize: seq.length,
     totalJodiFreq
   };

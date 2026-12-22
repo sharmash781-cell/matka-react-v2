@@ -2788,6 +2788,20 @@ export const SrideviPredictor = () => {
             </div>
           </div>
 
+          {/* Close-Sum EXACT TOTAL banner */}
+          {predictionResult.closeSum && predictionResult.closeSum.nextTotal !== null && (
+            <div className="flex justify-center items-center my-1">
+              <div className="bg-gradient-to-r from-emerald-950 via-slate-900 to-emerald-950 border border-emerald-500/60 px-5 py-2.5 rounded-2xl shadow-xl flex flex-wrap items-center justify-center gap-3">
+                <span className="text-emerald-400 font-black uppercase tracking-wider text-xs">Close-Sum Exact Total</span>
+                <span className="text-slate-600">&bull;</span>
+                <span className="text-3xl font-black text-emerald-300 leading-none">{predictionResult.closeSum.nextTotal}</span>
+                <span className="text-[10px] font-mono text-slate-400">
+                  close {predictionResult.closeSum.prevClose1} + {predictionResult.closeSum.prevClose2} = {predictionResult.closeSum.rawSum} -&gt; {predictionResult.closeSum.nextTotal} | rule hit {predictionResult.closeSum.accuracy}%
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Key Digit Probability Heatmap Pills (Top 3 Digits) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="glass-panel p-5 rounded-2xl border border-emerald-500/30 space-y-2">
