@@ -9,7 +9,8 @@ export const DPBOSS_URL_MAP = {
   "MILAN DAY": "https://dpboss.tax/jodi-chart-record/milan-day.php",
   "MILAN DAYY": "https://dpboss.tax/jodi-chart-record/milan-day.php",
   "MILAN NIGHT": "https://dpboss.tax/jodi-chart-record/milan-night.php",
-  "MILAN NIGHTT": "https://dpboss.tax/jodi-chart-record/milan-night.php"
+  "MILAN NIGHTT": "https://dpboss.tax/jodi-chart-record/milan-night.php",
+  "RAJADHANI NIGHT": "https://dpboss.tax/jodi-chart-record/rajadhani-night.php"
 };
 
 export const GITHUB_RAW_MAP = {
@@ -23,7 +24,8 @@ export const GITHUB_RAW_MAP = {
   "MILAN DAY": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/milan_dayy_preset.json",
   "MILAN DAYY": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/milan_dayy_preset.json",
   "MILAN NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/milan_nightt_preset.json",
-  "MILAN NIGHTT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/milan_nightt_preset.json"
+  "MILAN NIGHTT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/milan_nightt_preset.json",
+  "RAJADHANI NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/raja_dhani_night_preset.json"
 };
 
 export const parseDpbossHtml = (htmlText, cleanName) => {
