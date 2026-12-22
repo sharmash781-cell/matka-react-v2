@@ -2911,6 +2911,22 @@ export const MainBazarPredictor = () => {
     }
 
     const executionTime = (performance.now() - startTime).toFixed(2);
+    // --- MAIN BAZAR LUCKY DIGITS BOOST ---
+    // In Main Bazar, open/close often consists of digits {1,6,2,7}
+    // (cut pairs: 1-6, 2-7). Gives a small edge to jodis containing any of these.
+    const LUCKY_DIGITS = new Set(['1', '2', '6', '7']);
+    for (const [jodi, score] of Object.entries(candidateScores)) {
+      if (!/^\d{2}$/.test(jodi)) continue;
+      const d1 = jodi[0], d2 = jodi[1];
+      if (LUCKY_DIGITS.has(d1) || LUCKY_DIGITS.has(d2)) {
+        candidateScores[jodi] = score + 30;
+        if (!candidateLogs[jodi]) candidateLogs[jodi] = [];
+        candidateLogs[jodi].push({
+          points: 30,
+          reason: `⭐ [MAIN BAZAR LUCKY DIGITS] jodi ${jodi} → edge +30pts for ${d1}${d2} containing ${LUCKY_DIGITS.has(d1) || LUCKY_DIGITS.has(d2) ? 'lucky digit' : ''}`
+        });
+      }
+    }
     const sorted = Object.entries(candidateScores).sort((a, b) => b[1] - a[1]);
 
     if (sorted.length === 0) {
