@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useChart, isRedPair, RED_PAIRS } from '../context/ChartContext';
+import { extractSequenceUpTo, computeCloseSumSignal } from '../ai/closeSumEngine';
 import { Zap, Trophy, Brain, Sparkles, Play, Clock, Flame, Palette, Link2 } from 'lucide-react';
 
 
@@ -2716,6 +2717,28 @@ export const TimeBazarPredictor = () => {
       }
     }
 
+    // --- CLOSE-SUM TOTAL ENGINE : total(n) = (close(n-1) + close(n-2)) % 10 ---
+    let closeSumInfo = null;
+    try {
+      const csSeq = extractSequenceUpTo(grid, targetRowIdx, colVal);
+      const csRes = computeCloseSumSignal(csSeq);
+      if (csRes && csRes.nextTotal !== null) {
+        closeSumInfo = csRes;
+        const csFreq = csRes.totalJodiFreq[csRes.nextTotal] || {};
+        for (let csO = 0; csO <= 9; csO++) {
+          const csC = (csRes.nextTotal - csO + 10) % 10;
+          const csJ = `${csO}${csC}`;
+          addPoints(
+            csJ,
+            180,
+            activeModel.columnWeight * (csFreq[csJ] ? 2.2 : 1.5),
+            1.0,
+            `Close-Sum Engine: close(n-1)+close(n-2) mod 10 = ${csRes.nextTotal} (rule hit ${csRes.accuracy}% over ${csRes.checks} checks)`
+          );
+        }
+      }
+    } catch (csErr) { closeSumInfo = null; }
+
     // Calculate aggregated probabilities for Open, Close, and Total digits
     const openScores = Array(10).fill(0);
     const closeScores = Array(10).fill(0);
@@ -2751,13 +2774,24 @@ export const TimeBazarPredictor = () => {
       .sort((a, b) => b.prob - a.prob)
       .slice(0, 3);
 
-    const topTotals = totalScores
+    const topTotalsRaw = totalScores
       .map((score, digit) => ({
         digit,
         prob: ((score / sumTotal) * 100).toFixed(1)
       }))
       .sort((a, b) => b.prob - a.prob)
       .slice(0, 2);
+
+    let topTotals = topTotalsRaw;
+    if (closeSumInfo && closeSumInfo.nextTotal !== null) {
+      const ruleEntry = {
+        digit: closeSumInfo.nextTotal,
+        prob: ((totalScores[closeSumInfo.nextTotal] / sumTotal) * 100).toFixed(1),
+        isCloseSumRule: true
+      };
+      const ruleOthers = topTotalsRaw.filter(t => Number(t.digit) !== closeSumInfo.nextTotal).slice(0, 1);
+      topTotals = [ruleEntry, ...ruleOthers];
+    }
 
     const executionTime = (performance.now() - startTime).toFixed(2);
     const sorted = Object.entries(candidateScores).sort((a, b) => b[1] - a[1]);
@@ -2796,6 +2830,7 @@ export const TimeBazarPredictor = () => {
       topOpens,
       topCloses,
       topTotals,
+      closeSum: closeSumInfo,
       totalEvaluatedPaths,
       targetRowDisplay: targetRow,
       targetColDisplay: targetCol,
@@ -3018,9 +3053,17 @@ export const TimeBazarPredictor = () => {
                   <div key={i} className="relative bg-slate-900/90 border border-amber-500/40 p-2.5 rounded-xl text-center">
                     <span className="block text-3xl font-black text-amber-300">{item.digit}</span>
                     <span className="absolute bottom-0.5 left-1.5 text-[9px] font-mono text-slate-400">{item.prob}%</span>
+                    {item.isCloseSumRule && (
+                      <span className="absolute -top-1.5 right-1 text-[8px] font-mono font-bold text-emerald-400">RULE</span>
+                    )}
                   </div>
                 ))}
               </div>
+              {predictionResult.closeSum && predictionResult.closeSum.nextTotal !== null && (
+                <p className="text-[9px] font-mono text-slate-400 leading-tight">
+                  Close-Sum Engine: total <span className="text-amber-300 font-bold">{predictionResult.closeSum.nextTotal}</span> | rule hit {predictionResult.closeSum.accuracy}% ({predictionResult.closeSum.hits}/{predictionResult.closeSum.checks})
+                </p>
+              )}
             </div>
           </div>
 
