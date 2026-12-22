@@ -312,6 +312,95 @@ export function computeAnyPairCloseSignal(seq) {
   };
 }
 
+// Open/Close Pair Sum -> Open or Close Engine
+//
+// Any digit (open or close) of the jodi 2 steps back PLUS any digit
+// (open or close) of the jodi 1 step back gives the OPEN or CLOSE digit
+// of the next jodi. Same or opposite (+5 / cut) is allowed.
+//
+// User examples:
+//   45(open 4) & 32(open 3) => 4+3 = 7 => opposite 2 => close of 72 is 2  ✔
+//   18(open 1) & 49(open 4) => 1+4 = 5 => opposite 0 => close would be 0  ✔
+//
+// Tries Open+Open, Close+Close, Open+Close, Close+Open and targets both
+// Open and Close, using the variant with the best historical hit rate.
+export function computeOpenClosePairSumSignal(seq) {
+  const openOf = (j) => parseInt(j[0], 10);
+  const combos = [
+    { key: 'OO', label: 'Open+Open', calc: (a, b) => (openOf(a) + openOf(b)) % 10 },
+    { key: 'CC', label: 'Close+Close', calc: (a, b) => (closeDigit(a) + closeDigit(b)) % 10 },
+    { key: 'OC', label: 'Open+Close', calc: (a, b) => (openOf(a) + closeDigit(b)) % 10 },
+    { key: 'CO', label: 'Close+Open', calc: (a, b) => (closeDigit(a) + openOf(b)) % 10 }
+  ];
+  const targets = [
+    { key: 'open', label: 'Open', read: (j) => openOf(j) },
+    { key: 'close', label: 'Close', read: (j) => closeDigit(j) }
+  ];
+
+  const stats = {};
+  const variants = [];
+  for (const cb of combos) {
+    for (const tg of targets) {
+      const id = `${cb.key}->${tg.key}`;
+      stats[id] = { hits: 0, checks: 0 };
+      variants.push({ id, combo: cb, target: tg });
+    }
+  }
+
+  for (let i = 2; i < seq.length; i++) {
+    const older = seq[i - 2];
+    const newer = seq[i - 1];
+    for (const v of variants) {
+      const p = v.combo.calc(older, newer);
+      const t = v.target.read(seq[i]);
+      if (t === p || t === (p + 5) % 10) stats[v.id].hits++;
+      stats[v.id].checks++;
+    }
+  }
+
+  const pct = (s) => (s.checks ? Math.round((s.hits / s.checks) * 1000) / 10 : 0);
+
+  const results = variants.map((v) => {
+    let nextDigit = null;
+    let opposite = null;
+    if (seq.length >= 2) {
+      nextDigit = v.combo.calc(seq[seq.length - 2], seq[seq.length - 1]);
+      opposite = (nextDigit + 5) % 10;
+    }
+    return {
+      id: v.id,
+      comboKey: v.combo.key,
+      comboLabel: v.combo.label,
+      targetKey: v.target.key,
+      targetLabel: v.target.label,
+      accuracy: pct(stats[v.id]),
+      hits: stats[v.id].hits,
+      checks: stats[v.id].checks,
+      nextDigit,
+      opposite
+    };
+  });
+
+  let best = results[0];
+  for (const r of results) {
+    if (r.accuracy > best.accuracy) best = r;
+  }
+
+  return {
+    accuracy: best.accuracy,
+    hits: best.hits,
+    checks: best.checks,
+    bestId: best.id,
+    bestLabel: `${best.comboLabel} -> ${best.targetLabel}`,
+    targetKey: best.targetKey,
+    targetLabel: best.targetLabel,
+    nextDigit: best.nextDigit,
+    opposite: best.opposite,
+    results,
+    sampleSize: seq.length
+  };
+}
+
 // Any-Pair Sum -> Down (next) Open or Close Engine (2-column chart picture):
 //   Take the two jodis before the target cell. Any digit (open or close)
 //   of the older jodi PLUS any digit (open or close) of the newer jodi
