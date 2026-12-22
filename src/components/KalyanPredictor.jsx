@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useChart, isRedPair, RED_PAIRS } from '../context/ChartContext';
 import { Zap, Trophy, Brain, Sparkles, Play, Clock, Flame, Palette, Link2 } from 'lucide-react';
+import { computeSrideviPrediction, getCutDigit } from '../ai/srideviEngine';
 
 
 const LOOKBACK_WINDOW = 120; // Rolling lookback window for optimal performance
@@ -91,6 +92,53 @@ export const KalyanPredictor = () => {
     let cellCountScanned = 0;
     let customVisualRulesApplied = 0;
     let openToOpenHarmonicScansApplied = 0;
+
+    // --- BAYESIAN MARKOV PASS (Sridevi-style) for robust Open + Close "Pass" ---
+    let bayesianOtcPool = [];
+    let bayesianTriCross = null;
+    let bayesianLag1Open = null;
+    let bayesianLag1Jodi = null;
+    let bayesianTopOpens = [];
+    let bayesianTopCloses = [];
+    let bayesianTop5 = [];
+    try {
+      const bayesResult = computeSrideviPrediction({
+        grid,
+        cols: activeChart.cols || 7,
+        chartName: activeChartName,
+        targetRow,
+        targetCol,
+        activeModel,
+        customAIPatterns: customAIPatterns || []
+      });
+      bayesianOtcPool = bayesResult.otc4PoolDigits || [];
+      bayesianTriCross = bayesResult.triCrossDigit;
+      bayesianLag1Open = bayesResult.lag1OpenAnchor;
+      bayesianLag1Jodi = bayesResult.lag1JodiAnchor;
+      bayesianTopOpens = bayesResult.topOpens || [];
+      bayesianTopCloses = bayesResult.topCloses || [];
+      bayesianTop5 = bayesResult.top5 || [];
+
+      // Blend Bayesian Markov scores into the Kalyan ensemble pool (weighted, recency-decayed by rank)
+      bayesianTop5.forEach(([jodi, score], idx) => {
+        const rankWeight = Math.max(0.35, 1 - idx * 0.18);
+        addPoints(
+          jodi,
+          Math.round(score * 0.55 * rankWeight),
+          activeModel.conditionWeight,
+          1.0,
+          `[BAYESIAN MARKOV] Lag-1/2 Open->Open + Open->Close coupling (Rank #${idx + 1})`
+        );
+      });
+
+      // Boost OTC pool digits directly across their open/close sweep for a cleaner "pass"
+      bayesianOtcPool.forEach((d) => {
+        for (let k = 0; k < 10; k++) {
+          addPoints(`${d}${k}`, 6, activeModel.columnWeight, 1.0, `[OTC POOL] High-probability Open digit ${d} from 4-digit pool`);
+          addPoints(`${k}${d}`, 4, activeModel.rowWeight, 1.0, `[OTC POOL] High-probability Close digit ${d} from 4-digit pool`);
+        }
+      });
+    } catch (e) { /* Bayesian pass is additive; never break the Kalyan ensemble */ }
 
     const startRowIdx = Math.max(0, targetRowIdx - LOOKBACK_WINDOW);
 
@@ -2715,7 +2763,13 @@ export const KalyanPredictor = () => {
       totalEvaluatedPaths,
       targetRowDisplay: targetRow,
       targetColDisplay: targetCol,
-      colHeaderDisplay: COL_HEADERS[colVal] || `Col ${targetCol}`
+      colHeaderDisplay: COL_HEADERS[colVal] || `Col ${targetCol}`,
+      otc4PoolDigits: bayesianOtcPool,
+      triCrossDigit: bayesianTriCross,
+      lag1OpenAnchor: bayesianLag1Open,
+      lag1JodiAnchor: bayesianLag1Jodi,
+      bayesianTopOpens,
+      bayesianTopCloses
     });
   };
 
@@ -2792,6 +2846,69 @@ export const KalyanPredictor = () => {
       {/* Results Output */}
       {predictionResult && (
         <div className="space-y-6 animate-fadeIn">
+          {/* Empirical 4-Digit OTC Pool & Lag-1 Anchor Banner (Bayesian Markov) */}
+          {predictionResult.otc4PoolDigits && predictionResult.otc4PoolDigits.length > 0 && (
+            <div className="glass-panel p-5 md:p-6 rounded-3xl border border-amber-500/40 bg-gradient-to-r from-amber-950/40 via-purple-950/40 to-slate-900 shadow-xl space-y-3">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-amber-500/20 pb-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-amber-500/20 border border-amber-500/40 rounded-xl">
+                    <Trophy className="w-6 h-6 text-amber-400" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black text-amber-300 uppercase tracking-wide flex flex-wrap items-center gap-2">
+                      Empirical 4-Digit OTC Pool &amp; Lag-1 Anchor
+                      <span className="bg-amber-500 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
+                        Open + Close Daily Pass
+                      </span>
+                    </h3>
+                    <p className="text-xs text-slate-300 font-mono">
+                      Bayesian Markov: Lag-1/2 Open transitions + Open→Close coupling on {activeChartName}
+                    </p>
+                  </div>
+                </div>
+
+                {predictionResult.triCrossDigit !== null && (
+                  <div className="bg-purple-900/60 border border-purple-400/40 px-3.5 py-1.5 rounded-xl text-xs font-mono text-purple-200 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-purple-300" />
+                    <span>
+                      Triangle Anchor: <strong className="text-amber-300 text-sm">{predictionResult.triCrossDigit}</strong>{' '}
+                      (Cut: <strong className="text-pink-300">{getCutDigit(predictionResult.triCrossDigit)}</strong>)
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    High-Probability OTC 4-Digit Pool (Single Ank):
+                  </span>
+                  <div className="flex items-center gap-3 pt-1">
+                    {predictionResult.otc4PoolDigits.map((d) => (
+                      <div key={d} className="px-4 py-2 bg-gradient-to-b from-amber-500/20 to-amber-950/60 border border-amber-400/50 rounded-2xl text-center shadow-lg">
+                        <span className="text-2xl font-black text-amber-300">{d}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {predictionResult.lag1JodiAnchor && (
+                  <div className="flex flex-col gap-1.5 text-xs font-mono text-slate-300 bg-slate-900/80 px-4 py-2.5 rounded-xl border border-slate-800">
+                    <div>
+                      Yesterday Anchor: <strong className="text-white">{predictionResult.lag1JodiAnchor}</strong>
+                    </div>
+                    {predictionResult.lag1OpenAnchor !== undefined && (
+                      <div>
+                        Lag-1 Open Persistence: <strong className="text-cyan-300">{predictionResult.lag1OpenAnchor}</strong> / Cut{' '}
+                        <strong className="text-cyan-300">{getCutDigit(predictionResult.lag1OpenAnchor)}</strong>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Top 1 Best Forecast Hero Card */}
           <div className="glass-panel p-6 md:p-8 rounded-3xl border border-pink-500/40 relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-900/90 to-purple-950/40 shadow-2xl">
             <div className="absolute top-0 right-0 bg-gradient-to-l from-pink-500 to-purple-600 text-white font-black text-[10px] uppercase tracking-widest px-4 py-1.5 rounded-bl-2xl shadow-lg flex items-center gap-1">
