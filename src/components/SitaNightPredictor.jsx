@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useChart, isRedPair, RED_PAIRS } from '../context/ChartContext';
-import { extractSequenceUpTo, computeCloseSumSignal } from '../ai/closeSumEngine';
+import { extractSequenceUpTo, computeCloseSumSignal, computeOpenSumCloseSignal } from '../ai/closeSumEngine';
 import { Zap, Trophy, Brain, Sparkles, Play, Clock, Flame, Palette, Link2 } from 'lucide-react';
 
 const LOOKBACK_WINDOW = 120; // Rolling lookback window for optimal performance
@@ -2512,6 +2512,31 @@ export const SitaNightPredictor = () => {
         }
       }
     } catch (csErr) { closeSumInfo = null; }
+    // --- OPEN-SUM -> CLOSE ENGINE : close(n) = (open(n-1) + open(n-2)) % 10 (same or opposite) ---
+    let openSumCloseInfo = null;
+    try {
+      const osSeq = extractSequenceUpTo(grid, targetRowIdx, colVal);
+      const osRes = computeOpenSumCloseSignal(osSeq);
+      if (osRes && osRes.nextClose !== null) {
+        openSumCloseInfo = osRes;
+        for (let osO = 0; osO <= 9; osO++) {
+          addPoints(
+            `${osO}${osRes.nextClose}`,
+            140,
+            activeModel.columnWeight * 1.6,
+            1.0,
+            `Open-Sum Close: open(n-1)+open(n-2) mod 10 = ${osRes.nextClose} (rule hit ${osRes.accuracy}% over ${osRes.checks} checks)`
+          );
+          addPoints(
+            `${osO}${osRes.opposite}`,
+            90,
+            activeModel.columnWeight * 1.1,
+            1.0,
+            `Open-Sum Close (opposite): ${osRes.nextClose} + 5 = ${osRes.opposite}`
+          );
+        }
+      }
+    } catch (osErr) { openSumCloseInfo = null; }
 
     // Calculate aggregated probabilities for Open, Close, and Total digits
     const openScores = Array(10).fill(0);
@@ -2605,6 +2630,7 @@ export const SitaNightPredictor = () => {
       topCloses,
       topTotals,
       closeSum: closeSumInfo,
+      openSumClose: openSumCloseInfo,
       totalEvaluatedPaths,
       targetRowDisplay: targetRow,
       targetColDisplay: targetCol,
@@ -2830,6 +2856,11 @@ export const SitaNightPredictor = () => {
                   </div>
                 ))}
               </div>
+              {predictionResult.openSumClose && predictionResult.openSumClose.nextClose !== null && (
+                <p className="text-[9px] font-mono text-slate-400 leading-tight">
+                  Open-Sum Close: <span className="text-blue-300 font-bold">{predictionResult.openSumClose.nextClose}</span> / opposite {predictionResult.openSumClose.opposite} | open {predictionResult.openSumClose.prevOpen1}+{predictionResult.openSumClose.prevOpen2} | hit {predictionResult.openSumClose.accuracy}%
+                </p>
+              )}
             </div>
 
             <div className="glass-panel p-5 rounded-2xl border border-amber-500/30 space-y-2">

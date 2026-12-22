@@ -77,3 +77,42 @@ export function computeCloseSumSignal(seq) {
     totalJodiFreq
   };
 }
+
+// Open-Sum -> Close Engine (from the Time Bazar chart):
+//   close(n) = ( open(n-1) + open(n-2) ) % 10
+//   ...and the answer may be the "same" digit or the "opposite" (cut, +5).
+//   Example given by user: 03(open 0) & 19(open 1) => 0+1 = 1 ... and 89(open 8) & 78(open 7) => 8+7 = 15 => 5.
+export function computeOpenSumCloseSignal(seq) {
+  let hits = 0;
+  let checks = 0;
+
+  for (let i = 2; i < seq.length; i++) {
+    const pred = (parseInt(seq[i - 1][0], 10) + parseInt(seq[i - 2][0], 10)) % 10;
+    checks++;
+    if (closeDigit(seq[i]) === pred || closeDigit(seq[i]) === (pred + 5) % 10) hits++;
+  }
+
+  const accuracy = checks ? (hits / checks) * 100 : 0;
+
+  let nextClose = null;
+  let opposite = null;
+  let prevOpen1 = null;
+  let prevOpen2 = null;
+  if (seq.length >= 2) {
+    prevOpen1 = parseInt(seq[seq.length - 1][0], 10);
+    prevOpen2 = parseInt(seq[seq.length - 2][0], 10);
+    nextClose = (prevOpen1 + prevOpen2) % 10;
+    opposite = (nextClose + 5) % 10;
+  }
+
+  return {
+    accuracy: Math.round(accuracy * 10) / 10,
+    hits,
+    checks,
+    nextClose,
+    opposite,
+    prevOpen1,
+    prevOpen2,
+    sampleSize: seq.length
+  };
+}
