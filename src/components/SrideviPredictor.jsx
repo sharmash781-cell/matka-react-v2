@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useChart, isRedPair, RED_PAIRS } from '../context/ChartContext';
-import { extractSequenceUpTo, computeCloseSumSignal, computeOpenSumCloseSignal } from '../ai/closeSumEngine';
+import { extractSequenceUpTo, computeCloseSumSignal, computeOpenSumCloseSignal, computeCloseOpenOpenSignal } from '../ai/closeSumEngine';
 import { Zap, Trophy, Brain, Sparkles, Play, Clock, Flame, Palette, Link2 } from 'lucide-react';
 
 const LOOKBACK_WINDOW = 120; // Rolling lookback window for optimal performance
@@ -2537,6 +2537,31 @@ export const SrideviPredictor = () => {
         }
       }
     } catch (osErr) { openSumCloseInfo = null; }
+    // --- CLOSE + OPEN -> OPEN ENGINE : open(n) = (close(n-1) + open(n-2)) % 10 (same or opposite) ---
+    let closeOpenOpenInfo = null;
+    try {
+      const cooSeq = extractSequenceUpTo(grid, targetRowIdx, colVal);
+      const cooRes = computeCloseOpenOpenSignal(cooSeq);
+      if (cooRes && cooRes.nextOpen !== null) {
+        closeOpenOpenInfo = cooRes;
+        for (let cooC = 0; cooC <= 9; cooC++) {
+          addPoints(
+            `${cooRes.nextOpen}${cooC}`,
+            130,
+            activeModel.columnWeight * 1.5,
+            1.0,
+            `Close-Open Open: close(n-1)+open(n-2) mod 10 = ${cooRes.nextOpen} (rule hit ${cooRes.accuracy}%)`
+          );
+          addPoints(
+            `${cooRes.opposite}${cooC}`,
+            80,
+            activeModel.columnWeight * 1.0,
+            1.0,
+            `Close-Open Open (opposite): ${cooRes.nextOpen} + 5 = ${cooRes.opposite}`
+          );
+        }
+      }
+    } catch (cooErr) { closeOpenOpenInfo = null; }
 
     // Calculate aggregated probabilities for Open, Close, and Total digits
     const openScores = Array(10).fill(0);
@@ -2631,6 +2656,7 @@ export const SrideviPredictor = () => {
       topTotals,
       closeSum: closeSumInfo,
       openSumClose: openSumCloseInfo,
+      closeOpenOpen: closeOpenOpenInfo,
       totalEvaluatedPaths,
       targetRowDisplay: targetRow,
       targetColDisplay: targetCol,
@@ -2842,6 +2868,11 @@ export const SrideviPredictor = () => {
                   </div>
                 ))}
               </div>
+              {predictionResult.closeOpenOpen && predictionResult.closeOpenOpen.nextOpen !== null && (
+                <p className="text-[9px] font-mono text-slate-400 leading-tight">
+                  Close-Open Open: <span className="text-emerald-300 font-bold">{predictionResult.closeOpenOpen.nextOpen}</span> / opposite {predictionResult.closeOpenOpen.opposite} | hit {predictionResult.closeOpenOpen.accuracy}%
+                </p>
+              )}
             </div>
 
             <div className="glass-panel p-5 rounded-2xl border border-blue-500/30 space-y-2">

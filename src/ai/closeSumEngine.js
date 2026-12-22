@@ -116,3 +116,50 @@ export function computeOpenSumCloseSignal(seq) {
     sampleSize: seq.length
   };
 }
+
+// Close + Open -> Open Engine (mirror of the rule above, from the Time Bazar chart):
+//   open(n) = ( close(n-1) + open(n-2) ) % 10        "same"
+//   open(n) = ( open(n-1) + close(n-2) ) % 10        mirrored combination
+//   ...and the answer may be the "same" digit or the "opposite" (cut, +5).
+//   Examples from the Time Bazar chart (user picture):
+//     99(close 9) & 97(open 9) => 18 => 8  = open of 81
+//     95(open 9)  & 42(close 2) => 11 => 1 = open of 13
+//     36(close 6) & 10(open 1) => 7  => 2 (opposite) = open of 25
+export function computeCloseOpenOpenSignal(seq) {
+  const openOf = (j) => parseInt(j[0], 10);
+
+  let hits = 0;
+  let checks = 0;
+
+  for (let i = 2; i < seq.length; i++) {
+    const s1 = (closeDigit(seq[i - 1]) + openOf(seq[i - 2])) % 10;
+    const s2 = (openOf(seq[i - 1]) + closeDigit(seq[i - 2])) % 10;
+    const preds = new Set([s1, (s1 + 5) % 10, s2, (s2 + 5) % 10]);
+    checks++;
+    if (preds.has(openOf(seq[i]))) hits++;
+  }
+
+  const accuracy = checks ? (hits / checks) * 100 : 0;
+
+  let nextOpen = null;
+  let opposite = null;
+  let mirrorOpen = null;
+  let mirrorOpposite = null;
+  if (seq.length >= 2) {
+    nextOpen = (closeDigit(seq[seq.length - 1]) + openOf(seq[seq.length - 2])) % 10;
+    opposite = (nextOpen + 5) % 10;
+    mirrorOpen = (openOf(seq[seq.length - 1]) + closeDigit(seq[seq.length - 2])) % 10;
+    mirrorOpposite = (mirrorOpen + 5) % 10;
+  }
+
+  return {
+    accuracy: Math.round(accuracy * 10) / 10,
+    hits,
+    checks,
+    nextOpen,
+    opposite,
+    mirrorOpen,
+    mirrorOpposite,
+    sampleSize: seq.length
+  };
+}
