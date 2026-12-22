@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { useChart, isRedPair, RED_PAIRS } from '../context/ChartContext';
-import { computeSrideviPrediction } from '../ai/srideviEngine';
 import { Zap, Trophy, Brain, Sparkles, Play, Clock, Flame, Palette, Link2 } from 'lucide-react';
 
 
@@ -92,52 +91,6 @@ export const MainBazarPredictor = () => {
     let cellCountScanned = 0;
     let customVisualRulesApplied = 0;
     let openToOpenHarmonicScansApplied = 0;
-
-    // --- BAYESIAN MARKOV PASS (Sridevi-style) for robust Open + Close pass ---
-    let bayesianOtcPool = [];
-    let bayesianTopOpens = [];
-    let bayesianTopCloses = [];
-    let bayesianTriCross = null;
-    let bayesianLag1Open = null;
-    let bayesianLag1Jodi = null;
-    try {
-      const bayesResult = computeSrideviPrediction({
-        grid,
-        cols: activeChart.cols || 7,
-        chartName: activeChartName,
-        targetRow,
-        targetCol,
-        activeModel,
-        customAIPatterns: customAIPatterns || []
-      });
-      bayesianOtcPool = bayesResult.otc4PoolDigits || [];
-      bayesianTriCross = bayesResult.triCrossDigit;
-      bayesianLag1Open = bayesResult.lag1OpenAnchor;
-      bayesianLag1Jodi = bayesResult.lag1JodiAnchor;
-      bayesianTopOpens = bayesResult.topOpens || [];
-      bayesianTopCloses = bayesResult.topCloses || [];
-      const bayesianTop5 = bayesResult.top5 || [];
-
-      // Blend Bayesian Markov scores into the ensemble pool (recency-decayed by rank)
-      bayesianTop5.forEach(([jodi, score], idx) => {
-        const rankWeight = Math.max(0.35, 1 - idx * 0.18);
-        addPoints(
-          jodi,
-          Math.round(score * 0.55 * rankWeight),
-          activeModel.conditionWeight,
-          1.0,
-          `[BAYESIAN MARKOV] Lag-1/2 Open->Open + Open->Close coupling (Rank #${idx + 1})`
-        );
-      });
-
-      // Boost OTC pool digits across their open/close sweep for a cleaner pass
-      bayesianOtcPool.forEach((d) => {
-        for (let k = 0; k < 10; k++) {
-          addPoints(`${d}${k}`, 6, activeModel.columnWeight, 1.0, `[OTC POOL] High-probability Open digit ${d} from 4-digit pool`);
-          addPoints(`${k}${d}`, 4, activeModel.rowWeight, 1.0, `[OTC POOL] High-probability Close digit ${d} from 4-digit pool`);
-        }
-      });
-    } catch (e) { /* Bayesian pass is additive; never break the ensemble */ }
 
     const startRowIdx = Math.max(0, targetRowIdx - LOOKBACK_WINDOW);
 
@@ -2696,7 +2649,7 @@ export const MainBazarPredictor = () => {
     const sumClose = closeScores.reduce((a, b) => a + b, 0) || 1;
     const sumTotal = totalScores.reduce((a, b) => a + b, 0) || 1;
 
-    const ensembleTopOpens = openScores
+    const topOpens = openScores
       .map((score, digit) => ({
         digit,
         cutDigit: getCut(digit),
@@ -2705,7 +2658,7 @@ export const MainBazarPredictor = () => {
       .sort((a, b) => b.prob - a.prob)
       .slice(0, 3);
 
-    const ensembleTopCloses = closeScores
+    const topCloses = closeScores
       .map((score, digit) => ({
         digit,
         cutDigit: getCut(digit),
@@ -2713,10 +2666,6 @@ export const MainBazarPredictor = () => {
       }))
       .sort((a, b) => b.prob - a.prob)
       .slice(0, 3);
-
-    // Bayesian Markov Open/Close predictions drive the OPEN/CLOSE cards (fallback: ensemble aggregation)
-    const topOpens = (bayesianTopOpens && bayesianTopOpens.length > 0) ? bayesianTopOpens : ensembleTopOpens;
-    const topCloses = (bayesianTopCloses && bayesianTopCloses.length > 0) ? bayesianTopCloses : ensembleTopCloses;
 
     const topTotals = totalScores
       .map((score, digit) => ({
@@ -2950,13 +2899,12 @@ export const MainBazarPredictor = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="glass-panel p-5 rounded-2xl border border-emerald-500/30 space-y-2">
               <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center justify-between">
-                <span className="flex items-center gap-1.5"><Palette className="w-3.5 h-3.5" /> OPEN (Bayesian)</span>
+                <span className="flex items-center gap-1.5"><Palette className="w-3.5 h-3.5" /> OPEN</span>
               </span>
               <div className="grid grid-cols-3 gap-2 pt-1">
                 {predictionResult.topOpens.map((item, i) => (
                   <div key={i} className="bg-slate-900/90 border border-emerald-500/30 p-2.5 rounded-xl text-center">
                     <span className="block text-2xl font-black text-emerald-300">{item.digit}</span>
-                    <span className="block text-[10px] font-mono text-slate-400">{item.prob}%</span>
                   </div>
                 ))}
               </div>
@@ -2964,13 +2912,12 @@ export const MainBazarPredictor = () => {
 
             <div className="glass-panel p-5 rounded-2xl border border-blue-500/30 space-y-2">
               <span className="text-xs font-extrabold uppercase tracking-wider text-blue-400 flex items-center justify-between">
-                <span className="flex items-center gap-1.5"><Palette className="w-3.5 h-3.5" /> CLOSE (Bayesian)</span>
+                <span className="flex items-center gap-1.5"><Palette className="w-3.5 h-3.5" /> CLOSE</span>
               </span>
               <div className="grid grid-cols-3 gap-2 pt-1">
                 {predictionResult.topCloses.map((item, i) => (
                   <div key={i} className="bg-slate-900/90 border border-blue-500/30 p-2.5 rounded-xl text-center">
                     <span className="block text-2xl font-black text-blue-300">{item.digit}</span>
-                    <span className="block text-[10px] font-mono text-slate-400">{item.prob}%</span>
                   </div>
                 ))}
               </div>
