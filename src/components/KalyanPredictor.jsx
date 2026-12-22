@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useChart, isRedPair, RED_PAIRS } from '../context/ChartContext';
-import { extractSequenceUpTo, computeCloseSumSignal, computeOpenSumCloseSignal, computeCloseOpenOpenSignal, computeOpenOpenTotalSignal, computeAnyPairCloseSignal } from '../ai/closeSumEngine';
+import { extractSequenceUpTo, computeCloseSumSignal, computeOpenSumCloseSignal, computeCloseOpenOpenSignal, computeOpenOpenTotalSignal, computeAnyPairCloseSignal, computeAnyPairDownSignal } from '../ai/closeSumEngine';
 import { Zap, Trophy, Brain, Sparkles, Play, Clock, Flame, Palette, Link2 } from 'lucide-react';
 
 
@@ -2779,6 +2779,43 @@ export const KalyanPredictor = () => {
         });
       }
     } catch (apcErr) { anyPairCloseInfo = null; }
+    // --- ANY-PAIR DOWN ENGINE : any (open/close) + any (open/close) -> next (down) open or close digit (same or opposite) ---
+    let anyPairDownInfo = null;
+    try {
+      const apdSeq = extractSequenceUpTo(grid, targetRowIdx, colVal);
+      const apdRes = computeAnyPairDownSignal(apdSeq);
+      if (apdRes && apdRes.nextDigit !== null) {
+        anyPairDownInfo = apdRes;
+        const addDownDigit = (d, pts, w, label) => {
+          for (let dd = 0; dd <= 9; dd++) {
+            if (apdRes.targetKey === 'open') {
+              addPoints(`${d}${dd}`, pts, w, 1.0, label);
+            } else {
+              addPoints(`${dd}${d}`, pts, w, 1.0, label);
+            }
+          }
+        };
+        addDownDigit(
+          apdRes.nextDigit,
+          140,
+          activeModel.columnWeight * 1.6,
+          `Any-Pair Down (best ${apdRes.bestLabel}): -> ${apdRes.targetLabel} ${apdRes.nextDigit} (rule hit ${apdRes.accuracy}% over ${apdRes.checks} checks)`
+        );
+        addDownDigit(
+          apdRes.opposite,
+          90,
+          activeModel.columnWeight * 1.1,
+          `Any-Pair Down (opposite): ${apdRes.nextDigit} + 5 = ${apdRes.opposite}`
+        );
+        (apdRes.results || []).slice().sort((a, b) => b.accuracy - a.accuracy).slice(0, 3).forEach((r) => {
+          if (r.id === apdRes.bestId || r.nextDigit === null) return;
+          for (let dd2 = 0; dd2 <= 9; dd2++) {
+            const jd = r.targetKey === 'open' ? `${r.nextDigit}${dd2}` : `${dd2}${r.nextDigit}`;
+            addPoints(jd, 45, activeModel.columnWeight * 0.9, 1.0, `Any-Pair Down alt ${r.comboLabel} -> ${r.targetLabel} ${r.nextDigit} (rule hit ${r.accuracy}%)`);
+          }
+        });
+      }
+    } catch (apdErr) { anyPairDownInfo = null; }
 
     // Calculate aggregated probabilities for Open, Close, and Total digits
     const openScores = Array(10).fill(0);
@@ -2876,6 +2913,7 @@ export const KalyanPredictor = () => {
       closeOpenOpen: closeOpenOpenInfo,
       openOpenTotal: openOpenTotalInfo,
       anyPairClose: anyPairCloseInfo,
+      anyPairDown: anyPairDownInfo,
       totalEvaluatedPaths,
       targetRowDisplay: targetRow,
       targetColDisplay: targetCol,
@@ -3090,6 +3128,11 @@ export const KalyanPredictor = () => {
               {predictionResult.closeOpenOpen && predictionResult.closeOpenOpen.nextOpen !== null && (
                 <p className="text-[9px] font-mono text-slate-400 leading-tight">
                   Close-Open Open: <span className="text-emerald-300 font-bold">{predictionResult.closeOpenOpen.nextOpen}</span> / opposite {predictionResult.closeOpenOpen.opposite} | hit {predictionResult.closeOpenOpen.accuracy}%
+                </p>
+              )}
+              {predictionResult.anyPairDown && predictionResult.anyPairDown.nextDigit !== null && (
+                <p className="text-[9px] font-mono text-slate-400 leading-tight">
+                  Down Next: <span className="text-emerald-300 font-bold">{predictionResult.anyPairDown.nextDigit}</span> ({predictionResult.anyPairDown.targetLabel}) / opposite {predictionResult.anyPairDown.opposite} | {predictionResult.anyPairDown.bestLabel} | hit {predictionResult.anyPairDown.accuracy}%
                 </p>
               )}
             </div>

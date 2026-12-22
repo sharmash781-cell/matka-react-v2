@@ -311,3 +311,91 @@ export function computeAnyPairCloseSignal(seq) {
     sampleSize: seq.length
   };
 }
+
+// Any-Pair Sum -> Down (next) Open or Close Engine (2-column chart picture):
+//   Take the two jodis before the target cell. Any digit (open or close)
+//   of the older jodi PLUS any digit (open or close) of the newer jodi
+//   gives the OPEN or CLOSE digit of the next cell ("down").
+//   Same or opposite (+5) is allowed.
+//   Picture rows: 51 82 / 82 02 / 57 26 / 25 11 / 66 84 / 41 83
+//     51(open 5) + 82(open 8) = 13 -> 3  -> 82 open 8 (opposite)  ✔
+//     57(open 5) + 26(open 2) = 7       -> 25 open 2 (opposite)  ✔
+//     66(open 6) + 84(open 8) = 14 -> 4 -> 41 open 4            ✔
+//   Tries all 4 digit combos x 2 targets (open / close) and uses the
+//   variant with the best historical hit rate on this chart.
+export function computeAnyPairDownSignal(seq) {
+  const openOf = (j) => parseInt(j[0], 10);
+  const combos = [
+    { key: 'OO', label: 'Open+Open', calc: (a, b) => (openOf(a) + openOf(b)) % 10 },
+    { key: 'CC', label: 'Close+Close', calc: (a, b) => (closeDigit(a) + closeDigit(b)) % 10 },
+    { key: 'OC', label: 'Open+Close', calc: (a, b) => (openOf(a) + closeDigit(b)) % 10 },
+    { key: 'CO', label: 'Close+Open', calc: (a, b) => (closeDigit(a) + openOf(b)) % 10 }
+  ];
+  const targets = [
+    { key: 'open', label: 'Open', read: (j) => openOf(j) },
+    { key: 'close', label: 'Close', read: (j) => closeDigit(j) }
+  ];
+
+  const stats = {};
+  const variants = [];
+  for (const cb of combos) {
+    for (const tg of targets) {
+      const id = `${cb.key}->${tg.key}`;
+      stats[id] = { hits: 0, checks: 0 };
+      variants.push({ id, combo: cb, target: tg });
+    }
+  }
+
+  for (let i = 2; i < seq.length; i++) {
+    const older = seq[i - 2];
+    const newer = seq[i - 1];
+    for (const v of variants) {
+      const p = v.combo.calc(older, newer);
+      const t = v.target.read(seq[i]);
+      if (t === p || t === (p + 5) % 10) stats[v.id].hits++;
+      stats[v.id].checks++;
+    }
+  }
+
+  const pct = (s) => (s.checks ? Math.round((s.hits / s.checks) * 1000) / 10 : 0);
+
+  const results = variants.map((v) => {
+    let nextDigit = null;
+    let opposite = null;
+    if (seq.length >= 2) {
+      nextDigit = v.combo.calc(seq[seq.length - 2], seq[seq.length - 1]);
+      opposite = (nextDigit + 5) % 10;
+    }
+    return {
+      id: v.id,
+      comboKey: v.combo.key,
+      comboLabel: v.combo.label,
+      targetKey: v.target.key,
+      targetLabel: v.target.label,
+      accuracy: pct(stats[v.id]),
+      hits: stats[v.id].hits,
+      checks: stats[v.id].checks,
+      nextDigit,
+      opposite
+    };
+  });
+
+  let best = results[0];
+  for (const r of results) {
+    if (r.accuracy > best.accuracy) best = r;
+  }
+
+  return {
+    accuracy: best.accuracy,
+    hits: best.hits,
+    checks: best.checks,
+    bestId: best.id,
+    bestLabel: `${best.comboLabel} -> ${best.targetLabel}`,
+    targetKey: best.targetKey,
+    targetLabel: best.targetLabel,
+    nextDigit: best.nextDigit,
+    opposite: best.opposite,
+    results,
+    sampleSize: seq.length
+  };
+}
