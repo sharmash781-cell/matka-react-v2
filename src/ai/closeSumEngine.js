@@ -240,3 +240,74 @@ export function computeOpenOpenTotalSignal(seq) {
     sampleSize: seq.length
   };
 }
+
+// Any-Pair Sum -> Close Engine (3-column chart picture):
+//   Any digit (open or close) of the jodi 2 steps back PLUS any digit
+//   (open or close) of the jodi 1 step back gives the CLOSE digit of the
+//   next jodi. Same or opposite (+5) is allowed.
+//   Picture rows: 62 76 63 / 19 58 71 / 57 29 97
+//     62(open 6) + 76(open 7) = 13 -> 3 = close of 63  ✔
+//     19(open 1) + 58(open 5) = 6  -> 1 (opposite) = close of 71  ✔
+//     57(open 5) + 29(open 2) = 7  = close of 97  ✔
+//   Tries Open+Open, Close+Close, Open+Close, Close+Open and uses the
+//   combo with the best historical hit rate on this chart.
+export function computeAnyPairCloseSignal(seq) {
+  const openOf = (j) => parseInt(j[0], 10);
+  const combos = [
+    { key: 'OO', label: 'Open+Open', calc: (a, b) => (openOf(a) + openOf(b)) % 10 },
+    { key: 'CC', label: 'Close+Close', calc: (a, b) => (closeDigit(a) + closeDigit(b)) % 10 },
+    { key: 'OC', label: 'Open+Close', calc: (a, b) => (openOf(a) + closeDigit(b)) % 10 },
+    { key: 'CO', label: 'Close+Open', calc: (a, b) => (closeDigit(a) + openOf(b)) % 10 }
+  ];
+
+  const stats = {};
+  for (const cb of combos) stats[cb.key] = { hits: 0, checks: 0 };
+
+  for (let i = 2; i < seq.length; i++) {
+    const older = seq[i - 2];
+    const newer = seq[i - 1];
+    const target = closeDigit(seq[i]);
+    for (const cb of combos) {
+      const p = cb.calc(older, newer);
+      if (target === p || target === (p + 5) % 10) stats[cb.key].hits++;
+      stats[cb.key].checks++;
+    }
+  }
+
+  const pct = (s) => (s.checks ? Math.round((s.hits / s.checks) * 1000) / 10 : 0);
+
+  const results = combos.map((cb) => {
+    let nextClose = null;
+    let opposite = null;
+    if (seq.length >= 2) {
+      nextClose = cb.calc(seq[seq.length - 2], seq[seq.length - 1]);
+      opposite = (nextClose + 5) % 10;
+    }
+    return {
+      key: cb.key,
+      label: cb.label,
+      accuracy: pct(stats[cb.key]),
+      hits: stats[cb.key].hits,
+      checks: stats[cb.key].checks,
+      nextClose,
+      opposite
+    };
+  });
+
+  let best = results[0];
+  for (const r of results) {
+    if (r.accuracy > best.accuracy) best = r;
+  }
+
+  return {
+    accuracy: best.accuracy,
+    hits: best.hits,
+    checks: best.checks,
+    bestKey: best.key,
+    bestLabel: best.label,
+    nextClose: best.nextClose,
+    opposite: best.opposite,
+    results,
+    sampleSize: seq.length
+  };
+}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useChart, isRedPair, RED_PAIRS } from '../context/ChartContext';
-import { extractSequenceUpTo, computeCloseSumSignal, computeOpenSumCloseSignal, computeCloseOpenOpenSignal, computeOpenOpenTotalSignal } from '../ai/closeSumEngine';
+import { extractSequenceUpTo, computeCloseSumSignal, computeOpenSumCloseSignal, computeCloseOpenOpenSignal, computeOpenOpenTotalSignal, computeAnyPairCloseSignal } from '../ai/closeSumEngine';
 import { Zap, Trophy, Brain, Sparkles, Play, Clock, Flame, Palette, Link2 } from 'lucide-react';
 
 
@@ -2742,6 +2742,43 @@ export const KalyanPredictor = () => {
         });
       }
     } catch (ootErr) { openOpenTotalInfo = null; }
+    // --- ANY-PAIR SUM -> CLOSE ENGINE : any (open/close) + any (open/close) -> close digit (same or opposite) ---
+    let anyPairCloseInfo = null;
+    try {
+      const apcSeq = extractSequenceUpTo(grid, targetRowIdx, colVal);
+      const apcRes = computeAnyPairCloseSignal(apcSeq);
+      if (apcRes && apcRes.nextClose !== null) {
+        anyPairCloseInfo = apcRes;
+        for (let apcO = 0; apcO <= 9; apcO++) {
+          addPoints(
+            `${apcO}${apcRes.nextClose}`,
+            140,
+            activeModel.columnWeight * 1.6,
+            1.0,
+            `Any-Pair Close (best ${apcRes.bestLabel}): -> close ${apcRes.nextClose} (rule hit ${apcRes.accuracy}% over ${apcRes.checks} checks)`
+          );
+          addPoints(
+            `${apcO}${apcRes.opposite}`,
+            90,
+            activeModel.columnWeight * 1.1,
+            1.0,
+            `Any-Pair Close (opposite): ${apcRes.nextClose} + 5 = ${apcRes.opposite}`
+          );
+        }
+        (apcRes.results || []).forEach((r) => {
+          if (r.key === apcRes.bestKey || r.nextClose === null) return;
+          for (let apcO2 = 0; apcO2 <= 9; apcO2++) {
+            addPoints(
+              `${apcO2}${r.nextClose}`,
+              50,
+              activeModel.columnWeight * 0.9,
+              1.0,
+              `Any-Pair Close alt ${r.label}: -> close ${r.nextClose} (rule hit ${r.accuracy}%)`
+            );
+          }
+        });
+      }
+    } catch (apcErr) { anyPairCloseInfo = null; }
 
     // Calculate aggregated probabilities for Open, Close, and Total digits
     const openScores = Array(10).fill(0);
@@ -2838,6 +2875,7 @@ export const KalyanPredictor = () => {
       openSumClose: openSumCloseInfo,
       closeOpenOpen: closeOpenOpenInfo,
       openOpenTotal: openOpenTotalInfo,
+      anyPairClose: anyPairCloseInfo,
       totalEvaluatedPaths,
       targetRowDisplay: targetRow,
       targetColDisplay: targetCol,
@@ -3071,6 +3109,11 @@ export const KalyanPredictor = () => {
               {predictionResult.openSumClose && predictionResult.openSumClose.nextClose !== null && (
                 <p className="text-[9px] font-mono text-slate-400 leading-tight">
                   Open-Sum Close: <span className="text-blue-300 font-bold">{predictionResult.openSumClose.nextClose}</span> / opposite {predictionResult.openSumClose.opposite} | open {predictionResult.openSumClose.prevOpen1}+{predictionResult.openSumClose.prevOpen2} | hit {predictionResult.openSumClose.accuracy}%
+                </p>
+              )}
+              {predictionResult.anyPairClose && predictionResult.anyPairClose.nextClose !== null && (
+                <p className="text-[9px] font-mono text-slate-400 leading-tight">
+                  Any-Pair Close: <span className="text-blue-300 font-bold">{predictionResult.anyPairClose.bestLabel}</span> → {predictionResult.anyPairClose.nextClose} / opposite {predictionResult.anyPairClose.opposite} | hit {predictionResult.anyPairClose.accuracy}%
                 </p>
               )}
             </div>
