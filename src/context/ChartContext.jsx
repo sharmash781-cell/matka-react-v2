@@ -9,6 +9,7 @@ import sitaNightPreset from '../data/sita_night_preset.json';
 import milanNighttPreset from '../data/milan_nightt_preset.json';
 import mainBazarPreset from '../data/main_bazar_preset.json';
 import rajaDhaniNightPreset from '../data/raja_dhani_night_preset.json';
+import kalyanNightPreset from '../data/kalyan_night_preset.json';
 import srideviPanelPreset from '../data/sridevi_panel_preset.json';
 import { fetchLiveChartData } from '../utils/dpbossSync';
 import {
@@ -35,6 +36,7 @@ export const MARKET_ORDER = [
   "TIME BAZAR",
   "MILAN DAYY",
   "KALYAN",
+  "KALYAN NIGHT",
   "SRIDEVI NIGHT",
   "SITA NIGHT",
   "MILAN NIGHTT",
@@ -99,7 +101,8 @@ export const BASE_CHARTS = {
   "SITA NIGHT": sitaNightPreset,
   "MILAN NIGHTT": milanNighttPreset,
   "MAIN BAZAR": mainBazarPreset,
-  "RAJADHANI NIGHT": rajaDhaniNightPreset
+  "RAJADHANI NIGHT": rajaDhaniNightPreset,
+  "KALYAN NIGHT": kalyanNightPreset
 };
 
 export const BASE_CHART_NAMES = new Set(Object.keys(BASE_CHARTS));
@@ -112,7 +115,7 @@ export const BUILTIN_PRESETS_LIBRARY = {
   "SRIDEVI PANEL": srideviPanelPreset
 };
 
-const REMOVED_CHARTS = new Set(["MADHUR DAY", "SRIDEVIIII", "KALYAN NIGHT", "SRIDEVI PANEL"]);
+const REMOVED_CHARTS = new Set(["MADHUR DAY", "SRIDEVIIII", "SRIDEVI PANEL"]);
 
 const getInitialCharts = () => {
   // 1. One-time legacy migration to preserve any old charts while cleaning up bloated keys
