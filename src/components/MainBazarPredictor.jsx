@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useChart, isRedPair, RED_PAIRS } from '../context/ChartContext';
-import { extractSequenceUpTo, computeCloseSumSignal, computeOpenSumCloseSignal, computeCloseOpenOpenSignal, computeOpenOpenTotalSignal, computeAnyPairCloseSignal, computeAnyPairDownSignal } from '../ai/closeSumEngine';
+import { extractSequenceUpTo, computeCloseSumSignal, computeOpenSumCloseSignal, computeCloseOpenOpenSignal, computeOpenOpenTotalSignal, computeAnyPairCloseSignal, computeAnyPairDownSignal, computeOpenClosePairSumSignal } from '../ai/closeSumEngine';
 import { Zap, Trophy, Brain, Sparkles, Play, Clock, Flame, Palette, Link2 } from 'lucide-react';
 
 
@@ -2816,6 +2816,45 @@ export const MainBazarPredictor = () => {
         });
       }
     } catch (apdErr) { anyPairDownInfo = null; }
+    // --- OPEN/CLOSE PAIR SUM -> OPEN or CLOSE : any(open/close) + any(open/close) -> next open or close digit (same or opposite) ---
+    //   45(open 4) & 32(open 3) => 4+3 = 7 => opposite 2 => close of 72 is 2
+    //   18(open 1) & 49(open 4) => 1+4 = 5 => opposite 0 => close would be 0
+    let openClosePairSumInfo = null;
+    try {
+      const ocpsSeq = extractSequenceUpTo(grid, targetRowIdx, colVal);
+      const ocpsRes = computeOpenClosePairSumSignal(ocpsSeq);
+      if (ocpsRes && ocpsRes.nextDigit !== null) {
+        openClosePairSumInfo = ocpsRes;
+        const addOcpsDigit = (d, pts, w, label) => {
+          for (let dd = 0; dd <= 9; dd++) {
+            if (ocpsRes.targetKey === 'open') {
+              addPoints(`${d}${dd}`, pts, w, 1.0, label);
+            } else {
+              addPoints(`${dd}${d}`, pts, w, 1.0, label);
+            }
+          }
+        };
+        addOcpsDigit(
+          ocpsRes.nextDigit,
+          140,
+          activeModel.columnWeight * 1.6,
+          `Open/Close Pair Sum (best ${ocpsRes.bestLabel}): -> ${ocpsRes.targetLabel} ${ocpsRes.nextDigit} (rule hit ${ocpsRes.accuracy}% over ${ocpsRes.checks} checks)`
+        );
+        addOcpsDigit(
+          ocpsRes.opposite,
+          90,
+          activeModel.columnWeight * 1.1,
+          `Open/Close Pair Sum (opposite): ${ocpsRes.nextDigit} + 5 = ${ocpsRes.opposite}`
+        );
+        (ocpsRes.results || []).slice().sort((a, b) => b.accuracy - a.accuracy).slice(0, 3).forEach((r) => {
+          if (r.id === ocpsRes.bestId || r.nextDigit === null) return;
+          for (let dd2 = 0; dd2 <= 9; dd2++) {
+            const jd = r.targetKey === 'open' ? `${r.nextDigit}${dd2}` : `${dd2}${r.nextDigit}`;
+            addPoints(jd, 45, activeModel.columnWeight * 0.9, 1.0, `Open/Close Pair Sum alt ${r.comboLabel} -> ${r.targetLabel} ${r.nextDigit} (rule hit ${r.accuracy}%)`);
+          }
+        });
+      }
+    } catch (ocpsErr) { openClosePairSumInfo = null; }
 
     // Calculate aggregated probabilities for Open, Close, and Total digits
     const openScores = Array(10).fill(0);
@@ -2914,6 +2953,7 @@ export const MainBazarPredictor = () => {
       openOpenTotal: openOpenTotalInfo,
       anyPairClose: anyPairCloseInfo,
       anyPairDown: anyPairDownInfo,
+      openClosePairSum: openClosePairSumInfo,
       totalEvaluatedPaths,
       targetRowDisplay: targetRow,
       targetColDisplay: targetCol,
@@ -3135,6 +3175,11 @@ export const MainBazarPredictor = () => {
                   Down Next: <span className="text-emerald-300 font-bold">{predictionResult.anyPairDown.nextDigit}</span> ({predictionResult.anyPairDown.targetLabel}) / opposite {predictionResult.anyPairDown.opposite} | {predictionResult.anyPairDown.bestLabel} | hit {predictionResult.anyPairDown.accuracy}%
                 </p>
               )}
+              {predictionResult.openClosePairSum && predictionResult.openClosePairSum.nextDigit !== null && predictionResult.openClosePairSum.targetKey === 'open' && (
+                <p className="text-[9px] font-mono text-slate-400 leading-tight">
+                  Open/Close Pair Sum: <span className="text-emerald-300 font-bold">{predictionResult.openClosePairSum.nextDigit}</span> / opposite {predictionResult.openClosePairSum.opposite} | {predictionResult.openClosePairSum.bestLabel} | hit {predictionResult.openClosePairSum.accuracy}%
+                </p>
+              )}
             </div>
 
             <div className="glass-panel p-5 rounded-2xl border border-blue-500/30 space-y-2">
@@ -3157,6 +3202,11 @@ export const MainBazarPredictor = () => {
               {predictionResult.anyPairClose && predictionResult.anyPairClose.nextClose !== null && (
                 <p className="text-[9px] font-mono text-slate-400 leading-tight">
                   Any-Pair Close: <span className="text-blue-300 font-bold">{predictionResult.anyPairClose.bestLabel}</span> → {predictionResult.anyPairClose.nextClose} / opposite {predictionResult.anyPairClose.opposite} | hit {predictionResult.anyPairClose.accuracy}%
+                </p>
+              )}
+              {predictionResult.openClosePairSum && predictionResult.openClosePairSum.nextDigit !== null && predictionResult.openClosePairSum.targetKey === 'close' && (
+                <p className="text-[9px] font-mono text-slate-400 leading-tight">
+                  Open/Close Pair Sum: <span className="text-blue-300 font-bold">{predictionResult.openClosePairSum.nextDigit}</span> / opposite {predictionResult.openClosePairSum.opposite} | {predictionResult.openClosePairSum.bestLabel} | hit {predictionResult.openClosePairSum.accuracy}%
                 </p>
               )}
             </div>
@@ -3261,3 +3311,5 @@ export const MainBazarPredictor = () => {
     </div>
   );
 };
+
+
