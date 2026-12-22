@@ -2769,6 +2769,24 @@ export const SrideviNightPredictor = () => {
     }
 
     const executionTime = (performance.now() - startTime).toFixed(2);
+    // --- MAIN BAZAR OPEN/CLOSE EQUIVALENCE ---
+    // In Main Bazar, open and close digits can be the same (e.g. 77 open=7 close=7,
+    // 47 close=7). Digits may serve as both open or close. Gives edge to same-digit jodis.
+    const sameDigitJodis = [];
+    for (const [jodi, score] of Object.entries(candidateScores)) {
+      if (!/^\d{2}$/.test(jodi)) continue;
+      const d1 = parseInt(jodi[0], 10);
+      const d2 = parseInt(jodi[1], 10);
+      if (d1 === d2) {
+        candidateScores[jodi] = score + 25;
+        sameDigitJodis.push(jodi);
+        if (!candidateLogs[jodi]) candidateLogs[jodi] = [];
+        candidateLogs[jodi].push({
+          points: 25,
+          reason: `⚖️ [MAIN BAZAR OPEN/CLOSE EQUIV] jodi ${jodi} → open=${d1}===close=${d2} → same-digit edge +25pts`
+        });
+      }
+    }
     const sorted = Object.entries(candidateScores).sort((a, b) => b[1] - a[1]);
 
     if (sorted.length === 0) {
