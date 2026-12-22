@@ -163,3 +163,80 @@ export function computeCloseOpenOpenSignal(seq) {
     sampleSize: seq.length
   };
 }
+
+// Open + Open -> Total Engine (Time Bazar chart, 2-column picture):
+//   total(n) = ( open(n-5) + open(n-2) ) % 10        "same"
+//   ...and the answer may be the same total or the opposite (cut, +5).
+//   The sum can also come from close+close, open+close or close+open
+//   of the same two source cells.
+//   Picture rows: 61 98 / 22 23 / 62 76 / 19 58 / 57 29 / 82 22 / 65 16
+//     61(open 6) + 23(open 2) = 8  -> 76 total 3 (opposite of 8)
+//     62(open 6) + 58(open 5) = 11 -> 1 -> 29 total 1
+//     57(open 5) + 22(open 2) = 7  -> 16 total 7
+export function computeOpenOpenTotalSignal(seq) {
+  const openOf = (j) => parseInt(j[0], 10);
+  const closeOf = (j) => parseInt(j[1], 10);
+  const LAG_A = 5;
+  const LAG_B = 2;
+
+  const combos = [
+    { key: 'OO', label: 'Open+Open', calc: (a, b) => (openOf(a) + openOf(b)) % 10 },
+    { key: 'CC', label: 'Close+Close', calc: (a, b) => (closeOf(a) + closeOf(b)) % 10 },
+    { key: 'OC', label: 'Open+Close', calc: (a, b) => (openOf(a) + closeOf(b)) % 10 },
+    { key: 'CO', label: 'Close+Open', calc: (a, b) => (closeOf(a) + openOf(b)) % 10 }
+  ];
+
+  const stats = {};
+  for (const cb of combos) stats[cb.key] = { hits: 0, checks: 0 };
+
+  for (let i = LAG_A; i < seq.length; i++) {
+    const a = seq[i - LAG_B];
+    const b = seq[i - LAG_A];
+    const t = rootTotal(seq[i]);
+    for (const cb of combos) {
+      const p = cb.calc(a, b);
+      if (t === p || t === (p + 5) % 10) stats[cb.key].hits++;
+      stats[cb.key].checks++;
+    }
+  }
+
+  const pct = (s) => (s.checks ? Math.round((s.hits / s.checks) * 1000) / 10 : 0);
+  const main = stats.OO;
+
+  let nextTotal = null;
+  let opposite = null;
+  let prevOpenB = null;
+  let prevOpenA = null;
+  let srcA = null;
+  let srcB = null;
+  const altTotals = [];
+
+  if (seq.length >= LAG_A) {
+    srcA = seq[seq.length - LAG_B];
+    srcB = seq[seq.length - LAG_A];
+    prevOpenA = openOf(srcA);
+    prevOpenB = openOf(srcB);
+    nextTotal = (prevOpenB + prevOpenA) % 10;
+    opposite = (nextTotal + 5) % 10;
+    for (const cb of combos) {
+      if (cb.key === 'OO') continue;
+      const total = cb.calc(srcA, srcB);
+      altTotals.push({ key: cb.key, label: cb.label, total, opposite: (total + 5) % 10, accuracy: pct(stats[cb.key]) });
+    }
+  }
+
+  return {
+    accuracy: pct(main),
+    hits: main.hits,
+    checks: main.checks,
+    nextTotal,
+    opposite,
+    prevOpenB,
+    prevOpenA,
+    srcA,
+    srcB,
+    altTotals,
+    comboAccuracy: { OO: pct(stats.OO), CC: pct(stats.CC), OC: pct(stats.OC), CO: pct(stats.CO) },
+    sampleSize: seq.length
+  };
+}

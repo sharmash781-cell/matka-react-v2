@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useChart, isRedPair, RED_PAIRS } from '../context/ChartContext';
-import { extractSequenceUpTo, computeCloseSumSignal, computeOpenSumCloseSignal, computeCloseOpenOpenSignal } from '../ai/closeSumEngine';
+import { extractSequenceUpTo, computeCloseSumSignal, computeOpenSumCloseSignal, computeCloseOpenOpenSignal, computeOpenOpenTotalSignal } from '../ai/closeSumEngine';
 import { Zap, Trophy, Brain, Sparkles, Play, Clock, Flame, Palette, Link2 } from 'lucide-react';
 
 
@@ -2704,6 +2704,44 @@ export const KalyanPredictor = () => {
         }
       }
     } catch (cooErr) { closeOpenOpenInfo = null; }
+    // --- OPEN + OPEN -> TOTAL ENGINE : total(n) = (open(n-5) + open(n-2)) % 10 (same or opposite) ---
+    let openOpenTotalInfo = null;
+    try {
+      const ootSeq = extractSequenceUpTo(grid, targetRowIdx, colVal);
+      const ootRes = computeOpenOpenTotalSignal(ootSeq);
+      if (ootRes && ootRes.nextTotal !== null) {
+        openOpenTotalInfo = ootRes;
+        const addTotalJodis = (tot, basePoints, weightMultiplier, label) => {
+          for (let to = 0; to <= 9; to++) {
+            for (let tc = 0; tc <= 9; tc++) {
+              if ((to + tc) % 10 === tot) {
+                addPoints(`${to}${tc}`, basePoints, weightMultiplier, 1.0, label);
+              }
+            }
+          }
+        };
+        addTotalJodis(
+          ootRes.nextTotal,
+          130,
+          activeModel.conditionWeight * 1.5,
+          `Open+Open Total: open(${ootRes.srcB})+open(${ootRes.srcA}) = ${ootRes.prevOpenB}+${ootRes.prevOpenA} -> total ${ootRes.nextTotal} (rule hit ${ootRes.accuracy}% over ${ootRes.checks} checks)`
+        );
+        addTotalJodis(
+          ootRes.opposite,
+          80,
+          activeModel.conditionWeight * 1.0,
+          `Open+Open Total (opposite): ${ootRes.nextTotal} + 5 = ${ootRes.opposite}`
+        );
+        (ootRes.altTotals || []).forEach((alt) => {
+          addTotalJodis(
+            alt.total,
+            45,
+            activeModel.conditionWeight * 0.9,
+            `Total from ${alt.label}: ${alt.total} (rule hit ${alt.accuracy}%)`
+          );
+        });
+      }
+    } catch (ootErr) { openOpenTotalInfo = null; }
 
     // Calculate aggregated probabilities for Open, Close, and Total digits
     const openScores = Array(10).fill(0);
@@ -2799,6 +2837,7 @@ export const KalyanPredictor = () => {
       closeSum: closeSumInfo,
       openSumClose: openSumCloseInfo,
       closeOpenOpen: closeOpenOpenInfo,
+      openOpenTotal: openOpenTotalInfo,
       totalEvaluatedPaths,
       targetRowDisplay: targetRow,
       targetColDisplay: targetCol,
@@ -3054,6 +3093,11 @@ export const KalyanPredictor = () => {
               {predictionResult.closeSum && predictionResult.closeSum.nextTotal !== null && (
                 <p className="text-[9px] font-mono text-slate-400 leading-tight">
                   Close-Sum Engine: total <span className="text-amber-300 font-bold">{predictionResult.closeSum.nextTotal}</span> | rule hit {predictionResult.closeSum.accuracy}% ({predictionResult.closeSum.hits}/{predictionResult.closeSum.checks})
+                </p>
+              )}
+              {predictionResult.openOpenTotal && predictionResult.openOpenTotal.nextTotal !== null && (
+                <p className="text-[9px] font-mono text-slate-400 leading-tight">
+                  Open+Open Total: <span className="text-amber-300 font-bold">{predictionResult.openOpenTotal.nextTotal}</span> / opposite {predictionResult.openOpenTotal.opposite} | open {predictionResult.openOpenTotal.prevOpenB}+{predictionResult.openOpenTotal.prevOpenA} | hit {predictionResult.openOpenTotal.accuracy}%
                 </p>
               )}
             </div>
