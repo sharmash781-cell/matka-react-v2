@@ -2903,8 +2903,9 @@ export const MainBazarPredictor = () => {
               </span>
               <div className="grid grid-cols-3 gap-2 pt-1">
                 {predictionResult.topOpens.map((item, i) => (
-                  <div key={i} className="bg-slate-900/90 border border-emerald-500/30 p-2.5 rounded-xl text-center">
+                  <div key={i} className="relative bg-slate-900/90 border border-emerald-500/30 p-2.5 rounded-xl text-center">
                     <span className="block text-2xl font-black text-emerald-300">{item.digit}</span>
+                    <span className="absolute bottom-0.5 left-1.5 text-[9px] font-mono text-slate-400">{item.prob}%</span>
                   </div>
                 ))}
               </div>
@@ -2916,8 +2917,9 @@ export const MainBazarPredictor = () => {
               </span>
               <div className="grid grid-cols-3 gap-2 pt-1">
                 {predictionResult.topCloses.map((item, i) => (
-                  <div key={i} className="bg-slate-900/90 border border-blue-500/30 p-2.5 rounded-xl text-center">
+                  <div key={i} className="relative bg-slate-900/90 border border-blue-500/30 p-2.5 rounded-xl text-center">
                     <span className="block text-2xl font-black text-blue-300">{item.digit}</span>
+                    <span className="absolute bottom-0.5 left-1.5 text-[9px] font-mono text-slate-400">{item.prob}%</span>
                   </div>
                 ))}
               </div>
@@ -2929,8 +2931,9 @@ export const MainBazarPredictor = () => {
               </span>
               <div className="grid grid-cols-2 gap-2 pt-1">
                 {predictionResult.topTotals.map((item, i) => (
-                  <div key={i} className="bg-slate-900/90 border border-amber-500/40 p-2.5 rounded-xl text-center">
+                  <div key={i} className="relative bg-slate-900/90 border border-amber-500/40 p-2.5 rounded-xl text-center">
                     <span className="block text-3xl font-black text-amber-300">{item.digit}</span>
+                    <span className="absolute bottom-0.5 left-1.5 text-[9px] font-mono text-slate-400">{item.prob}%</span>
                   </div>
                 ))}
               </div>
