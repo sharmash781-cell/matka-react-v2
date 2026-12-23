@@ -22,6 +22,7 @@ export const AdminModal = () => {
     restoreDeletedChart,
     permanentDeleteFromTrash,
     importPresetChart,
+    resetChartToLatest,
     BUILTIN_PRESETS_LIBRARY = {}
   } = useChart();
 
@@ -543,6 +544,18 @@ export const AdminModal = () => {
                                 >
                                   <Copy className="w-3 h-3" /> Clone
                                 </button>
+                                {BUILTIN_PRESETS_LIBRARY[name] && (
+                                  <button
+                                    onClick={() => {
+                                      resetChartToLatest(name);
+                                      setAdminMsg(`✅ Reset "${name}" to latest up-to-date chart!`);
+                                    }}
+                                    className="bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/60 text-[10px] font-bold px-2 py-1 rounded-lg flex items-center gap-1"
+                                    title="Reset to clean up-to-date preset rows"
+                                  >
+                                    <RefreshCw className="w-3 h-3" /> Reset Latest
+                                  </button>
+                                )}
                                 <button
                                   onClick={() => setChartToDelete(name)}
                                   className="bg-red-950 text-red-400 hover:bg-red-900 text-[10px] font-bold p-1 rounded-lg"
@@ -625,12 +638,12 @@ export const AdminModal = () => {
                           <button
                             onClick={() => {
                               importPresetChart(presetName);
-                              setAdminMsg(`✅ Imported preset "${presetName}" to your store!`);
+                              setAdminMsg(`✅ Loaded latest up-to-date "${presetName}" (${rCount} Rows × ${cCount} Cols) into your store!`);
                             }}
                             className="bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black px-3 py-1.5 rounded-lg flex items-center gap-1 shadow active:scale-95 transition shrink-0"
                           >
                             <Upload className="w-3.5 h-3.5" />
-                            <span>{isAlreadyInStore ? 'Re-Import Preset' : 'Clone to Store'}</span>
+                            <span>{isAlreadyInStore ? 'Reset to Latest' : 'Clone Latest'}</span>
                           </button>
                         </div>
                       );
@@ -664,17 +677,23 @@ export const AdminModal = () => {
                     <div className="space-y-2 max-h-72 overflow-y-auto p-1">
                       {deletedKeys.map((deletedName) => {
                         const item = recentlyDeleted[deletedName];
-                        const rCount = item?.rows || (item?.data ? item.data.length : 500);
-                        const cCount = item?.cols || 7;
+                        const latestPreset = BUILTIN_PRESETS_LIBRARY[deletedName];
+                        const rCount = latestPreset?.rows || (latestPreset?.data ? latestPreset.data.length : (item?.rows || (item?.data ? item.data.length : 500)));
+                        const cCount = latestPreset?.cols || item?.cols || 7;
 
                         return (
                           <div key={deletedName} className="bg-slate-950 border border-red-900/60 rounded-xl p-3 flex items-center justify-between gap-2 shadow">
                             <div>
-                              <div className="font-black text-amber-400 text-xs uppercase flex items-center gap-1.5">
+                              <div className="font-black text-amber-400 text-xs uppercase flex items-center gap-1.5 flex-wrap">
                                 <span>{deletedName}</span>
+                                {latestPreset && (
+                                  <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase">
+                                    Latest Preset
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[10px] text-slate-400 font-mono">
-                                Deleted: {item?.deletedAt ? new Date(item.deletedAt).toLocaleTimeString() : 'Recently'} ({rCount} × {cCount})
+                                Deleted: {item?.deletedAt ? new Date(item.deletedAt).toLocaleTimeString() : 'Recently'} ({rCount} × {cCount}{latestPreset ? ' clean' : ''})
                               </div>
                             </div>
 
@@ -682,7 +701,11 @@ export const AdminModal = () => {
                               <button
                                 onClick={() => {
                                   restoreDeletedChart(deletedName);
-                                  setAdminMsg(`✅ Restored "${deletedName}" chart to your store!`);
+                                  setAdminMsg(
+                                    latestPreset
+                                      ? `✅ Restored latest up-to-date "${deletedName}" preset (${rCount} × ${cCount}) to your store!`
+                                      : `✅ Restored "${deletedName}" chart to your store!`
+                                  );
                                 }}
                                 className="bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black px-3 py-1.5 rounded-lg flex items-center gap-1 shadow active:scale-95 transition"
                               >

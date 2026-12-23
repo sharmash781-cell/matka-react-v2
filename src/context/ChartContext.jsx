@@ -117,6 +117,37 @@ export const BUILTIN_PRESETS_LIBRARY = {
 
 const REMOVED_CHARTS = new Set(["MADHUR DAY", "SRIDEVIIII", "SRIDEVI PANEL"]);
 
+const deepCloneChartData = (data) => {
+  if (!Array.isArray(data)) return [];
+  return data.map((row) =>
+    Array.isArray(row) ? row.map((cell) => (cell && typeof cell === 'object' ? { ...cell } : { val: '' })) : []
+  );
+};
+
+const countFilledCells = (data) => {
+  if (!Array.isArray(data)) return 0;
+  let count = 0;
+  for (let r = 0; r < data.length; r++) {
+    const row = data[r];
+    if (!Array.isArray(row)) continue;
+    for (let c = 0; c < row.length; c++) {
+      const cell = row[c];
+      if (cell && typeof cell.val === 'string' && cell.val.trim() !== '') count++;
+    }
+  }
+  return count;
+};
+
+const cloneChartObject = (chart, cleanName) => ({
+  name: cleanName,
+  rows: chart.rows || (chart.data ? chart.data.length : 500),
+  cols: chart.cols || (chart.data && chart.data[0] ? chart.data[0].length : 7),
+  chartType: chart.chartType || 'jodi',
+  updatedAt: chart.updatedAt || new Date().toISOString(),
+  data: deepCloneChartData(chart.data),
+  dates: Array.isArray(chart.dates) ? [...chart.dates] : []
+});
+
 const getInitialCharts = () => {
   // 1. One-time legacy migration to preserve any old charts while cleaning up bloated keys
   migrateLegacyCharts(BASE_CHART_NAMES);
@@ -129,7 +160,7 @@ const getInitialCharts = () => {
 
   const finalCharts = {};
 
-  // 2. Add base presets unless deleted (base preset wins if it has more data or is newer than stale cache)
+  // 2. Add base presets unless deleted (base preset wins if it has more data or filled cells than stale/erased cache)
   Object.keys(BASE_CHARTS).forEach((name) => {
     const cleanName = name.trim().toUpperCase();
     if (!REMOVED_CHARTS.has(cleanName) && !deletedSet.has(cleanName)) {
@@ -138,13 +169,15 @@ const getInitialCharts = () => {
       if (modChart && modChart.data && Array.isArray(modChart.data)) {
         const baseLen = baseChart.data.length;
         const modLen = modChart.data.length;
+        const baseFilled = countFilledCells(baseChart.data);
+        const modFilled = countFilledCells(modChart.data);
         const baseTime = new Date(baseChart.updatedAt || 0).getTime();
         const modTime = new Date(modChart.updatedAt || 0).getTime();
-        // Prefer whichever has more rows; if equal, prefer newer
-        const useMod = modLen > baseLen || (modLen === baseLen && modTime > baseTime);
-        finalCharts[cleanName] = useMod ? modChart : baseChart;
+        // Prefer modified copy only if it has more rows, more filled cells, or is newer without losing filled cells
+        const useMod = modLen > baseLen || (modLen === baseLen && (modFilled > baseFilled || (modTime > baseTime && modFilled >= baseFilled)));
+        finalCharts[cleanName] = useMod ? cloneChartObject(modChart, cleanName) : cloneChartObject(baseChart, cleanName);
       } else {
-        finalCharts[cleanName] = baseChart;
+        finalCharts[cleanName] = cloneChartObject(baseChart, cleanName);
       }
     }
   });
@@ -154,7 +187,7 @@ const getInitialCharts = () => {
     const cleanName = name.trim().toUpperCase();
     if (!REMOVED_CHARTS.has(cleanName) && !deletedSet.has(cleanName)) {
       if (customCharts[name] && customCharts[name].data) {
-        finalCharts[cleanName] = customCharts[name];
+        finalCharts[cleanName] = cloneChartObject(customCharts[name], cleanName);
       }
     }
   });
@@ -246,11 +279,13 @@ export const ChartProvider = ({ children }) => {
                 const baseChart = BASE_CHARTS[clean];
                 const idbLen = (idbChart && idbChart.data && idbChart.data.length) || 0;
                 const baseLen = (baseChart && baseChart.data && baseChart.data.length) || 0;
+                const idbFilled = countFilledCells(idbChart?.data);
+                const baseFilled = countFilledCells(baseChart?.data);
                 const idbTime = new Date(idbChart.updatedAt || 0).getTime();
                 const baseTime = new Date(baseChart.updatedAt || 0).getTime();
-                // Prefer whichever has more rows; if equal, prefer newer
-                if (idbLen > baseLen || (idbLen === baseLen && idbTime > baseTime)) {
-                  merged[clean] = idbChart;
+                // Prefer IndexedDB copy only if it has more rows, more filled cells, or is newer without losing filled cells
+                if (idbLen > baseLen || (idbLen === baseLen && (idbFilled > baseFilled || (idbTime > baseTime && idbFilled >= baseFilled)))) {
+                  merged[clean] = cloneChartObject(idbChart, clean);
                   hasNewFromIdb = true;
                 }
               } else {
@@ -377,20 +412,33 @@ export const ChartProvider = ({ children }) => {
 
   const syncLiveChart = useCallback(async (targetName) => {
     const chartName = (targetName || activeChartName).trim().toUpperCase();
+    const preset = DEFAULT_PRESETS[chartName] || BUILTIN_PRESETS_LIBRARY[chartName];
     let syncedData = await fetchLiveChartData(chartName);
 
-    // Fallback to built-in default preset if live fetch fails or is offline
-    if (!syncedData) {
-      const preset = DEFAULT_PRESETS[chartName] || DEFAULT_PRESETS["MAIN BAZAR"];
+    // Fallback to clean built-in preset if live fetch fails or returns fewer filled cells than preset
+    const isLiveDowngrade =
+      syncedData &&
+      preset &&
+      syncedData.cols === preset.cols &&
+      countFilledCells(syncedData.data) < countFilledCells(preset.data);
+
+    if (!syncedData || isLiveDowngrade) {
+      const fallbackSource = preset || DEFAULT_PRESETS["MAIN BAZAR"];
       syncedData = {
-        ...preset,
-        name: chartName,
+        ...cloneChartObject(fallbackSource, chartName),
         updatedAt: new Date().toISOString(),
         isPresetFallback: true
       };
     }
 
-    saveChart(chartName, syncedData.rows, syncedData.cols, syncedData.data, syncedData.chartType || 'jodi', syncedData.dates || []);
+    saveChart(
+      chartName,
+      syncedData.rows,
+      syncedData.cols,
+      deepCloneChartData(syncedData.data),
+      syncedData.chartType || 'jodi',
+      syncedData.dates || []
+    );
     return syncedData;
   }, [activeChartName, saveChart]);
 
@@ -463,16 +511,84 @@ export const ChartProvider = ({ children }) => {
     idbDeleteChart(cleanName);
   }, []);
 
+  const applyCleanPreset = useCallback((name) => {
+    const cleanName = (name || '').trim().toUpperCase();
+    const presetObj = BUILTIN_PRESETS_LIBRARY[cleanName];
+    if (!presetObj) return null;
+
+    const freshChart = cloneChartObject(presetObj, cleanName);
+
+    // 1. Remove from deleted list & trash bin
+    try {
+      const deleted = getDeletedChartNames();
+      if (deleted.includes(cleanName)) {
+        setDeletedChartNames(deleted.filter((n) => n !== cleanName));
+      }
+    } catch (e) { }
+
+    setRecentlyDeleted((prev) => {
+      if (!prev || !prev[cleanName]) return prev;
+      const updated = { ...prev };
+      delete updated[cleanName];
+      try { localStorage.setItem('recentlyDeletedCharts', JSON.stringify(updated)); } catch (e) { }
+      return updated;
+    });
+
+    // 2. Purge any stale edited/erased override in LocalStorage & IndexedDB
+    try {
+      const mod = getStoredModifiedPresets();
+      if (mod[cleanName]) {
+        delete mod[cleanName];
+        setStoredModifiedPresets(mod);
+      }
+    } catch (e) { }
+    idbDeleteChart(cleanName);
+
+    // 3. Set fresh clean preset immediately in React state
+    setCharts((prev) => ({
+      ...prev,
+      [cleanName]: freshChart
+    }));
+    setActiveChartName(cleanName);
+
+    // 4. Safe non-blocking live check: upgrade ONLY if live/GitHub has strictly fresher rows/cells & matching cols
+    fetchLiveChartData(cleanName).then((liveData) => {
+      if (!liveData || !Array.isArray(liveData.data) || liveData.cols !== freshChart.cols) return;
+      const liveFilled = countFilledCells(liveData.data);
+      const presetFilled = countFilledCells(freshChart.data);
+      const isStrictlyNewer =
+        liveFilled > presetFilled ||
+        (liveData.data.length > freshChart.data.length && liveFilled >= presetFilled);
+      if (isStrictlyNewer) {
+        saveChart(
+          cleanName,
+          liveData.rows || liveData.data.length,
+          liveData.cols,
+          deepCloneChartData(liveData.data),
+          liveData.chartType || freshChart.chartType || 'jodi',
+          liveData.dates || freshChart.dates || []
+        );
+      }
+    }).catch(() => { });
+
+    return freshChart;
+  }, [saveChart]);
+
   const restoreDeletedChart = useCallback((name) => {
     const cleanName = (name || '').trim().toUpperCase();
-    const targetChart = recentlyDeleted[cleanName] || BUILTIN_PRESETS_LIBRARY[cleanName];
+    // For built-in market charts, ALWAYS restore the clean up-to-date preset instead of the erased trash copy
+    if (BUILTIN_PRESETS_LIBRARY[cleanName]) {
+      return Boolean(applyCleanPreset(cleanName));
+    }
+
+    const targetChart = recentlyDeleted[cleanName];
     if (!targetChart) return false;
 
     saveChart(
       cleanName,
       targetChart.rows || (targetChart.data ? targetChart.data.length : 500),
       targetChart.cols || (targetChart.data && targetChart.data[0] ? targetChart.data[0].length : 7),
-      targetChart.data,
+      deepCloneChartData(targetChart.data),
       targetChart.chartType || 'jodi',
       targetChart.dates || []
     );
@@ -491,7 +607,7 @@ export const ChartProvider = ({ children }) => {
 
     setActiveChartName(cleanName);
     return true;
-  }, [recentlyDeleted, saveChart]);
+  }, [recentlyDeleted, saveChart, applyCleanPreset]);
 
   const permanentDeleteFromTrash = useCallback((name) => {
     const cleanName = (name || '').trim().toUpperCase();
@@ -504,27 +620,12 @@ export const ChartProvider = ({ children }) => {
   }, []);
 
   const importPresetChart = useCallback((presetName) => {
-    const cleanName = (presetName || '').trim().toUpperCase();
-    const presetObj = BUILTIN_PRESETS_LIBRARY[cleanName];
-    if (!presetObj) return false;
+    return Boolean(applyCleanPreset(presetName));
+  }, [applyCleanPreset]);
 
-    saveChart(
-      cleanName,
-      presetObj.rows || (presetObj.data ? presetObj.data.length : 500),
-      presetObj.cols || (presetObj.data && presetObj.data[0] ? presetObj.data[0].length : 7),
-      presetObj.data,
-      presetObj.chartType || 'jodi',
-      presetObj.dates || []
-    );
-
-    try {
-      const deleted = getDeletedChartNames();
-      setDeletedChartNames(deleted.filter(n => n !== cleanName));
-    } catch (e) { }
-
-    setActiveChartName(cleanName);
-    return true;
-  }, [saveChart]);
+  const resetChartToLatest = useCallback((name) => {
+    return applyCleanPreset(name);
+  }, [applyCleanPreset]);
 
   const resetToDefaultCharts = useCallback(() => {
     try {
@@ -537,7 +638,7 @@ export const ChartProvider = ({ children }) => {
     const defaults = {};
     Object.keys(BASE_CHARTS).forEach(k => {
       if (!REMOVED_CHARTS.has(k)) {
-        defaults[k] = BASE_CHARTS[k];
+        defaults[k] = cloneChartObject(BASE_CHARTS[k], k);
       }
     });
     setCharts(defaults);
@@ -693,6 +794,7 @@ export const ChartProvider = ({ children }) => {
       restoreDeletedChart,
       permanentDeleteFromTrash,
       importPresetChart,
+      resetChartToLatest,
       BUILTIN_PRESETS_LIBRARY
     }}>
       {children}

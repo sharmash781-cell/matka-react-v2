@@ -51,21 +51,43 @@ export const AILearningEngine = () => {
   // FORWARD SEQUENCE SEARCH INPUT
   const [sequenceInput, setSequenceInput] = useState('');
   const [activeMatchFilter, setActiveMatchFilter] = useState('all');
-  const [seqDigitTypeFilter, setSeqDigitTypeFilter] = useState('all'); // 'all', 'opens_only', 'closes_only'
-  const [seqDirectionFilter, setSeqDirectionFilter] = useState('all'); // 'all', 'horizontal', 'vertical', 'diagonal'
-  const [seqSelectedGap, setSeqSelectedGap] = useState('all'); // 'all', '0', '1', '2', '3', '4', '5'
-  const [seqMatchMode, setSeqMatchMode] = useState('all'); // 'all', 'exact_only', 'cut_only'
+  const [seqDigitTypeFilter, setSeqDigitTypeFilter] = useState('pure_open_or_close'); // 'pure_open_or_close', 'opens_only', 'closes_only', 'all'
+  const [seqDirectionFilter, setSeqDirectionFilter] = useState('straight'); // 'straight', 'vertical', 'horizontal', 'diagonal', 'all'
+  const [seqSelectedGap, setSeqSelectedGap] = useState('0'); // '0', '1', '2', '3', '4', '5', 'all'
+  const [seqMatchMode, setSeqMatchMode] = useState('all'); // 'all' (exact or cut), 'exact_only', 'cut_only'
 
   // CONTROLS & TABLE UI OPTIONS
-  const [showControls, setShowControls] = useState(false);
   const [showStats, setShowStats] = useState(false);
-  const [showOpenFinder, setShowOpenFinder] = useState(false);
+  const [showOpenFinder, setShowOpenFinder] = useState(true);
   const [isOpenFinderActive, setIsOpenFinderActive] = useState(true);
+  const [showCrossDayScanner, setShowCrossDayScanner] = useState(false);
   const [showTotalOpenMatcher, setShowTotalOpenMatcher] = useState(false);
   const [showDiagonalScanner, setShowDiagonalScanner] = useState(false);
   const [showCustomSumScanner, setShowCustomSumScanner] = useState(false);
   const [isCompact, setIsCompact] = useState(true);
   const [showLocationList, setShowLocationList] = useState(true);
+
+  const activeTool = showOpenFinder
+    ? 'sequence'
+    : showCrossDayScanner
+    ? 'crossday'
+    : showTotalOpenMatcher
+    ? 'totalopen'
+    : showDiagonalScanner
+    ? 'diagonal'
+    : showCustomSumScanner
+    ? 'digitsum'
+    : null;
+
+  const toggleTool = (tool) => {
+    const next = activeTool === tool ? null : tool;
+    setShowOpenFinder(next === 'sequence');
+    setShowCrossDayScanner(next === 'crossday');
+    setShowTotalOpenMatcher(next === 'totalopen');
+    setShowDiagonalScanner(next === 'diagonal');
+    setShowCustomSumScanner(next === 'digitsum');
+    if (next === 'sequence') setIsOpenFinderActive(true);
+  };
 
   // ── CUSTOM DIGIT-SUM TO JODI TOTAL PATTERN SCANNER STATE ────────────────
   const [customSumFromDay, setCustomSumFromDay] = useState(0); // 0 = Mon
@@ -248,20 +270,40 @@ export const AILearningEngine = () => {
 
   const emptyCellMap = useMemo(() => {
     const map = {};
-    if (!sequenceResults || !sequenceResults.partialSetups) return map;
-    sequenceResults.partialSetups.forEach((setup) => {
-      const { emptyCell, cells, direction } = setup;
-      const key = `${emptyCell.r}_${emptyCell.c}`;
-      if (!map[key]) map[key] = [];
-      map[key].push({
-        setupId: setup.id,
-        predictedDigit: emptyCell.predictedDigit,
-        cutDigit: emptyCell.cutDigit,
-        predictedDigitType: emptyCell.predictedDigitType,
-        direction,
-        cells
+    if (!sequenceResults) return map;
+    if (sequenceResults.partialSetups) {
+      sequenceResults.partialSetups.forEach((setup) => {
+        const { emptyCell, cells, direction } = setup;
+        const key = `${emptyCell.r}_${emptyCell.c}`;
+        if (!map[key]) map[key] = [];
+        map[key].push({
+          setupId: setup.id,
+          predictedDigit: emptyCell.predictedDigit,
+          cutDigit: emptyCell.cutDigit,
+          predictedDigitType: emptyCell.predictedDigitType,
+          direction,
+          cells
+        });
       });
-    });
+    }
+    const bestNext = sequenceResults.predictions?.bestSameType;
+    const cutNext = sequenceResults.predictions?.cutSameType;
+    if (sequenceResults.matches && bestNext && bestNext !== '-') {
+      sequenceResults.matches.forEach((m) => {
+        if (m.isLiveNextEmpty && m.liveNextCell) {
+          const key = `${m.liveNextCell.r}_${m.liveNextCell.c}`;
+          if (!map[key]) map[key] = [];
+          map[key].push({
+            setupId: `next_${m.id}`,
+            predictedDigit: bestNext,
+            cutDigit: cutNext,
+            predictedDigitType: m.liveNextCell.digitType,
+            direction: m.direction,
+            cells: m.cells
+          });
+        }
+      });
+    }
     return map;
   }, [sequenceResults]);
 
@@ -1311,55 +1353,15 @@ export const AILearningEngine = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <button
-                onClick={() => setShowDiagonalScanner(v => !v)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black shadow transition-all duration-200 active:scale-95 border ${
-                  showDiagonalScanner ? 'bg-purple-950 border-purple-500 text-purple-300 ring-2 ring-purple-500/30' : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
-                }`}
-              >
-                <Brain className="w-3.5 h-3.5 text-purple-400" />
-                <span>DIAGONAL SCAN: {showDiagonalScanner ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                onClick={() => setShowCustomSumScanner(v => !v)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black shadow transition-all duration-200 active:scale-95 border ${
-                  showCustomSumScanner ? 'bg-pink-950 border-pink-500 text-pink-300 ring-2 ring-pink-500/30' : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
-                }`}
-              >
-                <Zap className="w-3.5 h-3.5 text-pink-400 animate-bounce" />
-                <span>DIGIT-SUM SCAN: {showCustomSumScanner ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                onClick={() => setShowTotalOpenMatcher(v => !v)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black shadow transition-all duration-200 active:scale-95 border ${
-                  showTotalOpenMatcher ? 'bg-amber-950 border-amber-500 text-amber-300 ring-2 ring-amber-500/30' : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5 text-amber-400" />
-                <span>TOTAL OPEN: {showTotalOpenMatcher ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                onClick={() => setShowOpenFinder(v => !v)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black shadow transition-all active:scale-95 border ${
-                  showOpenFinder ? 'bg-cyan-950 border-cyan-500 text-cyan-300' : 'bg-slate-900 border-slate-700 text-slate-400'
-                }`}
-              >
-                <Search className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Open Finder: {showOpenFinder ? 'ON' : 'OFF'}</span>
-              </button>
-
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={() => setShowStats(v => !v)}
                 className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black shadow transition-all active:scale-95 border ${
-                  showStats ? 'bg-emerald-950 border-emerald-500 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400'
+                  showStats ? 'bg-emerald-950 border-emerald-500 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
                 }`}
               >
                 {showStats ? <Eye className="w-3.5 h-3.5 text-emerald-400" /> : <EyeOff className="w-3.5 h-3.5 text-slate-500" />}
-                <span>Stats: {showStats ? 'ON' : 'OFF'}</span>
+                <span>Stats</span>
               </button>
 
               <button
@@ -1368,69 +1370,36 @@ export const AILearningEngine = () => {
               >
                 <ArrowDown className="w-3.5 h-3.5" /> Bottom
               </button>
-
-              <button
-                onClick={() => setShowControls(v => !v)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black shadow transition-all active:scale-95 border ${
-                  showControls ? 'bg-rose-600 border-rose-500 text-white' : 'bg-slate-900 border-slate-700 text-amber-300'
-                }`}
-              >
-                <Settings2 className="w-3.5 h-3.5" />
-                {showControls ? 'Close' : 'Controls'}
-              </button>
             </div>
           </div>
 
-          {showControls && (
-            <div className="pt-2 border-t border-slate-800 space-y-2 animate-fadeIn">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-300">
-                <span>Display Options:</span>
-                <button onClick={() => setShowControls(false)} className="text-slate-400 hover:text-white">Close ✕</button>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap text-xs font-mono">
+          {/* CLEAN 5-TOOL SELECTOR BAR (ONLY ONE SCANNER OPEN AT A TIME) */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 pt-2 border-t border-slate-800/80">
+            {[
+              { id: 'sequence', label: 'Sequence Finder', Icon: Search, activeCls: 'bg-cyan-500/20 border-cyan-400 text-cyan-200 shadow-cyan-500/20', iconCls: 'text-cyan-400' },
+              { id: 'crossday', label: 'Cross-Day', Icon: BarChart2, activeCls: 'bg-purple-500/20 border-purple-400 text-purple-200 shadow-purple-500/20', iconCls: 'text-purple-400' },
+              { id: 'totalopen', label: 'Total + Open', Icon: Layers, activeCls: 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-amber-500/20', iconCls: 'text-amber-400' },
+              { id: 'diagonal', label: 'Diagonal', Icon: Brain, activeCls: 'bg-indigo-500/20 border-indigo-400 text-indigo-200 shadow-indigo-500/20', iconCls: 'text-indigo-400' },
+              { id: 'digitsum', label: 'Digit-Sum', Icon: Zap, activeCls: 'bg-pink-500/20 border-pink-400 text-pink-200 shadow-pink-500/20', iconCls: 'text-pink-400' }
+            ].map(({ id, label, Icon, activeCls, iconCls }) => {
+              const isActive = activeTool === id;
+              return (
                 <button
-                  onClick={() => setShowDiagonalScanner(v => !v)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                    showDiagonalScanner ? 'bg-purple-950 border-purple-500 text-purple-300' : 'bg-slate-900 border-slate-700 text-slate-400'
+                  key={id}
+                  type="button"
+                  onClick={() => toggleTool(id)}
+                  className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] font-black transition-all active:scale-95 border ${
+                    isActive
+                      ? `${activeCls} shadow-md`
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600'
                   }`}
                 >
-                  📐 Diagonal Scanner: {showDiagonalScanner ? 'ENABLED' : 'DISABLED'}
+                  <Icon className={`w-3.5 h-3.5 ${isActive ? iconCls : 'text-slate-500'}`} />
+                  <span className="truncate">{label}</span>
                 </button>
-                <button
-                  onClick={() => setShowCustomSumScanner(v => !v)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                    showCustomSumScanner ? 'bg-pink-950 border-pink-500 text-pink-300' : 'bg-slate-900 border-slate-700 text-slate-400'
-                  }`}
-                >
-                  ⚡ Digit-Sum Scanner: {showCustomSumScanner ? 'ENABLED' : 'DISABLED'}
-                </button>
-                <button
-                  onClick={() => setShowTotalOpenMatcher(v => !v)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                    showTotalOpenMatcher ? 'bg-amber-950 border-amber-500 text-amber-300' : 'bg-slate-900 border-slate-700 text-slate-400'
-                  }`}
-                >
-                  🎯 Total Open Scanner: {showTotalOpenMatcher ? 'ENABLED' : 'DISABLED'}
-                </button>
-                <button
-                  onClick={() => setShowOpenFinder(v => !v)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                    showOpenFinder ? 'bg-cyan-950 border-cyan-500 text-cyan-300' : 'bg-slate-900 border-slate-700 text-slate-400'
-                  }`}
-                >
-                  🔍 Open Finder (5,8,0): {showOpenFinder ? 'ENABLED' : 'DISABLED'}
-                </button>
-                <button
-                  onClick={() => setShowStats(v => !v)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                    showStats ? 'bg-emerald-950 border-emerald-500 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400'
-                  }`}
-                >
-                  Stats (Sum / CN / Cond): {showStats ? 'ENABLED' : 'DISABLED'}
-                </button>
-              </div>
-            </div>
-          )}
+              );
+            })}
+          </div>
         </div>
 
         {/* CUSTOM DIGIT-SUM TO JODI TOTAL PATTERN SCANNER PANEL */}
@@ -1589,72 +1558,67 @@ export const AILearningEngine = () => {
 
         {/* OPEN FINDER CONTROL PANEL */}
         {showOpenFinder && (
-          <div className="bg-slate-950 border-2 border-cyan-500/80 text-white rounded-2xl p-3 shadow-2xl space-y-2.5 animate-fadeIn">
-            <div className="flex items-center justify-between flex-wrap gap-2 border-b border-slate-800 pb-2">
+          <div className="bg-slate-950 border border-cyan-500/70 text-white rounded-2xl p-3.5 shadow-2xl space-y-3 animate-fadeIn">
+            {/* Header */}
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
               <div className="flex items-center gap-2">
-                <div className="bg-gradient-to-tr from-cyan-600 to-blue-600 p-1.5 rounded-xl text-white">
-                  <Search className="w-4 h-4 animate-pulse" />
+                <div className="bg-cyan-500/20 border border-cyan-500/40 p-1.5 rounded-xl text-cyan-300">
+                  <Search className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-cyan-300">
-                    Open / Close Sequence Finder (3-Step Scanner)
+                  <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-cyan-300 leading-tight">
+                    Sequence Finder
                   </h3>
                   <p className="text-[10px] text-slate-400">
-                    Enter 3 digits e.g. <strong className="text-cyan-400">5, 8, 0</strong> to highlight sequence runs on the chart
+                    Type any digits (703, 7034...) for straight Open or Close runs
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 shrink-0">
+                {sequenceInput && (
+                  <button
+                    type="button"
+                    onClick={() => setSequenceInput('')}
+                    className="text-[10px] font-bold text-rose-300 hover:text-white bg-rose-950/70 border border-rose-700/60 px-2.5 py-1 rounded-lg transition"
+                  >
+                    Clear
+                  </button>
+                )}
                 <button
-                  onClick={() => setIsOpenFinderActive(true)}
-                  className="flex items-center gap-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white px-3 py-1.5 rounded-xl text-xs font-black shadow-lg hover:shadow-cyan-500/30 transition-all active:scale-95"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>RUN SCAN</span>
-                </button>
-                <button
-                  onClick={() => setIsOpenFinderActive(false)}
-                  className="flex items-center gap-1 bg-rose-950 border border-rose-700 hover:bg-rose-900 text-rose-300 px-2.5 py-1.5 rounded-xl text-xs font-black shadow transition-all active:scale-95"
-                >
-                  <Square className="w-3 h-3 fill-current" />
-                  <span>STOP / OFF</span>
-                </button>
-                <button
+                  type="button"
                   onClick={() => setShowOpenFinder(false)}
-                  className="text-[10px] font-bold text-slate-400 hover:text-white bg-slate-900 border border-slate-700 px-2 py-1 rounded-lg"
+                  className="text-[10px] font-bold text-slate-400 hover:text-white bg-slate-900 border border-slate-700 px-2.5 py-1 rounded-lg transition"
                 >
-                  Close ✕
+                  Hide ✕
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex-1 min-w-[200px]">
-                <label className="text-[9px] text-cyan-400 font-bold block mb-1 uppercase tracking-wider">
-                  Digits Input (Past Sequence):
-                </label>
-                <input
-                  type="text"
-                  value={sequenceInput}
-                  onChange={(e) => setSequenceInput(e.target.value)}
-                  placeholder="e.g. 1, 4, 5"
-                  className="w-full bg-slate-900 border-2 border-cyan-500/80 focus:border-cyan-400 text-white text-xs sm:text-sm font-mono font-black px-3 py-1.5 rounded-xl outline-none shadow-inner"
-                />
-              </div>
-
-              <div className="flex items-center gap-1 pt-3 flex-wrap">
-                <span className="text-[9px] text-slate-400 font-bold">Quick:</span>
-                {['1, 4, 5', '5, 8, 0', '1, 2, 3', '0, 5, 0', '7, 8, 9'].map((preset) => (
+            {/* Clean Search Row */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <input
+                type="text"
+                value={sequenceInput}
+                onChange={(e) => {
+                  setSequenceInput(e.target.value);
+                  setIsOpenFinderActive(true);
+                }}
+                placeholder="Type digits e.g. 703 or 7034"
+                className="flex-1 bg-slate-900 border border-cyan-500/70 focus:border-cyan-300 text-white text-sm font-mono font-black tracking-widest px-3.5 py-2 rounded-xl outline-none shadow-inner"
+              />
+              <div className="flex items-center gap-1 flex-wrap shrink-0">
+                {['703', '7034', '145', '580', '123'].map((preset) => (
                   <button
                     key={preset}
+                    type="button"
                     onClick={() => {
                       setSequenceInput(preset);
                       setIsOpenFinderActive(true);
                     }}
-                    className={`text-[9px] font-mono font-bold px-2 py-1 rounded-lg border transition ${
+                    className={`text-[10px] font-mono font-black px-2.5 py-1.5 rounded-lg border transition active:scale-95 ${
                       sequenceInput === preset
-                        ? 'bg-cyan-600 text-white border-cyan-400 shadow-md'
-                        : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+                        ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow'
+                        : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-cyan-500/60'
                     }`}
                   >
                     {preset}
@@ -1663,97 +1627,215 @@ export const AILearningEngine = () => {
               </div>
             </div>
 
-            {/* OPEN FINDER OPTION CONTROLS (Digit Scope, Direction, Gaps, Match Mode) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono pt-1">
-              {/* 1. DIGIT POSITION FILTER */}
-              <div className="bg-slate-900 border border-slate-800 p-1.5 rounded-xl">
-                <label className="text-[9px] text-cyan-400 font-bold block uppercase tracking-wider mb-0.5">
-                  Digit Positions:
-                </label>
-                <select
-                  value={seqDigitTypeFilter}
-                  onChange={(e) => setSeqDigitTypeFilter(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 text-cyan-300 font-bold p-1 rounded-lg text-xs"
-                >
-                  <option value="all">All (Open & Close)</option>
-                  <option value="opens_only">Opens Only (Open → Open → Open)</option>
-                  <option value="closes_only">Closes Only (Close → Close → Close)</option>
-                </select>
+            {/* Neat 2x2 1-Tap Pill Filters (Zero Truncation) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px] font-mono">
+              <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2 flex items-center gap-1.5 flex-wrap">
+                <span className="text-slate-400 font-bold uppercase w-16 shrink-0">Position</span>
+                {[
+                  { id: 'pure_open_or_close', label: 'Opens & Closes' },
+                  { id: 'opens_only', label: 'Opens' },
+                  { id: 'closes_only', label: 'Closes' },
+                  { id: 'all', label: 'Mixed' }
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSeqDigitTypeFilter(opt.id)}
+                    className={`px-2 py-1 rounded-lg border font-bold transition ${
+                      seqDigitTypeFilter === opt.id
+                        ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
 
-              {/* 2. DIRECTION FILTER */}
-              <div className="bg-slate-900 border border-slate-800 p-1.5 rounded-xl">
-                <label className="text-[9px] text-purple-400 font-bold block uppercase tracking-wider mb-0.5">
-                  Directions:
-                </label>
-                <select
-                  value={seqDirectionFilter}
-                  onChange={(e) => setSeqDirectionFilter(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 text-purple-300 font-bold p-1 rounded-lg text-xs"
-                >
-                  <option value="all">All (Rows, Cols, Diagonals)</option>
-                  <option value="horizontal">Horizontal (Same Row)</option>
-                  <option value="vertical">Vertical (Same Column)</option>
-                  <option value="diagonal">Diagonals (Slanted)</option>
-                </select>
+              <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2 flex items-center gap-1.5 flex-wrap">
+                <span className="text-slate-400 font-bold uppercase w-16 shrink-0">Direction</span>
+                {[
+                  { id: 'straight', label: 'V & H' },
+                  { id: 'vertical', label: 'Vertical' },
+                  { id: 'horizontal', label: 'Horizontal' },
+                  { id: 'diagonal', label: 'Diag' }
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSeqDirectionFilter(opt.id)}
+                    className={`px-2 py-1 rounded-lg border font-bold transition ${
+                      seqDirectionFilter === opt.id
+                        ? 'bg-purple-500/25 border-purple-400 text-purple-200'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
 
-              {/* 3. GAP STEP FILTER */}
-              <div className="bg-slate-900 border border-slate-800 p-1.5 rounded-xl">
-                <label className="text-[9px] text-emerald-400 font-bold block uppercase tracking-wider mb-0.5">
-                  Gap Distance:
-                </label>
-                <select
-                  value={seqSelectedGap}
-                  onChange={(e) => setSeqSelectedGap(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 text-emerald-300 font-bold p-1 rounded-lg text-xs"
-                >
-                  <option value="all">All Gaps (0 to 5 Gaps)</option>
-                  <option value="0">Gap 0 (Adjacent Cells)</option>
-                  <option value="1">Gap 1 (Every 2nd Cell)</option>
-                  <option value="2">Gap 2 (Every 3rd Cell)</option>
-                  <option value="3">Gap 3 (Every 4th Cell)</option>
-                  <option value="4">Gap 4 (Every 5th Cell)</option>
-                  <option value="5">Gap 5 (Every 6th Cell)</option>
-                </select>
+              <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2 flex items-center gap-1.5 flex-wrap">
+                <span className="text-slate-400 font-bold uppercase w-16 shrink-0">Match</span>
+                {[
+                  { id: 'all', label: 'Exact + Cut' },
+                  { id: 'exact_only', label: 'Exact' },
+                  { id: 'cut_only', label: 'Cut' }
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSeqMatchMode(opt.id)}
+                    className={`px-2 py-1 rounded-lg border font-bold transition ${
+                      seqMatchMode === opt.id
+                        ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
 
-              {/* 4. MATCH MODE */}
-              <div className="bg-slate-900 border border-slate-800 p-1.5 rounded-xl">
-                <label className="text-[9px] text-amber-400 font-bold block uppercase tracking-wider mb-0.5">
-                  Match Mode:
-                </label>
-                <select
-                  value={seqMatchMode}
-                  onChange={(e) => setSeqMatchMode(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 text-amber-300 font-bold p-1 rounded-lg text-xs"
-                >
-                  <option value="all">Equal or Cut (+5 Opposite)</option>
-                  <option value="exact_only">Exact Digits Only</option>
-                  <option value="cut_only">Cut / Opposite Only</option>
-                </select>
+              <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2 flex items-center gap-1.5 flex-wrap">
+                <span className="text-slate-400 font-bold uppercase w-16 shrink-0">Gap</span>
+                {[
+                  { id: '0', label: '0' },
+                  { id: '1', label: '1' },
+                  { id: '2', label: '2' },
+                  { id: '3', label: '3' },
+                  { id: 'all', label: 'All' }
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSeqSelectedGap(opt.id)}
+                    className={`px-2.5 py-1 rounded-lg border font-bold transition ${
+                      seqSelectedGap === opt.id
+                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-
-            {sequenceResults && sequenceResults.totalMatches > 0 && (
-              <div className="flex items-center justify-between flex-wrap gap-2 text-xs font-mono bg-slate-900/90 border border-slate-800 p-2 rounded-xl">
-                <span className="font-bold text-cyan-300">
-                  Found <strong className="text-cyan-400 text-sm">{sequenceResults.totalMatches}</strong> sequence match(es) for &quot;{sequenceResults.targetSeqStr}&quot;
-                </span>
-                <div className="flex items-center gap-1.5 overflow-x-auto">
-                  {sequenceResults.matches.map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => scrollToRowIndex(m.startRow)}
-                      style={{ backgroundColor: m.color, color: '#020617' }}
-                      className="text-[9px] font-black font-mono px-2 py-0.5 rounded-md shadow-sm border border-black/80 shrink-0 hover:opacity-90"
-                    >
-                      #{m.matchNumber}: R{m.startRow + 1} ({m.direction})
-                    </button>
-                  ))}
+            {/* Clean Results Area */}
+            {sequenceResults && sequenceResults.targetSeq && sequenceResults.targetSeq.length >= 2 && (
+              sequenceResults.totalMatches === 0 && (!sequenceResults.partialSetups || sequenceResults.partialSetups.length === 0) ? (
+                <div className="text-center py-3 text-xs font-mono text-slate-400 bg-slate-900/60 border border-slate-800 rounded-xl">
+                  No straight matches found for &quot;{sequenceResults.targetSeqStr}&quot; with these filters.
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-2.5 text-xs font-mono">
+                  {sequenceResults.totalMatches > 0 && (
+                    <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                      <div className="flex items-center justify-between flex-wrap gap-1">
+                        <span className="font-bold text-slate-200">
+                          Found <strong className="text-cyan-300 text-sm">{sequenceResults.totalMatches}</strong> match(es)
+                          <span className="text-slate-400 text-[10px] ml-1.5">
+                            ({sequenceResults.openMatchCount || 0} Opens • {sequenceResults.closeMatchCount || 0} Closes)
+                          </span>
+                        </span>
+                        <span className="text-[10px] text-slate-500">Newest first • tap to jump</span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                        {[...sequenceResults.matches]
+                          .sort((a, b) => b.startRow - a.startRow)
+                          .slice(0, 40)
+                          .map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => scrollToRowIndex(m.startRow)}
+                              className="flex items-center gap-1.5 text-[10px] font-mono bg-slate-950 hover:bg-slate-800 border border-slate-700 hover:border-cyan-400 text-slate-200 px-2 py-1 rounded-lg shrink-0 transition"
+                            >
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: m.color }}
+                              />
+                              <span className="font-black text-white">R{m.startRow + 1}</span>
+                              <span className={m.positionGroup === 'OPEN' ? 'text-cyan-300 font-bold' : m.positionGroup === 'CLOSE' ? 'text-purple-300 font-bold' : 'text-amber-300 font-bold'}>
+                                [{m.positionGroup[0]}•{(m.axis || m.direction)[0]}]
+                              </span>
+                              <span className="text-slate-300">{m.matchedVals}</span>
+                              {m.subsequentOutcome ? (
+                                <span className="text-emerald-300 font-black">⇒ {m.subsequentOutcome.nextVal}</span>
+                              ) : m.isLiveNextEmpty ? (
+                                <span className="text-pink-300 font-black">⇒ EMPTY</span>
+                              ) : null}
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Tidy 2-Column Summary: What Came After | What May Come */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {sequenceResults.predictions && sequenceResults.predictions.totalOutcomes > 0 && (
+                      <div className="bg-slate-900/80 border border-emerald-500/30 rounded-xl p-2.5 space-y-1.5">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                          What Came After &quot;{sequenceResults.targetSeqStr}&quot; ({sequenceResults.predictions.totalOutcomes})
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <span className="text-slate-400 font-bold">Next:</span>
+                          {(sequenceResults.predictions.topNextSameType || []).slice(0, 4).map((item) => (
+                            <span
+                              key={`st_${item.val}`}
+                              className="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-500/40 text-emerald-300 font-black"
+                            >
+                              {item.val} <span className="text-slate-400 font-normal">{item.percentage}%</span>
+                            </span>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <span className="text-slate-400 font-bold">O:</span>
+                          {(sequenceResults.predictions.topOpen || []).slice(0, 3).map((item) => (
+                            <span key={`no_${item.val}`} className="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-500/30 text-cyan-300 font-bold">
+                              {item.val}
+                            </span>
+                          ))}
+                          <span className="text-slate-400 font-bold ml-1">C:</span>
+                          {(sequenceResults.predictions.topClose || []).slice(0, 3).map((item) => (
+                            <span key={`nc_${item.val}`} className="px-1.5 py-0.5 rounded bg-purple-950 border border-purple-500/30 text-purple-300 font-bold">
+                              {item.val}
+                            </span>
+                          ))}
+                          <span className="text-slate-400 font-bold ml-1">Jodis:</span>
+                          {(sequenceResults.predictions.topJodis || []).slice(0, 4).map((item) => (
+                            <span key={`nj_${item.val}`} className="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-500/30 text-amber-300 font-bold">
+                              {item.val}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {sequenceResults.partialSetups && sequenceResults.partialSetups.length > 0 && (
+                      <div className="bg-pink-950/30 border border-pink-500/40 rounded-xl p-2.5 space-y-1.5">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-pink-300">
+                          What May Come ({sequenceResults.partialSetups.length} live)
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {sequenceResults.partialSetups.map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => scrollToRowIndex(p.emptyCell.r)}
+                              className="text-[10px] font-black font-mono px-2 py-1 rounded-lg bg-pink-600/25 border border-pink-400/50 text-pink-200 hover:bg-pink-600/40 transition"
+                            >
+                              R{p.emptyCell.r + 1} [{p.positionGroup[0]}•{(p.axis || p.direction)[0]}] {p.matchedVals} → {p.emptyCell.predictedDigit} ({p.emptyCell.cutDigit})
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )
             )}
           </div>
         )}
@@ -2059,24 +2141,25 @@ export const AILearningEngine = () => {
         )}
 
         {/* 2. AUTONOMOUS CROSS-DAY PATTERN & FOLLOW-UP OUTCOME SCANNER */}
-        <div className="bg-slate-950 border-2 border-purple-500/80 text-white rounded-2xl p-3 shadow-2xl space-y-2.5">
+        {showCrossDayScanner && (
+        <div className="bg-slate-950 border border-purple-500/70 text-white rounded-2xl p-3.5 shadow-2xl space-y-2.5 animate-fadeIn">
           
           <div className="flex items-center justify-between flex-wrap gap-2 border-b border-slate-800 pb-2">
             <div className="flex items-center gap-2">
-              <div className="bg-gradient-to-tr from-purple-600 to-pink-600 p-1.5 rounded-xl text-white">
+              <div className="bg-purple-500/20 border border-purple-500/40 p-1.5 rounded-xl text-purple-300">
                 <BarChart2 className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-xs sm:text-base font-black uppercase tracking-wider text-purple-300">
-                  RUN
+                <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-purple-300">
+                  Cross-Day Pattern Scanner
                 </h3>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 onClick={runAutonomousPatternScan}
-                className="flex items-center gap-1.5 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white px-4 py-1.5 rounded-xl text-xs sm:text-sm font-black shadow-lg hover:shadow-purple-500/30 transition-all active:scale-95"
+                className="flex items-center gap-1.5 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-black shadow-lg transition-all active:scale-95"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>RUN</span>
@@ -2086,7 +2169,14 @@ export const AILearningEngine = () => {
                 className="flex items-center gap-1 bg-rose-950 border border-rose-700 hover:bg-rose-900 text-rose-300 px-2.5 py-1.5 rounded-xl text-xs font-black shadow transition-all active:scale-95"
               >
                 <Square className="w-3 h-3 fill-current" />
-                <span>STOP / OFF</span>
+                <span>Clear</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCrossDayScanner(false)}
+                className="text-[10px] font-bold text-slate-400 hover:text-white bg-slate-900 border border-slate-700 px-2.5 py-1.5 rounded-lg transition"
+              >
+                Hide ✕
               </button>
             </div>
           </div>
@@ -2302,7 +2392,12 @@ export const AILearningEngine = () => {
               </div>
             </div>
           </div>
+        </div>
+        )}
 
+        {/* SHARED ACTIVE RULES & SCAN SUMMARY RESULTS */}
+        {(activeRules.length > 0 || scanSummary) && (
+        <div className="bg-slate-950 border border-slate-800 text-white rounded-2xl p-3 shadow-2xl space-y-2.5">
           {activeRules.length > 0 && (
             <div className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-2 shadow-xl">
               <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
@@ -2448,6 +2543,7 @@ export const AILearningEngine = () => {
             </div>
           )}
         </div>
+        )}
 
         {/* 3. MATKA GRID - EXPANDED HEIGHT TO SEE MORE WEEKS WITHOUT WHITE SCREEN GAPS */}
         <div className="bg-slate-950 p-1 rounded-2xl shadow-2xl space-y-2 border border-slate-800">
@@ -2562,6 +2658,17 @@ export const AILearningEngine = () => {
                               }`}
                             >
                               <div className={`flex flex-col justify-between items-center h-full w-full ${showStats ? 'py-0.5 px-0.5' : 'justify-center'}`}>
+                                {primaryMatch && (
+                                  <span
+                                    className={`absolute top-0.5 z-20 pointer-events-none text-[8px] font-black font-mono px-1 rounded leading-tight shadow-sm ${
+                                      primaryMatch.digitType === 'open'
+                                        ? 'left-0.5 bg-cyan-500 text-slate-950'
+                                        : 'right-0.5 bg-purple-500 text-white'
+                                    }`}
+                                  >
+                                    {primaryMatch.digitType === 'open' ? 'O' : 'C'}
+                                  </span>
+                                )}
                                 {/* TOP: Total (emerald left) + Diff Total (red right) */}
                                 {showStats && (
                                   <div className="flex justify-between items-center w-full px-1 leading-none pt-0.5 pointer-events-none">

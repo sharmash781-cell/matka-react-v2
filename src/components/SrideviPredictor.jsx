@@ -3013,20 +3013,6 @@ export const SrideviPredictor = () => {
             </div>
           </div>
 
-          {/* Close-Sum EXACT TOTAL banner */}
-          {predictionResult.closeSum && predictionResult.closeSum.nextTotal !== null && (
-            <div className="flex justify-center items-center my-1">
-              <div className="bg-gradient-to-r from-emerald-950 via-slate-900 to-emerald-950 border border-emerald-500/60 px-5 py-2.5 rounded-2xl shadow-xl flex flex-wrap items-center justify-center gap-3">
-                <span className="text-emerald-400 font-black uppercase tracking-wider text-xs">Close-Sum Exact Total</span>
-                <span className="text-slate-600">&bull;</span>
-                <span className="text-3xl font-black text-emerald-300 leading-none">{predictionResult.closeSum.nextTotal}</span>
-                <span className="text-[10px] font-mono text-slate-400">
-                  close {predictionResult.closeSum.prevClose1} + {predictionResult.closeSum.prevClose2} = {predictionResult.closeSum.rawSum} -&gt; {predictionResult.closeSum.nextTotal} | rule hit {predictionResult.closeSum.accuracy}%
-                </span>
-              </div>
-            </div>
-          )}
-
           {/* Key Digit Probability Heatmap Pills (Top 3 Digits) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="glass-panel p-5 rounded-2xl border border-emerald-500/30 space-y-2">
@@ -3041,21 +3027,6 @@ export const SrideviPredictor = () => {
                   </div>
                 ))}
               </div>
-              {predictionResult.closeOpenOpen && predictionResult.closeOpenOpen.nextOpen !== null && (
-                <p className="text-[9px] font-mono text-slate-400 leading-tight">
-                  Close-Open Open: <span className="text-emerald-300 font-bold">{predictionResult.closeOpenOpen.nextOpen}</span> / opposite {predictionResult.closeOpenOpen.opposite} | hit {predictionResult.closeOpenOpen.accuracy}%
-                </p>
-              )}
-              {predictionResult.anyPairDown && predictionResult.anyPairDown.nextDigit !== null && (
-                <p className="text-[9px] font-mono text-slate-400 leading-tight">
-                  Down Next: <span className="text-emerald-300 font-bold">{predictionResult.anyPairDown.nextDigit}</span> ({predictionResult.anyPairDown.targetLabel}) / opposite {predictionResult.anyPairDown.opposite} | {predictionResult.anyPairDown.bestLabel} | hit {predictionResult.anyPairDown.accuracy}%
-                </p>
-              )}
-              {predictionResult.openClosePairSum && predictionResult.openClosePairSum.nextDigit !== null && predictionResult.openClosePairSum.targetKey === 'open' && (
-                <p className="text-[9px] font-mono text-slate-400 leading-tight">
-                  Open/Close Pair Sum: <span className="text-emerald-300 font-bold">{predictionResult.openClosePairSum.nextDigit}</span> / opposite {predictionResult.openClosePairSum.opposite} | {predictionResult.openClosePairSum.bestLabel} | hit {predictionResult.openClosePairSum.accuracy}%
-                </p>
-              )}
             </div>
 
             <div className="glass-panel p-5 rounded-2xl border border-blue-500/30 space-y-2">
@@ -3070,21 +3041,6 @@ export const SrideviPredictor = () => {
                   </div>
                 ))}
               </div>
-              {predictionResult.openSumClose && predictionResult.openSumClose.nextClose !== null && (
-                <p className="text-[9px] font-mono text-slate-400 leading-tight">
-                  Open-Sum Close: <span className="text-blue-300 font-bold">{predictionResult.openSumClose.nextClose}</span> / opposite {predictionResult.openSumClose.opposite} | open {predictionResult.openSumClose.prevOpen1}+{predictionResult.openSumClose.prevOpen2} | hit {predictionResult.openSumClose.accuracy}%
-                </p>
-              )}
-              {predictionResult.anyPairClose && predictionResult.anyPairClose.nextClose !== null && (
-                <p className="text-[9px] font-mono text-slate-400 leading-tight">
-                  Any-Pair Close: <span className="text-blue-300 font-bold">{predictionResult.anyPairClose.bestLabel}</span> → {predictionResult.anyPairClose.nextClose} / opposite {predictionResult.anyPairClose.opposite} | hit {predictionResult.anyPairClose.accuracy}%
-                </p>
-              )}
-              {predictionResult.openClosePairSum && predictionResult.openClosePairSum.nextDigit !== null && predictionResult.openClosePairSum.targetKey === 'close' && (
-                <p className="text-[9px] font-mono text-slate-400 leading-tight">
-                  Open/Close Pair Sum: <span className="text-blue-300 font-bold">{predictionResult.openClosePairSum.nextDigit}</span> / opposite {predictionResult.openClosePairSum.opposite} | {predictionResult.openClosePairSum.bestLabel} | hit {predictionResult.openClosePairSum.accuracy}%
-                </p>
-              )}
             </div>
 
             <div className="glass-panel p-5 rounded-2xl border border-amber-500/30 space-y-2">
@@ -3102,16 +3058,6 @@ export const SrideviPredictor = () => {
                   </div>
                 ))}
               </div>
-              {predictionResult.closeSum && predictionResult.closeSum.nextTotal !== null && (
-                <p className="text-[9px] font-mono text-slate-400 leading-tight">
-                  Close-Sum Engine: total <span className="text-amber-300 font-bold">{predictionResult.closeSum.nextTotal}</span> | rule hit {predictionResult.closeSum.accuracy}% ({predictionResult.closeSum.hits}/{predictionResult.closeSum.checks})
-                </p>
-              )}
-              {predictionResult.openOpenTotal && predictionResult.openOpenTotal.nextTotal !== null && (
-                <p className="text-[9px] font-mono text-slate-400 leading-tight">
-                  Open+Open Total: <span className="text-amber-300 font-bold">{predictionResult.openOpenTotal.nextTotal}</span> / opposite {predictionResult.openOpenTotal.opposite} | open {predictionResult.openOpenTotal.prevOpenB}+{predictionResult.openOpenTotal.prevOpenA} | hit {predictionResult.openOpenTotal.accuracy}%
-                </p>
-              )}
             </div>
           </div>
 

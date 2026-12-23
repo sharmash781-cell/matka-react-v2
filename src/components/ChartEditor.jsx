@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useChart, isRedPair, calculateCN, calculateCloseCond, calculateTotal, calculateDiffTotal, sortChartsByMarketTime } from '../context/ChartContext';
-import { ArrowDown, Trash2, Settings2, Save, Store, PlusCircle, CheckCircle, Maximize2, Minimize2, ExternalLink, RefreshCw } from 'lucide-react';
+import { ArrowDown, Trash2, Settings2, Save, Store, PlusCircle, CheckCircle, Maximize2, Minimize2, ExternalLink, RefreshCw, RotateCcw } from 'lucide-react';
 
 const COL_HEADERS = ['Mo', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 const OVERSCAN = 30;
@@ -33,7 +33,8 @@ export const parseJodiTokens = (input) => {
 };
 
 export const ChartEditor = () => {
-  const { charts = {}, activeChartName, setActiveChartName, activeChart, saveChart, syncLiveChart, setActiveTab } = useChart();
+  const { charts = {}, activeChartName, setActiveChartName, activeChart, saveChart, syncLiveChart, resetChartToLatest, BUILTIN_PRESETS_LIBRARY = {}, setActiveTab } = useChart();
+  const hasBuiltinPreset = Boolean(BUILTIN_PRESETS_LIBRARY?.[(activeChartName || '').trim().toUpperCase()]);
 
   const [nameInput, setNameInput] = useState(activeChartName || 'NEW CHART');
   const [rowsInput, setRowsInput] = useState(activeChart ? activeChart.rows : 500);
@@ -70,6 +71,17 @@ export const ChartEditor = () => {
       setTimeout(() => setSaveSuccessMsg(''), 5000);
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  const handleResetToLatest = () => {
+    const fresh = resetChartToLatest(activeChartName);
+    if (fresh && fresh.data) {
+      setGrid(fresh.data);
+      setRowsInput(fresh.rows);
+      setColsInput(fresh.cols);
+      setSaveSuccessMsg(`✅ Restored latest up-to-date "${fresh.name}" chart (${fresh.rows} Rows × ${fresh.cols} Cols)!`);
+      setTimeout(() => setSaveSuccessMsg(''), 5000);
     }
   };
 
@@ -389,6 +401,17 @@ export const ChartEditor = () => {
                 <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                 <span>{isSyncing ? 'Syncing...' : 'Refresh'}</span>
               </button>
+
+              {hasBuiltinPreset && (
+                <button
+                  onClick={handleResetToLatest}
+                  title="Reset chart back to clean up-to-date rows (undo deleted test numbers)"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black shadow-lg transition-all active:scale-95 border bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Latest</span>
+                </button>
+              )}
             </div>
           </div>
 
