@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useChart, sortChartsByMarketTime, getChartDisplayName } from '../context/ChartContext';
-import { computePanaPrediction, getPanaMarketProfile } from '../ai/panaPredictorEngine';
-import { Zap, Trophy, Brain, Sparkles, Play, Flame, Lock, Unlock, Layers, Target, ChevronDown, ChevronUp, Copy, Check } from 'lucide-react';
+import { computePanaPrediction, getPanaMarketProfile, getPanaTotal } from '../ai/panaPredictorEngine';
+import { Zap, Trophy, Brain, Sparkles, Play, Flame, Lock, Unlock, Layers, Target, ChevronDown, ChevronUp, Copy, Check, Loader2, CheckCircle2, Search } from 'lucide-react';
 
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 
@@ -62,6 +62,29 @@ export const PanaPredictor = () => {
   const [showAudit, setShowAudit] = useState(false);
   const [openFamilyCard, setOpenFamilyCard] = useState({});
   const [copied, setCopied] = useState(false);
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanStep, setScanStep] = useState(0);
+  const scanTimersRef = useRef([]);
+
+  const clearScanTimers = useCallback(() => {
+    scanTimersRef.current.forEach((id) => clearTimeout(id));
+    scanTimersRef.current = [];
+  }, []);
+
+  useEffect(() => () => clearScanTimers(), [clearScanTimers]);
+
+  const pendingLiveOpen = useMemo(() => {
+    const cell = activeChart?.data?.[targetRow - 1]?.[targetCol - 1];
+    if (!cell) return null;
+    const op = typeof cell.openPana === 'string' ? cell.openPana.trim() : '';
+    const cp = typeof cell.closePana === 'string' ? cell.closePana.trim() : '';
+    if (/^\d{3}$/.test(op) && !/^\d{3}$/.test(cp)) {
+      return { openPana: op, openSingle: getPanaTotal(op) };
+    }
+    return null;
+  }, [activeChart?.data, targetRow, targetCol]);
+
+  const activeLiveOpen = predictionResult?.detectedLiveOpen || pendingLiveOpen;
 
   const handleCopyPredictions = async () => {
     const r = predictionResult;
@@ -70,13 +93,13 @@ export const PanaPredictor = () => {
       `${r.profile.title.toUpperCase()}`,
       `Week #${r.targetRowDisplay} • ${r.colHeaderDisplay}`,
       '',
-      `TOP 4 PANAS: ${r.top4OTCPanas.map((x) => x.pana).join(', ')}`,
-      `OPEN PANAS: ${r.topOpenPanas.slice(0, 4).map((x) => x.pana).join(', ')}`,
-      `CLOSE PANAS: ${r.topClosePanas.slice(0, 4).map((x) => x.pana).join(', ')}`,
-      `BRACKETS: ${r.topBrackets.map((x) => x.jodi).join(', ')}`,
-      `HALF SANGAM A: ${r.halfSangamA.map((x) => x.display).join(', ')}`,
-      `HALF SANGAM B: ${r.halfSangamB.map((x) => x.display).join(', ')}`,
-      `FULL SANGAM: ${r.fullSangam.map((x) => `${x.openPana}-${x.jodi}-${x.closePana}`).join(', ')}`
+      `TOP 2 PANAS: ${r.top4OTCPanas.slice(0, 2).map((x) => x.pana).join(', ')}`,
+      `OPEN PANAS: ${r.topOpenPanas.slice(0, 2).map((x) => x.pana).join(', ')}`,
+      `CLOSE PANAS: ${r.topClosePanas.slice(0, 2).map((x) => x.pana).join(', ')}`,
+      `BRACKETS: ${r.topBrackets.slice(0, 2).map((x) => x.jodi).join(', ')}`,
+      `HALF SANGAM A: ${r.halfSangamA.slice(0, 2).map((x) => x.display).join(', ')}`,
+      `HALF SANGAM B: ${r.halfSangamB.slice(0, 2).map((x) => x.display).join(', ')}`,
+      `FULL SANGAM: ${r.fullSangam.slice(0, 2).map((x) => `${x.openPana}-${x.jodi}-${x.closePana}`).join(', ')}`
     ];
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
@@ -107,6 +130,16 @@ export const PanaPredictor = () => {
     if (!activeChart || !Array.isArray(activeChart.data)) return;
     const grid = activeChart.data;
     const cols = activeChart.cols || 7;
+    const chartHasPanas = grid.some(
+      (row) =>
+        Array.isArray(row) &&
+        row.some(
+          (c) =>
+            c &&
+            ((typeof c.openPana === 'string' && /^\d{3}$/.test(c.openPana.trim())) ||
+              (typeof c.closePana === 'string' && /^\d{3}$/.test(c.closePana.trim())))
+        )
+    );
     let lastR = -1;
     let lastC = -1;
     let lastCell = null;
@@ -116,10 +149,11 @@ export const PanaPredictor = () => {
       for (let c = 0; c < Math.min(cols, grid[r].length); c++) {
         const cell = grid[r][c];
         if (!cell) continue;
-        const hasAny =
-          (typeof cell.openPana === 'string' && cell.openPana.trim() !== '') ||
-          (typeof cell.val === 'string' && cell.val.trim() !== '') ||
-          (typeof cell.closePana === 'string' && cell.closePana.trim() !== '');
+        const op = typeof cell.openPana === 'string' ? cell.openPana.trim() : '';
+        const cp = typeof cell.closePana === 'string' ? cell.closePana.trim() : '';
+        const v = typeof cell.val === 'string' ? cell.val.trim() : '';
+        const isHoliday = v === '**' || v === '*' || v.toUpperCase() === 'XX';
+        const hasAny = chartHasPanas ? (op !== '' || cp !== '' || isHoliday) : (v !== '');
         if (hasAny) {
           lastR = r;
           lastC = c;
@@ -148,18 +182,39 @@ export const PanaPredictor = () => {
     setTargetRow(nextRow);
     setTargetCol(nextCol);
     setOpenFamilyCard({});
-    runForTarget(nextRow, nextCol, useLiveOpen);
+    clearScanTimers();
+    setIsScanning(false);
+    setScanStep(0);
+    setPredictionResult(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeChartName, activeChart?.data?.length]);
+  }, [activeChartName, activeChart?.data, activeChart?.updatedAt]);
+
+  const runWithScan = useCallback((rowNum, colNum, liveOpenFlag) => {
+    clearScanTimers();
+    setOpenFamilyCard({});
+    setPredictionResult(null);
+    setIsScanning(true);
+    setScanStep(0);
+
+    const t1 = setTimeout(() => setScanStep(1), 300);
+    const t2 = setTimeout(() => setScanStep(2), 600);
+    const t3 = setTimeout(() => {
+      runForTarget(rowNum, colNum, liveOpenFlag);
+      setIsScanning(false);
+    }, 900);
+    scanTimersRef.current = [t1, t2, t3];
+  }, [clearScanTimers, runForTarget]);
 
   const handleRunClick = () => {
-    runForTarget(targetRow, targetCol, useLiveOpen);
+    runWithScan(targetRow, targetCol, useLiveOpen);
   };
 
   const handleToggleLiveOpen = () => {
     const nextVal = !useLiveOpen;
     setUseLiveOpen(nextVal);
-    runForTarget(targetRow, targetCol, nextVal);
+    if (predictionResult || isScanning) {
+      runWithScan(targetRow, targetCol, nextVal);
+    }
   };
 
   const topFS = predictionResult?.fullSangam?.[0] || null;
@@ -186,7 +241,7 @@ export const PanaPredictor = () => {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            {predictionResult?.detectedLiveOpen && (
+            {activeLiveOpen && (
               <button
                 type="button"
                 onClick={handleToggleLiveOpen}
@@ -199,8 +254,8 @@ export const PanaPredictor = () => {
                 {useLiveOpen ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
                 <span>
                   {useLiveOpen
-                    ? `Live Open: ${predictionResult.detectedLiveOpen.openPana} (${predictionResult.detectedLiveOpen.openSingle})`
-                    : `Lock Open ${predictionResult.detectedLiveOpen.openPana}`}
+                    ? `Live Open: ${activeLiveOpen.openPana} (${activeLiveOpen.openSingle})`
+                    : `Lock Open ${activeLiveOpen.openPana}`}
                 </span>
               </button>
             )}
@@ -265,7 +320,13 @@ export const PanaPredictor = () => {
               min="1"
               max={Math.max(1, (activeChart?.data?.length || 1) + 1)}
               value={targetRow}
-              onChange={(e) => setTargetRow(Math.max(1, parseInt(e.target.value, 10) || 1))}
+              onChange={(e) => {
+                setTargetRow(Math.max(1, parseInt(e.target.value, 10) || 1));
+                clearScanTimers();
+                setIsScanning(false);
+                setScanStep(0);
+                setPredictionResult(null);
+              }}
               className="w-full bg-slate-950 border border-slate-700/90 text-white rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold outline-none focus:border-purple-400 text-center"
             />
           </div>
@@ -279,7 +340,13 @@ export const PanaPredictor = () => {
               min="1"
               max={maxCols}
               value={targetCol}
-              onChange={(e) => setTargetCol(Math.max(1, Math.min(maxCols, parseInt(e.target.value, 10) || 1)))}
+              onChange={(e) => {
+                setTargetCol(Math.max(1, Math.min(maxCols, parseInt(e.target.value, 10) || 1)));
+                clearScanTimers();
+                setIsScanning(false);
+                setScanStep(0);
+                setPredictionResult(null);
+              }}
               className="w-full bg-slate-950 border border-slate-700/90 text-white rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold outline-none focus:border-purple-400 text-center"
             />
           </div>
@@ -287,11 +354,110 @@ export const PanaPredictor = () => {
 
         <button
           onClick={handleRunClick}
-          className="w-full bg-gradient-to-r from-pink-600 via-purple-600 to-indigo-600 hover:brightness-110 text-white font-black py-3 rounded-xl shadow-lg shadow-purple-950/60 transition transform active:scale-[0.99] flex items-center justify-center gap-2 text-sm uppercase tracking-wider"
+          disabled={isScanning}
+          className={`w-full bg-gradient-to-r from-pink-600 via-purple-600 to-indigo-600 text-white font-black py-3 rounded-xl shadow-lg shadow-purple-950/60 transition transform flex items-center justify-center gap-2 text-sm uppercase tracking-wider ${
+            isScanning ? 'opacity-80 cursor-wait' : 'hover:brightness-110 active:scale-[0.99]'
+          }`}
         >
-          <Play className="w-4 h-4 fill-current" /> RUN {profile.marketKey} PANA PREDICTOR
+          {isScanning ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" /> SCANNING PATTERNS...
+            </>
+          ) : (
+            <>
+              <Play className="w-4 h-4 fill-current" /> RUN {profile.marketKey} PANA PREDICTOR
+            </>
+          )}
         </button>
       </div>
+
+      {/* Live Pre-Run Pattern Scanning Card */}
+      {isScanning && (
+        <div className="glass-panel p-6 sm:p-8 rounded-3xl border border-purple-500/45 bg-gradient-to-br from-slate-900 via-slate-900/95 to-purple-950/40 shadow-2xl space-y-4 animate-fadeIn">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-purple-500/20 border border-purple-400/40 text-purple-300">
+                <Search className="w-5 h-5 animate-pulse" />
+              </div>
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-white uppercase tracking-wide">
+                  Scanning {profile.marketKey} Patterns • Week #{targetRow}, {colLabel}
+                </h3>
+                <p className="text-[11px] text-slate-400 font-mono">
+                  {pendingLiveOpen && useLiveOpen
+                    ? `Live Open ${pendingLiveOpen.openPana} (${pendingLiveOpen.openSingle}) locked for Close scan`
+                    : 'Running fresh full-history pattern analysis...'}
+                </p>
+              </div>
+            </div>
+            <span className="text-xs font-mono font-black text-purple-300">
+              {scanStep === 0 ? '33%' : scanStep === 1 ? '68%' : '96%'}
+            </span>
+          </div>
+
+          <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+            <div
+              className="h-full bg-gradient-to-r from-pink-500 via-purple-500 to-indigo-400 transition-all duration-300 ease-out"
+              style={{ width: scanStep === 0 ? '33%' : scanStep === 1 ? '68%' : '96%' }}
+            />
+          </div>
+
+          <div className="space-y-2 pt-1 font-mono text-xs">
+            {[
+              `Scanning ${activeChart?.data?.length || 0} weeks of ${profile.marketKey} history...`,
+              `Checking Adaptive Cooldown, O→O, DP→DP & ${colLabel} shifts...`,
+              `Finding today's Open & Close Panas, Brackets & Sangams...`
+            ].map((label, idx) => {
+              const done = scanStep > idx;
+              const active = scanStep === idx;
+              return (
+                <div
+                  key={idx}
+                  className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border transition ${
+                    done
+                      ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-300'
+                      : active
+                      ? 'bg-purple-950/45 border-purple-400/50 text-white'
+                      : 'bg-slate-950/50 border-slate-800/80 text-slate-500'
+                  }`}
+                >
+                  {done ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : active ? (
+                    <Loader2 className="w-4 h-4 text-purple-300 animate-spin shrink-0" />
+                  ) : (
+                    <div className="w-4 h-4 rounded-full border border-slate-700 shrink-0" />
+                  )}
+                  <span>{label}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Ready-to-Run Card */}
+      {!isScanning && !predictionResult && (
+        <div className="glass-panel p-8 sm:p-10 rounded-3xl border border-dashed border-purple-500/35 bg-slate-900/50 text-center space-y-3">
+          <div className="inline-flex items-center gap-2 bg-purple-500/15 border border-purple-400/40 text-purple-200 px-3.5 py-1.5 rounded-full text-xs font-black uppercase tracking-wider">
+            <Target className="w-3.5 h-3.5 text-purple-300" />
+            Ready to Run • {profile.marketKey} • Week #{targetRow} • {colLabel}
+          </div>
+
+          {pendingLiveOpen && (
+            <div>
+              <span className="inline-flex items-center gap-1.5 bg-emerald-500/15 border border-emerald-400/50 text-emerald-200 px-3.5 py-1 rounded-full text-[11px] font-bold font-mono">
+                <Lock className="w-3.5 h-3.5 text-emerald-300" />
+                Live Open Detected: {pendingLiveOpen.openPana} (Single {pendingLiveOpen.openSingle}) — Ready to scan Close
+              </span>
+            </div>
+          )}
+
+          <p className="text-xs sm:text-sm text-slate-300 max-w-md mx-auto">
+            Click <strong className="text-white">RUN {profile.marketKey} PANA PREDICTOR</strong> to scan patterns and find today&apos;s Open &amp; Close.
+          </p>
+        </div>
+      )}
 
       {/* Empty State */}
       {predictionResult?.empty && (
@@ -374,19 +540,19 @@ export const PanaPredictor = () => {
             </div>
           )}
 
-          {/* TOP 4 PANAS (OPEN OR CLOSE) */}
+          {/* TOP 2 PANAS (OPEN OR CLOSE) */}
           <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-amber-500/35 space-y-3">
             <div className="flex justify-between items-center flex-wrap gap-2">
               <h3 className="text-sm font-black uppercase tracking-wider text-amber-300 flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-400" /> Top 4 Panas (Open or Close)
+                <Trophy className="w-4 h-4 text-amber-400" /> Top 2 Panas (Open or Close)
               </h3>
               <span className="text-[10px] text-slate-400 font-mono">
                 {predictionResult.usedLiveOpen ? 'Close-sharpened after Live Open' : 'Combined Open + Close rank'}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              {predictionResult.top4OTCPanas.map((item, idx) => {
+            <div className="grid grid-cols-2 gap-3">
+              {predictionResult.top4OTCPanas.slice(0, 2).map((item, idx) => {
                 const famKey = `otc_${item.pana}`;
                 const showFam = !!openFamilyCard[famKey];
                 return (
@@ -439,12 +605,12 @@ export const PanaPredictor = () => {
             </div>
           </div>
 
-          {/* OPEN PANAS (4) & CLOSE PANAS (4) */}
+          {/* OPEN PANAS (2) & CLOSE PANAS (2) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* OPEN PANAS */}
             <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-emerald-500/30 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black uppercase tracking-wider text-emerald-400">Open Panas (Top 4)</h3>
+                <h3 className="text-sm font-black uppercase tracking-wider text-emerald-400">Open Panas (Top 2)</h3>
                 <span className="text-[10px] font-mono text-slate-400">Top 3 Open Singles</span>
               </div>
 
@@ -458,7 +624,7 @@ export const PanaPredictor = () => {
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                {predictionResult.topOpenPanas.slice(0, 4).map((item, idx) => {
+                {predictionResult.topOpenPanas.slice(0, 2).map((item, idx) => {
                   const famKey = `op_${item.pana}`;
                   const showFam = !!openFamilyCard[famKey];
                   return (
@@ -488,7 +654,7 @@ export const PanaPredictor = () => {
             {/* CLOSE PANAS */}
             <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-blue-500/30 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black uppercase tracking-wider text-blue-400">Close Panas (Top 4)</h3>
+                <h3 className="text-sm font-black uppercase tracking-wider text-blue-400">Close Panas (Top 2)</h3>
                 <span className="text-[10px] font-mono text-slate-400">Top 3 Close Singles</span>
               </div>
 
@@ -502,7 +668,7 @@ export const PanaPredictor = () => {
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                {predictionResult.topClosePanas.slice(0, 4).map((item, idx) => {
+                {predictionResult.topClosePanas.slice(0, 2).map((item, idx) => {
                   const famKey = `cl_${item.pana}`;
                   const showFam = !!openFamilyCard[famKey];
                   return (
@@ -530,17 +696,17 @@ export const PanaPredictor = () => {
             </div>
           </div>
 
-          {/* BRACKETS / JODIS (TOP 6) */}
+          {/* BRACKETS / JODIS (TOP 2) */}
           <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-pink-500/30 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black uppercase tracking-wider text-pink-400 flex items-center gap-2">
-                <Target className="w-4 h-4 text-pink-400" /> Brackets / Jodis (Top 6)
+                <Target className="w-4 h-4 text-pink-400" /> Brackets / Jodis (Top 2)
               </h3>
               <span className="text-[10px] font-mono text-slate-400">Paired Open &amp; Close Panas</span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
-              {predictionResult.topBrackets.map((b, idx) => (
+            <div className="grid grid-cols-2 gap-3">
+              {predictionResult.topBrackets.slice(0, 2).map((b, idx) => (
                 <div
                   key={`br_${b.jodi}`}
                   className={`p-3 rounded-2xl border text-center space-y-1 transition ${
@@ -571,11 +737,11 @@ export const PanaPredictor = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-teal-500/30 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black uppercase tracking-wider text-teal-300">Half Sangam A</h3>
+                <h3 className="text-sm font-black uppercase tracking-wider text-teal-300">Half Sangam A (Top 2)</h3>
                 <span className="text-[10px] font-mono text-slate-400">Open Pana × Close Single</span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {predictionResult.halfSangamA.map((item, idx) => (
+              <div className="grid grid-cols-2 gap-2.5">
+                {predictionResult.halfSangamA.slice(0, 2).map((item, idx) => (
                   <div key={`hsa_${item.openPana}_${item.closeSingle}`} className="bg-slate-950/65 border border-slate-800 hover:border-teal-500/50 rounded-2xl p-3 text-center space-y-1 transition">
                     <div className="flex items-center justify-between text-[9px] font-mono">
                       <span className="text-teal-400 font-black">#{idx + 1}</span>
@@ -596,11 +762,11 @@ export const PanaPredictor = () => {
 
             <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-indigo-500/30 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black uppercase tracking-wider text-indigo-300">Half Sangam B</h3>
+                <h3 className="text-sm font-black uppercase tracking-wider text-indigo-300">Half Sangam B (Top 2)</h3>
                 <span className="text-[10px] font-mono text-slate-400">Open Single × Close Pana</span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {predictionResult.halfSangamB.map((item, idx) => (
+              <div className="grid grid-cols-2 gap-2.5">
+                {predictionResult.halfSangamB.slice(0, 2).map((item, idx) => (
                   <div key={`hsb_${item.openSingle}_${item.closePana}`} className="bg-slate-950/65 border border-slate-800 hover:border-indigo-500/50 rounded-2xl p-3 text-center space-y-1 transition">
                     <div className="flex items-center justify-between text-[9px] font-mono">
                       <span className="text-indigo-400 font-black">#{idx + 1}</span>
@@ -620,17 +786,17 @@ export const PanaPredictor = () => {
             </div>
           </div>
 
-          {/* FULL SANGAM TOP 5 */}
+          {/* FULL SANGAM TOP 2 */}
           <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-purple-500/35 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black uppercase tracking-wider text-purple-300 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-purple-400" /> Full Sangam (Top 5)
+                <Sparkles className="w-4 h-4 text-purple-400" /> Full Sangam (Top 2)
               </h3>
               <span className="text-[10px] font-mono text-slate-400">Open Pana — Bracket — Close Pana</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-              {predictionResult.fullSangam.map((item, idx) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {predictionResult.fullSangam.slice(0, 2).map((item, idx) => (
                 <div
                   key={`fs_${item.openPana}_${item.closePana}`}
                   className={`p-3.5 rounded-2xl border space-y-2 text-center transition ${
@@ -689,7 +855,7 @@ export const PanaPredictor = () => {
             {showAudit && (
               <div className="px-5 pb-5 space-y-3 border-t border-slate-800/80 pt-3">
                 <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
-                  {['ALL', 'TOP 4 OTC', 'OPEN', 'CLOSE'].map((f) => (
+                  {['ALL', 'TOP 2 OTC', 'OPEN', 'CLOSE'].map((f) => (
                     <button
                       key={f}
                       type="button"
@@ -714,8 +880,8 @@ export const PanaPredictor = () => {
                     </div>
                   )}
 
-                  {(auditFilter === 'ALL' || auditFilter === 'TOP 4 OTC') &&
-                    predictionResult.top4OTCPanas.map((item) => (
+                  {(auditFilter === 'ALL' || auditFilter === 'TOP 2 OTC') &&
+                    predictionResult.top4OTCPanas.slice(0, 2).map((item) => (
                       <div key={`a_otc_${item.pana}`} className="border-l-2 border-amber-400/60 pl-2.5 space-y-0.5">
                         <div className="text-amber-300 font-bold">
                           OTC {item.pana} ({item.type}, Ank {item.total}, {item.side}) — {item.matchPct}%
@@ -727,7 +893,7 @@ export const PanaPredictor = () => {
                     ))}
 
                   {(auditFilter === 'ALL' || auditFilter === 'OPEN') &&
-                    predictionResult.topOpenPanas.slice(0, 4).map((item) => (
+                    predictionResult.topOpenPanas.slice(0, 2).map((item) => (
                       <div key={`a_o_${item.pana}`} className="border-l-2 border-emerald-400/60 pl-2.5 space-y-0.5">
                         <div className="text-emerald-300 font-bold">
                           OPEN {item.pana} ({item.type}, Ank {item.total}, Fam {item.familyKey}) — {item.matchPct}%
@@ -739,7 +905,7 @@ export const PanaPredictor = () => {
                     ))}
 
                   {(auditFilter === 'ALL' || auditFilter === 'CLOSE') &&
-                    predictionResult.topClosePanas.slice(0, 4).map((item) => (
+                    predictionResult.topClosePanas.slice(0, 2).map((item) => (
                       <div key={`a_c_${item.pana}`} className="border-l-2 border-blue-400/60 pl-2.5 space-y-0.5">
                         <div className="text-blue-300 font-bold">
                           CLOSE {item.pana} ({item.type}, Ank {item.total}, Fam {item.familyKey}) — {item.matchPct}%

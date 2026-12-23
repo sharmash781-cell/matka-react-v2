@@ -264,10 +264,49 @@ export const ChartEditor = () => {
           const openD = calcPanaTotal(cleaned);
           const existingClose = next.val && next.val.length === 2 ? next.val[1] : '';
           next.val = existingClose ? `${openD}${existingClose}` : openD;
+        } else if (field === 'openPana' && cleaned === '') {
+          if (!next.closePana) next.val = '';
         } else if (field === 'closePana' && /^\d{3}$/.test(cleaned)) {
           const closeD = calcPanaTotal(cleaned);
           const existingOpen = next.val && next.val.length >= 1 && /^\d/.test(next.val[0]) ? next.val[0] : '';
           next.val = existingOpen ? `${existingOpen}${closeD}` : closeD;
+        } else if (field === 'closePana' && cleaned === '') {
+          if (!next.openPana) {
+            next.val = '';
+          } else if (/^\d{3}$/.test(next.openPana)) {
+            next.val = calcPanaTotal(next.openPana);
+          }
+        } else if (field === 'val') {
+          const prevVal = (cell.val || '').trim();
+          if (cleaned === '') {
+            next.openPana = '';
+            next.closePana = '';
+          } else if (prevVal.length === 2 && cleaned.length === 1) {
+            if (cleaned[0] === prevVal[0]) {
+              // Close digit was deleted (e.g. '26' -> '2' or '99' -> '9'): auto-delete Close Pana
+              next.closePana = '';
+            } else if (cleaned[0] === prevVal[1]) {
+              // Open digit was deleted (e.g. '26' -> '6'): auto-delete Open Pana
+              next.openPana = '';
+            } else {
+              next.openPana = '';
+              next.closePana = '';
+            }
+          } else if (cleaned.length === 1) {
+            // Only 1 digit present (no close digit): clear Close Pana, and clear Open Pana if its total no longer matches
+            next.closePana = '';
+            if (/^\d{3}$/.test(next.openPana) && /^\d$/.test(cleaned) && calcPanaTotal(next.openPana) !== cleaned) {
+              next.openPana = '';
+            }
+          } else if (cleaned.length === 2 && /^\d{2}$/.test(cleaned)) {
+            // If either digit changed so it no longer matches its Pana total, clear that Pana
+            if (/^\d{3}$/.test(next.openPana) && calcPanaTotal(next.openPana) !== cleaned[0]) {
+              next.openPana = '';
+            }
+            if (/^\d{3}$/.test(next.closePana) && calcPanaTotal(next.closePana) !== cleaned[1]) {
+              next.closePana = '';
+            }
+          }
         }
         return next;
       })
@@ -421,7 +460,7 @@ export const ChartEditor = () => {
       setGrid(updated);
 
       const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM CHART';
-      saveChart(cleanName, updated.length, cCount, updated);
+      saveChart(cleanName, updated.length, cCount, updated, 'jodi', dates);
 
       setTimeout(() => {
         const nextInput = document.getElementById(`cell-${nextR}-${nextC}`);
@@ -433,7 +472,7 @@ export const ChartEditor = () => {
     } else {
       setGrid(updated);
       const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM CHART';
-      saveChart(cleanName, updated.length, cCount, updated);
+      saveChart(cleanName, updated.length, cCount, updated, 'jodi', dates);
     }
   };
 
@@ -448,6 +487,8 @@ export const ChartEditor = () => {
       if (++curC >= colsInput) { curC = 0; curR++; }
     }
     setGrid(newGrid);
+    const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM CHART';
+    saveChart(cleanName, newGrid.length, targetCols, newGrid, 'jodi', dates);
     document.getElementById(`cell-${curR}-${curC}`)?.focus();
   };
 
@@ -457,6 +498,8 @@ export const ChartEditor = () => {
     let tIdx = 0;
     const updated = grid.map(row => row.map(() => tIdx < tokens.length ? { val: tokens[tIdx++] } : { val: '' }));
     setGrid(updated);
+    const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM CHART';
+    saveChart(cleanName, updated.length, targetCols, updated, 'jodi', dates);
     setQuickInput('');
   };
 
@@ -464,6 +507,8 @@ export const ChartEditor = () => {
     const cleared = grid.map(row => row.map(() => (isPanaChart ? createEmptyPanaCell() : { val: '' })));
     setGrid(cleared);
     if (isPanaChart) setDates([]);
+    const cleanName = nameInput.trim().toUpperCase() || activeChartName || (isPanaChart ? 'CUSTOM PANA CHART' : 'CUSTOM CHART');
+    saveChart(cleanName, cleared.length, targetCols, cleared, isPanaChart ? 'pana' : 'jodi', isPanaChart ? [] : dates);
   };
 
   const handleSave = () => {

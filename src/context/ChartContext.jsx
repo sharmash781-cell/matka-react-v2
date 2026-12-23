@@ -191,6 +191,7 @@ const cloneChartObject = (chart, cleanName) => {
     cols: chart.cols || (chart.data && chart.data[0] ? chart.data[0].length : 7),
     chartType: resolvedType,
     ...(chart && chart.presetVersion ? { presetVersion: chart.presetVersion } : {}),
+    ...(chart && chart.userModified ? { userModified: true } : {}),
     updatedAt: chart.updatedAt || new Date().toISOString(),
     data: clonedData,
     dates: Array.isArray(chart.dates) ? [...chart.dates] : []
@@ -248,8 +249,11 @@ const getInitialCharts = () => {
         const modFilled = countFilledCells(modChart.data);
         const baseTime = new Date(baseChart.updatedAt || 0).getTime();
         const modTime = new Date(modChart.updatedAt || 0).getTime();
-        // Prefer modified copy only if it has more rows, more filled cells, or is newer without losing filled cells
-        const useMod = modLen > baseLen || (modLen === baseLen && (modFilled > baseFilled || (modTime > baseTime && modFilled >= baseFilled)));
+        // Prefer cached copy if user modified it after preset, or if it has more rows, more filled cells, or is newer without losing filled cells
+        const useMod =
+          (modChart.userModified === true && modTime > baseTime) ||
+          modLen > baseLen ||
+          (modLen === baseLen && (modFilled > baseFilled || (modTime > baseTime && modFilled >= baseFilled)));
         finalCharts[cleanName] = useMod ? cloneChartObject(modChart, cleanName) : cloneChartObject(baseChart, cleanName);
       } else {
         finalCharts[cleanName] = cloneChartObject(baseChart, cleanName);
@@ -398,8 +402,12 @@ export const ChartProvider = ({ children }) => {
                 const baseFilled = countFilledCells(baseChart?.data);
                 const idbTime = new Date(idbChart.updatedAt || 0).getTime();
                 const baseTime = new Date(baseChart.updatedAt || 0).getTime();
-                // Prefer IndexedDB copy only if it has more rows, more filled cells, or is newer without losing filled cells
-                if (idbLen > baseLen || (idbLen === baseLen && (idbFilled > baseFilled || (idbTime > baseTime && idbFilled >= baseFilled)))) {
+                // Prefer IndexedDB copy if user modified it after preset, or if it has more rows, more filled cells, or is newer without losing filled cells
+                const useIdb =
+                  (idbChart?.userModified === true && idbTime > baseTime) ||
+                  idbLen > baseLen ||
+                  (idbLen === baseLen && (idbFilled > baseFilled || (idbTime > baseTime && idbFilled >= baseFilled)));
+                if (useIdb) {
                   merged[clean] = cloneChartObject(idbChart, clean);
                   hasNewFromIdb = true;
                 }
@@ -510,6 +518,7 @@ export const ChartProvider = ({ children }) => {
       cols: finalCols,
       chartType: resolvedType,
       ...(presetVer ? { presetVersion: presetVer } : {}),
+      userModified: true,
       updatedAt: new Date().toISOString(),
       data: data || [],
       dates: (dates && dates.length > 0) ? dates : []
