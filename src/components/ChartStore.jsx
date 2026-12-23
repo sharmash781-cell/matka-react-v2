@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useChart, sortChartsByMarketTime } from '../context/ChartContext';
+import { useChart, sortChartsByMarketTime, getChartDisplayName } from '../context/ChartContext';
 import { Archive, Table, Zap, Brain, Trash2, Hash, PlusCircle, X } from 'lucide-react';
 
 export const ChartStore = () => {
@@ -11,17 +11,28 @@ export const ChartStore = () => {
     clearAllCharts,
     setActiveTab,
     saveChart,
+    importRawData,
     setShowAdminModal
   } = useChart();
   const [showNewForm, setShowNewForm] = useState(false);
   const [newName, setNewName] = useState('');
+  const [newChartType, setNewChartType] = useState('jodi'); // 'jodi' | 'pana'
+  const [newRawPaste, setNewRawPaste] = useState('');
   const [newRows, setNewRows] = useState(500);
   const [newCols, setNewCols] = useState(7);
+  const [chartFilter, setChartFilter] = useState('all'); // 'all' | 'jodi' | 'pana'
   const [chartToDelete, setChartToDelete] = useState(null);
   const [showClearAllConfirm, setShowClearAllConfirm] = useState(false);
 
   const safeCharts = charts && typeof charts === 'object' ? charts : {};
-  const chartKeys = sortChartsByMarketTime(Object.keys(safeCharts));
+  const allChartKeys = sortChartsByMarketTime(Object.keys(safeCharts));
+  const jodiCount = allChartKeys.filter((k) => safeCharts[k]?.chartType !== 'pana').length;
+  const panaCount = allChartKeys.filter((k) => safeCharts[k]?.chartType === 'pana').length;
+  const chartKeys = allChartKeys.filter((k) => {
+    if (chartFilter === 'pana') return safeCharts[k]?.chartType === 'pana';
+    if (chartFilter === 'jodi') return safeCharts[k]?.chartType !== 'pana';
+    return true;
+  });
 
   const handleOpenIn = (chartName, tab) => {
     if (!chartName) return;
@@ -36,13 +47,31 @@ export const ChartStore = () => {
     if (!cleanName) return;
     const r = Math.max(1, parseInt(newRows) || 500);
     const c = Math.min(8, Math.max(5, parseInt(newCols) || 7));
-    const emptyData = Array.from({ length: r }, () => Array.from({ length: c }, () => ({ val: '' })));
-    saveChart(cleanName, r, c, emptyData);
+
+    if (newChartType === 'pana' && newRawPaste.trim()) {
+      const ok = importRawData(cleanName, newRawPaste, c, null, 'pana');
+      if (!ok) {
+        const emptyData = Array.from({ length: r }, () =>
+          Array.from({ length: c }, () => ({ openPana: '', val: '', closePana: '' }))
+        );
+        saveChart(cleanName, r, c, emptyData, 'pana', []);
+      }
+    } else if (newChartType === 'pana') {
+      const emptyData = Array.from({ length: Math.min(r, 100) }, () =>
+        Array.from({ length: c }, () => ({ openPana: '', val: '', closePana: '' }))
+      );
+      saveChart(cleanName, emptyData.length, c, emptyData, 'pana', []);
+    } else {
+      const emptyData = Array.from({ length: r }, () => Array.from({ length: c }, () => ({ val: '' })));
+      saveChart(cleanName, r, c, emptyData, 'jodi', []);
+    }
+
     setNewName('');
+    setNewRawPaste('');
+    setNewChartType('jodi');
     setNewRows(500);
     setNewCols(7);
     setShowNewForm(false);
-    setActiveChartName(cleanName);
     setActiveTab('editor');
   };
 
@@ -59,7 +88,11 @@ export const ChartStore = () => {
             <div>
               <h3 className="text-lg font-black text-white uppercase tracking-wider">Confirm Delete Chart</h3>
               <p className="text-sm text-slate-300 mt-2 leading-relaxed">
-                Are you sure you want to delete <span className="text-amber-400 font-extrabold">{chartToDelete}</span> chart?
+                Are you sure you want to delete{' '}
+                <span className="text-amber-400 font-extrabold">
+                  {getChartDisplayName(chartToDelete, safeCharts[chartToDelete])} ({safeCharts[chartToDelete]?.chartType === 'pana' ? 'Pana' : 'Jodi'})
+                </span>{' '}
+                chart?
               </p>
               <p className="text-xs text-slate-400 mt-1">This chart will be moved to Recently Deleted Trash Bin.</p>
             </div>
@@ -164,22 +197,93 @@ export const ChartStore = () => {
         </div>
       </div>
 
+      {/* Filter Tabs: All / Jodi Charts / Pana Charts */}
+      <div className="flex items-center gap-2 flex-wrap">
+        {[
+          { id: 'all', label: `All Charts (${allChartKeys.length})`, activeCls: 'bg-amber-500 text-slate-950 border-amber-300' },
+          { id: 'jodi', label: `Jodi Charts (${jodiCount})`, activeCls: 'bg-blue-600 text-white border-blue-400' },
+          { id: 'pana', label: `Pana Charts (${panaCount})`, activeCls: 'bg-purple-600 text-white border-purple-400' }
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setChartFilter(tab.id)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-black border transition active:scale-95 ${
+              chartFilter === tab.id
+                ? `${tab.activeCls} shadow-md`
+                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       {/* New Chart Form */}
       {showNewForm && (
         <form onSubmit={handleCreateNew} className="bg-slate-900 border-2 border-emerald-500/80 rounded-2xl p-4 space-y-3 shadow-2xl animate-fadeIn">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-black text-emerald-400 uppercase tracking-wider">➕ Create New Blank Chart</h3>
+            <h3 className="text-sm font-black text-emerald-400 uppercase tracking-wider">➕ Create New Chart</h3>
             <button type="button" onClick={() => setShowNewForm(false)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
           </div>
+
+          {/* Chart Type Selector: Jodi Chart vs Pana Chart */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setNewChartType('jodi');
+                setNewRows(500);
+              }}
+              className={`py-2.5 px-3 rounded-xl text-xs font-black border-2 transition active:scale-95 ${
+                newChartType === 'jodi'
+                  ? 'bg-blue-600/25 border-blue-400 text-blue-200 shadow-md'
+                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+              }`}
+            >
+              📊 Jodi Chart
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNewChartType('pana');
+                setNewRows(50);
+              }}
+              className={`py-2.5 px-3 rounded-xl text-xs font-black border-2 transition active:scale-95 ${
+                newChartType === 'pana'
+                  ? 'bg-purple-600/25 border-purple-400 text-purple-200 shadow-md'
+                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+              }`}
+            >
+              🎰 Pana Chart
+            </button>
+          </div>
+
           <div className="flex flex-col gap-2.5">
             <input
               type="text"
               autoFocus
-              placeholder="ENTER CHART NAME (e.g. KALYAN NIGHT)"
+              placeholder={newChartType === 'pana' ? 'ENTER PANA CHART NAME (e.g. SRIDEVI PANA)' : 'ENTER CHART NAME (e.g. KALYAN NIGHT)'}
               value={newName}
               onChange={(e) => setNewName(e.target.value.toUpperCase())}
               className="bg-slate-950 border border-slate-700 text-amber-300 font-black rounded-xl px-3.5 py-2.5 text-xs outline-none focus:border-emerald-400 uppercase tracking-wide"
             />
+
+            {newChartType === 'pana' && (
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-purple-300 uppercase tracking-wider">
+                  Optional: Paste DPBoss Pana Data (or leave blank for empty grid)
+                </label>
+                <textarea
+                  rows={4}
+                  value={newRawPaste}
+                  onChange={(e) => setNewRawPaste(e.target.value)}
+                  placeholder="Paste DPBoss panel rows (with DD-MM-YYYY To DD-MM-YYYY dates) or 334-08-440 format..."
+                  className="w-full bg-slate-950 border border-purple-500/50 focus:border-purple-400 text-white font-mono text-[11px] rounded-xl p-2.5 outline-none"
+                />
+              </div>
+            )}
+
             <div className="flex gap-2 items-center flex-wrap">
               <label className="text-[10px] text-slate-400 font-bold">ROWS:</label>
               <input type="number" value={newRows} onChange={(e) => setNewRows(e.target.value)}
@@ -189,7 +293,7 @@ export const ChartStore = () => {
                 className="w-14 bg-slate-950 border border-slate-700 text-white font-mono font-bold text-center py-1.5 rounded-lg text-xs" />
               <button type="submit"
                 className="ml-auto bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-black shadow-md transition-all active:scale-95">
-                Create &amp; Open Grid
+                {newChartType === 'pana' ? (newRawPaste.trim() ? 'Import & Open Pana Chart' : 'Create Blank Pana Chart') : 'Create & Open Grid'}
               </button>
             </div>
           </div>
@@ -228,10 +332,16 @@ export const ChartStore = () => {
             if (chart.data && Array.isArray(chart.data)) {
               chart.data.forEach(row => {
                 if (Array.isArray(row)) {
-                  row.forEach(cell => { if (cell && cell.val && cell.val !== '') filledCount++; });
+                  row.forEach(cell => {
+                    if (cell && ((cell.val && cell.val !== '') || (cell.openPana && cell.openPana !== '') || (cell.closePana && cell.closePana !== ''))) {
+                      filledCount++;
+                    }
+                  });
                 }
               });
             }
+            const isPana = chart.chartType === 'pana';
+            const displayTitle = getChartDisplayName(name, chart);
 
             return (
               <div key={name}
@@ -240,7 +350,18 @@ export const ChartStore = () => {
                 {/* Chart Name & Delete Button */}
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h3 className="text-base font-black text-amber-400 tracking-wide uppercase leading-snug">{name}</h3>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <h3 className="text-base font-black text-amber-400 tracking-wide uppercase leading-snug">{displayTitle}</h3>
+                      <span
+                        className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border uppercase ${
+                          isPana
+                            ? 'bg-purple-500/20 border-purple-400/50 text-purple-300'
+                            : 'bg-blue-500/15 border-blue-400/40 text-blue-300'
+                        }`}
+                      >
+                        {isPana ? 'PANA' : 'JODI'}
+                      </span>
+                    </div>
                     <div className="text-[10px] text-slate-400 font-mono mt-0.5">
                       Updated: {chart.updatedAt ? new Date(chart.updatedAt).toLocaleDateString() : 'Today'}
                     </div>
@@ -276,7 +397,7 @@ export const ChartStore = () => {
                   </button>
                   <button onClick={() => handleOpenIn(name, 'predict')}
                     className="col-span-2 flex items-center justify-center gap-1.5 bg-gradient-to-r from-pink-600 via-purple-600 to-indigo-600 hover:opacity-90 text-white py-2 rounded-xl text-[11px] font-black shadow-md">
-                    <Zap className="w-3.5 h-3.5" /> Launch Predictor
+                    <Zap className="w-3.5 h-3.5" /> {isPana ? `Launch ${displayTitle} Pana Predictor` : 'Launch Predictor'}
                   </button>
                 </div>
               </div>

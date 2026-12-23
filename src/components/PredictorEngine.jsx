@@ -12,6 +12,7 @@ import { MilanDayPredictor } from './MilanDayPredictor';
 import { MilanNightPredictor } from './MilanNightPredictor';
 import { KalyanPredictor } from './KalyanPredictor';
 import { MainBazarPredictor } from './MainBazarPredictor';
+import { PanaPredictor } from './PanaPredictor';
 
 const LOOKBACK_WINDOW = 120; // Rolling lookback window for optimal performance
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
@@ -21,6 +22,18 @@ export const PredictorEngine = () => {
 
   // Route strictly to dedicated isolated predictor components for major market charts
   const chartNameUpper = (activeChartName || '').trim().toUpperCase();
+
+  // Pana charts ALWAYS use their dedicated market-named Pana Predictor Engine (never fall into Jodi predictors)
+  const hasPanaCells =
+    Array.isArray(activeChart?.data) &&
+    activeChart.data.some(
+      (row) =>
+        Array.isArray(row) &&
+        row.some((c) => c && ((c.openPana && /^\d{3}$/.test(c.openPana)) || (c.closePana && /^\d{3}$/.test(c.closePana))))
+    );
+  if (activeChart?.chartType === 'pana' || /\b(PANA|PANEL)\b/i.test(chartNameUpper) || hasPanaCells) {
+    return <PanaPredictor />;
+  }
 
   if (chartNameUpper.includes('RAJADHANI')) {
     return <RajadhaniNightPredictor />;

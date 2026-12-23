@@ -10,13 +10,19 @@ import milanNighttPreset from '../data/milan_nightt_preset.json';
 import mainBazarPreset from '../data/main_bazar_preset.json';
 import rajaDhaniNightPreset from '../data/raja_dhani_night_preset.json';
 import kalyanNightPreset from '../data/kalyan_night_preset.json';
-import srideviPanelPreset from '../data/sridevi_panel_preset.json';
+import srideviPanaPreset from '../data/sridevi_pana_preset.json';
+import timeBazarPanaPreset from '../data/time_bazar_pana_preset.json';
 import { fetchLiveChartData } from '../utils/dpbossSync';
+import { parsePanaChartText, createEmptyPanaCell } from '../utils/panaParser';
 import {
   idbSaveChart,
   idbDeleteChart,
   idbGetAllCharts,
   idbClearAll,
+  idbSaveTrashChart,
+  idbDeleteTrashChart,
+  idbGetAllTrashCharts,
+  idbClearTrash,
   getStoredCustomCharts,
   setStoredCustomCharts,
   getStoredModifiedPresets,
@@ -44,14 +50,32 @@ export const MARKET_ORDER = [
   "RAJADHANI NIGHT"
 ];
 
+export const stripPanaKeySuffix = (name) =>
+  (name || '').trim().toUpperCase().replace(/\s*\(PANA\)$/i, '').trim();
+
+export const getChartStorageKey = (name, chartType = 'jodi') => {
+  const base = stripPanaKeySuffix(name) || 'CUSTOM CHART';
+  return chartType === 'pana' ? `${base} (PANA)` : base;
+};
+
+export const getChartDisplayName = (key, chart = null) =>
+  (chart && chart.displayName) ? chart.displayName : (stripPanaKeySuffix(key) || (key || ''));
+
 export const sortChartsByMarketTime = (keys = []) => {
   return [...keys].sort((a, b) => {
-    const idxA = MARKET_ORDER.indexOf(a);
-    const idxB = MARKET_ORDER.indexOf(b);
-    if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-    if (idxA !== -1) return -1;
-    if (idxB !== -1) return 1;
-    return a.localeCompare(b);
+    const baseA = stripPanaKeySuffix(a);
+    const baseB = stripPanaKeySuffix(b);
+    const idxA = MARKET_ORDER.indexOf(baseA);
+    const idxB = MARKET_ORDER.indexOf(baseB);
+    if (idxA !== -1 && idxB !== -1 && idxA !== idxB) return idxA - idxB;
+    if (idxA !== -1 && idxB === -1) return -1;
+    if (idxB !== -1 && idxA === -1) return 1;
+    if (baseA === baseB) {
+      const aPana = /\(PANA\)$/i.test(a || '');
+      const bPana = /\(PANA\)$/i.test(b || '');
+      if (aPana !== bPana) return aPana ? 1 : -1;
+    }
+    return baseA.localeCompare(baseB);
   });
 };
 
@@ -94,7 +118,9 @@ export const calculateDiffTotal = (val) => {
 export const BASE_CHARTS = {
   "STAR TARA MORNING": starTaraMorningPreset,
   "SRIDEVI": srideviPreset,
+  "SRIDEVI (PANA)": srideviPanaPreset,
   "TIME BAZAR": timeBazarPreset,
+  "TIME BAZAR (PANA)": timeBazarPanaPreset,
   "MILAN DAYY": milanDayyPreset,
   "KALYAN": kalyanPreset,
   "SRIDEVI NIGHT": srideviNightPreset,
@@ -111,8 +137,7 @@ export const DEFAULT_PUBLISHED_CHARTS = BASE_CHARTS;
 export const DEFAULT_PRESETS = BASE_CHARTS;
 
 export const BUILTIN_PRESETS_LIBRARY = {
-  ...BASE_CHARTS,
-  "SRIDEVI PANEL": srideviPanelPreset
+  ...BASE_CHARTS
 };
 
 const REMOVED_CHARTS = new Set(["MADHUR DAY", "SRIDEVIIII", "SRIDEVI PANEL"]);
@@ -138,15 +163,36 @@ const countFilledCells = (data) => {
   return count;
 };
 
-const cloneChartObject = (chart, cleanName) => ({
-  name: cleanName,
-  rows: chart.rows || (chart.data ? chart.data.length : 500),
-  cols: chart.cols || (chart.data && chart.data[0] ? chart.data[0].length : 7),
-  chartType: chart.chartType || 'jodi',
-  updatedAt: chart.updatedAt || new Date().toISOString(),
-  data: deepCloneChartData(chart.data),
-  dates: Array.isArray(chart.dates) ? [...chart.dates] : []
-});
+const cloneChartObject = (chart, cleanName) => {
+  const clonedData = deepCloneChartData(chart.data);
+  let resolvedType = chart.chartType || 'jodi';
+  if (!BASE_CHART_NAMES.has(cleanName) && resolvedType !== 'pana') {
+    const looksLikePanaName = /\b(PANA|PANEL)\b/i.test(cleanName || '');
+    const has3DigitPanaCells = clonedData.some(
+      (row) =>
+        Array.isArray(row) &&
+        row.some(
+          (c) =>
+            c &&
+            ((typeof c.openPana === 'string' && /^\d{3}$/.test(c.openPana)) ||
+              (typeof c.closePana === 'string' && /^\d{3}$/.test(c.closePana)))
+        )
+    );
+    if (looksLikePanaName || has3DigitPanaCells) {
+      resolvedType = 'pana';
+    }
+  }
+  return {
+    name: cleanName,
+    displayName: (chart && chart.displayName) ? chart.displayName : stripPanaKeySuffix(cleanName),
+    rows: chart.rows || (chart.data ? chart.data.length : 500),
+    cols: chart.cols || (chart.data && chart.data[0] ? chart.data[0].length : 7),
+    chartType: resolvedType,
+    updatedAt: chart.updatedAt || new Date().toISOString(),
+    data: clonedData,
+    dates: Array.isArray(chart.dates) ? [...chart.dates] : []
+  };
+};
 
 const getInitialCharts = () => {
   // 1. One-time legacy migration to preserve any old charts while cleaning up bloated keys
@@ -157,6 +203,8 @@ const getInitialCharts = () => {
 
   const modifiedPresets = getStoredModifiedPresets();
   const customCharts = getStoredCustomCharts();
+  let modifiedDirty = false;
+  let customDirty = false;
 
   const finalCharts = {};
 
@@ -167,6 +215,22 @@ const getInitialCharts = () => {
       const baseChart = BASE_CHARTS[name];
       const modChart = modifiedPresets[cleanName];
       if (modChart && modChart.data && Array.isArray(modChart.data)) {
+        // Auto-heal collision: if a Pana chart was accidentally saved under a built-in Jodi name (e.g. SRIDEVI),
+        // restore the clean Jodi chart AND preserve the Pana chart under "<NAME> (PANA)" with displayName "<NAME>".
+        if (baseChart.chartType !== 'pana' && modChart.chartType === 'pana') {
+          finalCharts[cleanName] = cloneChartObject(baseChart, cleanName);
+          const panaKey = `${cleanName} (PANA)`;
+          if (!customCharts[panaKey] && !finalCharts[panaKey]) {
+            const migratedPana = cloneChartObject({ ...modChart, displayName: cleanName }, panaKey);
+            finalCharts[panaKey] = migratedPana;
+            customCharts[panaKey] = migratedPana;
+            customDirty = true;
+          }
+          delete modifiedPresets[cleanName];
+          modifiedDirty = true;
+          idbDeleteChart(cleanName);
+          return;
+        }
         const baseLen = baseChart.data.length;
         const modLen = modChart.data.length;
         const baseFilled = countFilledCells(baseChart.data);
@@ -182,10 +246,13 @@ const getInitialCharts = () => {
     }
   });
 
-  // 3. Add custom charts created by the user
+  if (modifiedDirty) setStoredModifiedPresets(modifiedPresets);
+  if (customDirty) setStoredCustomCharts(customCharts);
+
+  // 3. Add custom charts created by the user (do not let stale custom cache overwrite built-in presets)
   Object.keys(customCharts).forEach((name) => {
     const cleanName = name.trim().toUpperCase();
-    if (!REMOVED_CHARTS.has(cleanName) && !deletedSet.has(cleanName)) {
+    if (!REMOVED_CHARTS.has(cleanName) && !deletedSet.has(cleanName) && !BASE_CHART_NAMES.has(cleanName)) {
       if (customCharts[name] && customCharts[name].data) {
         finalCharts[cleanName] = cloneChartObject(customCharts[name], cleanName);
       }
@@ -256,13 +323,41 @@ export const ChartProvider = ({ children }) => {
     setIsAdminLoggedIn(true);
   }, []);
 
-  // IndexedDB background sync on mount to ensure persistent storage durability
+  // IndexedDB background sync on mount to ensure persistent storage durability (active + trash)
   useEffect(() => {
     let isMounted = true;
     (async () => {
       try {
-        const idbCharts = await idbGetAllCharts();
-        if (!isMounted || !idbCharts || Object.keys(idbCharts).length === 0) return;
+        const [idbCharts, idbTrash] = await Promise.all([
+          idbGetAllCharts(),
+          idbGetAllTrashCharts()
+        ]);
+        if (!isMounted) return;
+
+        if (idbTrash && Object.keys(idbTrash).length > 0) {
+          setRecentlyDeleted((prev) => {
+            const mergedTrash = { ...(prev || {}) };
+            let changed = false;
+            Object.keys(idbTrash).forEach((name) => {
+              const clean = name.trim().toUpperCase();
+              const idbItem = idbTrash[name];
+              if (!idbItem || !Array.isArray(idbItem.data)) return;
+              const curItem = mergedTrash[clean];
+              const idbDelTime = new Date(idbItem.deletedAt || 0).getTime();
+              const curDelTime = new Date(curItem?.deletedAt || 0).getTime();
+              if (!curItem || idbDelTime > curDelTime) {
+                mergedTrash[clean] = {
+                  ...cloneChartObject(idbItem, clean),
+                  deletedAt: idbItem.deletedAt || new Date().toISOString()
+                };
+                changed = true;
+              }
+            });
+            return changed ? mergedTrash : prev;
+          });
+        }
+
+        if (!idbCharts || Object.keys(idbCharts).length === 0) return;
 
         const deletedList = getDeletedChartNames();
         const deletedSet = new Set(deletedList);
@@ -276,6 +371,11 @@ export const ChartProvider = ({ children }) => {
               const idbChart = idbCharts[name];
               const curChart = merged[clean];
               if (BASE_CHART_NAMES.has(clean)) {
+                // Auto-heal collision in IndexedDB: never let a Pana chart overwrite a built-in Jodi market chart
+                if (BASE_CHARTS[clean]?.chartType !== 'pana' && idbChart?.chartType === 'pana') {
+                  idbDeleteChart(clean);
+                  return;
+                }
                 const baseChart = BASE_CHARTS[clean];
                 const idbLen = (idbChart && idbChart.data && idbChart.data.length) || 0;
                 const baseLen = (baseChart && baseChart.data && baseChart.data.length) || 0;
@@ -292,7 +392,7 @@ export const ChartProvider = ({ children }) => {
                 const idbTime = new Date(idbChart.updatedAt || 0).getTime();
                 const curTime = new Date(curChart?.updatedAt || 0).getTime();
                 if (!curChart || idbTime > curTime) {
-                  merged[clean] = idbChart;
+                  merged[clean] = cloneChartObject(idbChart, clean);
                   hasNewFromIdb = true;
                 }
               }
@@ -307,7 +407,7 @@ export const ChartProvider = ({ children }) => {
           Object.keys(idbCharts).forEach((name) => {
             const clean = name.trim().toUpperCase();
             if (!BASE_CHART_NAMES.has(clean) && !deletedSet.has(clean)) {
-              updatedCustom[clean] = idbCharts[name];
+              updatedCustom[clean] = cloneChartObject(idbCharts[name], clean);
             }
           });
           setStoredCustomCharts(updatedCustom);
@@ -351,10 +451,30 @@ export const ChartProvider = ({ children }) => {
     } catch (e) { }
   }, [customAIPatterns]);
 
-  const saveChart = useCallback((name, rows, cols, data, chartType = 'jodi', dates = []) => {
-    const cleanName = (name || '').trim().toUpperCase() || 'CUSTOM CHART';
-    const isPanaType = chartType === 'pana' || cleanName.includes('PANA') || cleanName.includes('PANEL') ||
-      (data && data.some(row => row && row.some(c => c && c.val && c.val.includes('-'))));
+  const saveChart = useCallback((name, rows, cols, data, chartType = null, dates = []) => {
+    const rawClean = (name || '').trim().toUpperCase() || 'CUSTOM CHART';
+    const hasPanaFields =
+      data &&
+      data.some((row) =>
+        row &&
+        row.some(
+          (c) =>
+            c &&
+            ((c.openPana && c.openPana !== '') ||
+              (c.closePana && c.closePana !== '') ||
+              (c.val && c.val.includes('-')))
+        )
+      );
+    const isPanaType =
+      chartType === 'pana'
+        ? true
+        : chartType === 'jodi'
+        ? false
+        : rawClean.includes('(PANA)') || rawClean.includes('PANA') || rawClean.includes('PANEL') || hasPanaFields;
+
+    const resolvedType = isPanaType ? 'pana' : 'jodi';
+    const displayName = stripPanaKeySuffix(rawClean) || 'CUSTOM CHART';
+    const storageKey = getChartStorageKey(displayName, resolvedType);
 
     const finalRows = Math.max(parseInt(rows) || 0, data ? data.length : 500);
     const finalCols = parseInt(cols) || (data && data[0] ? data[0].length : 7);
@@ -362,16 +482,17 @@ export const ChartProvider = ({ children }) => {
     // If user creates a previously deleted chart, remove from deleted list
     try {
       const deleted = getDeletedChartNames();
-      if (deleted.includes(cleanName)) {
-        setDeletedChartNames(deleted.filter(n => n !== cleanName));
+      if (deleted.includes(storageKey)) {
+        setDeletedChartNames(deleted.filter(n => n !== storageKey));
       }
     } catch (e) { }
 
     const newChartObj = {
-      name: cleanName,
+      name: storageKey,
+      displayName,
       rows: finalRows,
       cols: finalCols,
-      chartType: isPanaType ? 'pana' : (chartType || 'jodi'),
+      chartType: resolvedType,
       updatedAt: new Date().toISOString(),
       data: data || [],
       dates: (dates && dates.length > 0) ? dates : []
@@ -379,7 +500,7 @@ export const ChartProvider = ({ children }) => {
 
     // 1. Update React memory state
     setCharts((prevCharts) => {
-      const existing = prevCharts[cleanName] || {};
+      const existing = prevCharts[storageKey] || {};
       const updatedChart = {
         ...existing,
         ...newChartObj,
@@ -387,32 +508,48 @@ export const ChartProvider = ({ children }) => {
       };
       return {
         ...prevCharts,
-        [cleanName]: updatedChart
+        [storageKey]: updatedChart
       };
     });
 
-    // 2. Synchronous LocalStorage save (lightweight: only custom charts / edits, NEVER bloating presets!)
+    // 2. Synchronous LocalStorage save (built-in presets save in modifiedPresets; custom charts save in customCharts)
     try {
-      if (BASE_CHART_NAMES.has(cleanName)) {
+      if (BASE_CHART_NAMES.has(storageKey)) {
         const mod = getStoredModifiedPresets();
-        mod[cleanName] = newChartObj;
+        mod[storageKey] = newChartObj;
         setStoredModifiedPresets(mod);
       } else {
         const custom = getStoredCustomCharts();
-        custom[cleanName] = newChartObj;
+        custom[storageKey] = newChartObj;
         setStoredCustomCharts(custom);
       }
     } catch (e) { }
 
     // 3. Asynchronous IndexedDB save (unlimited quota, durable across browser restarts)
-    idbSaveChart(cleanName, newChartObj);
+    idbSaveChart(storageKey, newChartObj);
 
-    setActiveChartName(cleanName);
+    setActiveChartName(storageKey);
   }, []);
 
   const syncLiveChart = useCallback(async (targetName) => {
     const chartName = (targetName || activeChartName).trim().toUpperCase();
     const preset = DEFAULT_PRESETS[chartName] || BUILTIN_PRESETS_LIBRARY[chartName];
+    if (preset?.chartType === 'pana') {
+      const freshPana = {
+        ...cloneChartObject(preset, chartName),
+        updatedAt: new Date().toISOString(),
+        isPresetFallback: true
+      };
+      saveChart(
+        chartName,
+        freshPana.rows,
+        freshPana.cols,
+        deepCloneChartData(freshPana.data),
+        'pana',
+        freshPana.dates || []
+      );
+      return freshPana;
+    }
     let syncedData = await fetchLiveChartData(chartName);
 
     // Fallback to clean built-in preset if live fetch fails or returns fewer filled cells than preset
@@ -465,13 +602,15 @@ export const ChartProvider = ({ children }) => {
     setCharts((prevCharts) => {
       const chartToDeleteObj = prevCharts[cleanName];
       if (chartToDeleteObj) {
+        const deletedEntry = {
+          ...cloneChartObject(chartToDeleteObj, cleanName),
+          deletedAt: new Date().toISOString()
+        };
+        idbSaveTrashChart(cleanName, deletedEntry);
         setRecentlyDeleted((prevTrash) => {
           const updatedTrash = {
             ...prevTrash,
-            [cleanName]: {
-              ...chartToDeleteObj,
-              deletedAt: new Date().toISOString()
-            }
+            [cleanName]: deletedEntry
           };
           try {
             localStorage.setItem('recentlyDeletedCharts', JSON.stringify(updatedTrash));
@@ -483,7 +622,7 @@ export const ChartProvider = ({ children }) => {
       const updated = { ...prevCharts };
       delete updated[cleanName];
 
-      const keys = Object.keys(updated);
+      const keys = sortChartsByMarketTime(Object.keys(updated));
       if (keys.length > 0) {
         setActiveChartName(keys[0]);
       } else {
@@ -533,6 +672,7 @@ export const ChartProvider = ({ children }) => {
       try { localStorage.setItem('recentlyDeletedCharts', JSON.stringify(updated)); } catch (e) { }
       return updated;
     });
+    idbDeleteTrashChart(cleanName);
 
     // 2. Purge any stale edited/erased override in LocalStorage & IndexedDB
     try {
@@ -551,25 +691,27 @@ export const ChartProvider = ({ children }) => {
     }));
     setActiveChartName(cleanName);
 
-    // 4. Safe non-blocking live check: upgrade ONLY if live/GitHub has strictly fresher rows/cells & matching cols
-    fetchLiveChartData(cleanName).then((liveData) => {
-      if (!liveData || !Array.isArray(liveData.data) || liveData.cols !== freshChart.cols) return;
-      const liveFilled = countFilledCells(liveData.data);
-      const presetFilled = countFilledCells(freshChart.data);
-      const isStrictlyNewer =
-        liveFilled > presetFilled ||
-        (liveData.data.length > freshChart.data.length && liveFilled >= presetFilled);
-      if (isStrictlyNewer) {
-        saveChart(
-          cleanName,
-          liveData.rows || liveData.data.length,
-          liveData.cols,
-          deepCloneChartData(liveData.data),
-          liveData.chartType || freshChart.chartType || 'jodi',
-          liveData.dates || freshChart.dates || []
-        );
-      }
-    }).catch(() => { });
+    // 4. Safe non-blocking live check (Jodi only — dpbossSync does not parse Pana charts)
+    if (freshChart.chartType !== 'pana') {
+      fetchLiveChartData(cleanName).then((liveData) => {
+        if (!liveData || !Array.isArray(liveData.data) || liveData.cols !== freshChart.cols) return;
+        const liveFilled = countFilledCells(liveData.data);
+        const presetFilled = countFilledCells(freshChart.data);
+        const isStrictlyNewer =
+          liveFilled > presetFilled ||
+          (liveData.data.length > freshChart.data.length && liveFilled >= presetFilled);
+        if (isStrictlyNewer) {
+          saveChart(
+            cleanName,
+            liveData.rows || liveData.data.length,
+            liveData.cols,
+            deepCloneChartData(liveData.data),
+            liveData.chartType || freshChart.chartType || 'jodi',
+            liveData.dates || freshChart.dates || []
+          );
+        }
+      }).catch(() => { });
+    }
 
     return freshChart;
   }, [saveChart]);
@@ -585,12 +727,12 @@ export const ChartProvider = ({ children }) => {
     if (!targetChart) return false;
 
     saveChart(
-      cleanName,
+      targetChart.displayName || cleanName,
       targetChart.rows || (targetChart.data ? targetChart.data.length : 500),
       targetChart.cols || (targetChart.data && targetChart.data[0] ? targetChart.data[0].length : 7),
       deepCloneChartData(targetChart.data),
       targetChart.chartType || 'jodi',
-      targetChart.dates || []
+      Array.isArray(targetChart.dates) ? [...targetChart.dates] : []
     );
 
     setRecentlyDeleted((prev) => {
@@ -599,13 +741,13 @@ export const ChartProvider = ({ children }) => {
       try { localStorage.setItem('recentlyDeletedCharts', JSON.stringify(updated)); } catch (e) { }
       return updated;
     });
+    idbDeleteTrashChart(cleanName);
 
     try {
       const deleted = getDeletedChartNames();
       setDeletedChartNames(deleted.filter(n => n !== cleanName));
     } catch (e) { }
 
-    setActiveChartName(cleanName);
     return true;
   }, [recentlyDeleted, saveChart, applyCleanPreset]);
 
@@ -617,6 +759,35 @@ export const ChartProvider = ({ children }) => {
       try { localStorage.setItem('recentlyDeletedCharts', JSON.stringify(updated)); } catch (e) { }
       return updated;
     });
+    idbDeleteTrashChart(cleanName);
+  }, []);
+
+  const importTrashCharts = useCallback((trashMap) => {
+    if (!trashMap || typeof trashMap !== 'object') return 0;
+    let importedCount = 0;
+    const normalizedEntries = {};
+    Object.keys(trashMap).forEach((rawKey) => {
+      const item = trashMap[rawKey];
+      if (!item || !Array.isArray(item.data)) return;
+      const resolvedType = item.chartType === 'pana' || /\(PANA\)$/i.test(rawKey) ? 'pana' : 'jodi';
+      const displayName = stripPanaKeySuffix(item.displayName || rawKey) || 'CUSTOM CHART';
+      const storageKey = getChartStorageKey(displayName, resolvedType);
+      const entry = {
+        ...cloneChartObject({ ...item, displayName, chartType: resolvedType }, storageKey),
+        deletedAt: item.deletedAt || new Date().toISOString()
+      };
+      normalizedEntries[storageKey] = entry;
+      idbSaveTrashChart(storageKey, entry);
+      importedCount++;
+    });
+    if (importedCount > 0) {
+      setRecentlyDeleted((prev) => {
+        const merged = { ...(prev || {}), ...normalizedEntries };
+        try { localStorage.setItem('recentlyDeletedCharts', JSON.stringify(merged)); } catch (e) { }
+        return merged;
+      });
+    }
+    return importedCount;
   }, []);
 
   const importPresetChart = useCallback((presetName) => {
@@ -635,6 +806,8 @@ export const ChartProvider = ({ children }) => {
       localStorage.removeItem('recentlyDeletedCharts');
     } catch (e) { }
     idbClearAll();
+    idbClearTrash();
+    setRecentlyDeleted({});
     const defaults = {};
     Object.keys(BASE_CHARTS).forEach(k => {
       if (!REMOVED_CHARTS.has(k)) {
@@ -646,13 +819,37 @@ export const ChartProvider = ({ children }) => {
   }, []);
 
   const clearAllCharts = useCallback(() => {
-    setCharts({});
+    const deletedAt = new Date().toISOString();
+    setCharts((prevCharts) => {
+      const preservedTrash = {};
+      Object.keys(prevCharts || {}).forEach((k) => {
+        const clean = k.trim().toUpperCase();
+        const ch = prevCharts[k];
+        if (ch && (!BASE_CHART_NAMES.has(clean) || ch.chartType === 'pana')) {
+          const entry = {
+            ...cloneChartObject(ch, clean),
+            deletedAt
+          };
+          preservedTrash[clean] = entry;
+          idbSaveTrashChart(clean, entry);
+        }
+      });
+      if (Object.keys(preservedTrash).length > 0) {
+        setRecentlyDeleted((prevTrash) => {
+          const merged = { ...(prevTrash || {}), ...preservedTrash };
+          try {
+            localStorage.setItem('recentlyDeletedCharts', JSON.stringify(merged));
+          } catch (e) { }
+          return merged;
+        });
+      }
+      return {};
+    });
     setActiveChartName("MY NEW CHART");
     try {
       setStoredCustomCharts({});
       setStoredModifiedPresets({});
       setDeletedChartNames(Array.from(BASE_CHART_NAMES));
-      localStorage.removeItem('recentlyDeletedCharts');
     } catch (e) { }
     idbClearAll();
   }, []);
@@ -671,8 +868,21 @@ export const ChartProvider = ({ children }) => {
     setCustomAIPatterns((prev) => prev.filter(p => p.id !== id));
   }, []);
 
-  const importRawData = useCallback((chartName, rawText, customCols = 7, customRows = null) => {
+  const importRawData = useCallback((chartName, rawText, customCols = 7, customRows = null, chartType = 'jodi') => {
     if (!rawText || rawText.trim() === '') return false;
+
+    if (chartType === 'pana') {
+      const parsed = parsePanaChartText(rawText, customCols);
+      if (!parsed || !parsed.data || parsed.data.length === 0) return false;
+      const targetRows = customRows && parseInt(customRows, 10) > parsed.rows ? parseInt(customRows, 10) : parsed.rows;
+      const grid = [...parsed.data];
+      while (grid.length < targetRows) {
+        grid.push(Array.from({ length: parsed.cols }, () => createEmptyPanaCell()));
+      }
+      saveChart(chartName, grid.length, parsed.cols, grid, 'pana', parsed.dates || []);
+      return true;
+    }
+
     const extractedTokens = [];
     const rawTokens = rawText.trim().split(/[\s,\t\r\n]+/);
     rawTokens.forEach(token => {
@@ -709,7 +919,7 @@ export const ChartProvider = ({ children }) => {
       }
       grid.push(row);
     }
-    saveChart(chartName, grid.length, cols, grid);
+    saveChart(chartName, grid.length, cols, grid, 'jodi');
     return true;
   }, [saveChart]);
 
@@ -793,6 +1003,7 @@ export const ChartProvider = ({ children }) => {
       recentlyDeleted: recentlyDeleted || {},
       restoreDeletedChart,
       permanentDeleteFromTrash,
+      importTrashCharts,
       importPresetChart,
       resetChartToLatest,
       BUILTIN_PRESETS_LIBRARY

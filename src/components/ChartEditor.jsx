@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useChart, isRedPair, calculateCN, calculateCloseCond, calculateTotal, calculateDiffTotal, sortChartsByMarketTime } from '../context/ChartContext';
+import { useChart, isRedPair, calculateCN, calculateCloseCond, calculateTotal, calculateDiffTotal, sortChartsByMarketTime, getChartDisplayName } from '../context/ChartContext';
+import { parsePanaChartText, calcPanaTotal, createEmptyPanaCell, normalizePanaCell } from '../utils/panaParser';
 import { ArrowDown, Trash2, Settings2, Save, Store, PlusCircle, CheckCircle, Maximize2, Minimize2, ExternalLink, RefreshCw, RotateCcw } from 'lucide-react';
 
 const COL_HEADERS = ['Mo', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 const OVERSCAN = 30;
 
-export const parseJodiTokens = (input) => {
+const parseJodiTokens = (input) => {
   if (!input) return [];
   const rawTokens = input.trim().split(/[\s,\t\r\n]+/).filter(Boolean);
   const finalTokens = [];
@@ -40,7 +41,11 @@ export const ChartEditor = () => {
   const [rowsInput, setRowsInput] = useState(activeChart ? activeChart.rows : 500);
   const [colsInput, setColsInput] = useState(activeChart ? activeChart.cols : 7);
   const [grid, setGrid] = useState([]);
+  const [chartType, setChartType] = useState('jodi');
+  const [dates, setDates] = useState([]);
+  const [focusedPanaZone, setFocusedPanaZone] = useState(null); // e.g. '0-0-open' | '0-0-close'
   const [quickInput, setQuickInput] = useState('');
+  const [panaPasteInput, setPanaPasteInput] = useState('');
   const [showControls, setShowControls] = useState(true);
   const [showStats, setShowStats] = useState(false);
   const [isCompact, setIsCompact] = useState(true);
@@ -48,6 +53,13 @@ export const ChartEditor = () => {
   const [isSyncing, setIsSyncing] = useState(false);
   const [scrollTop, setScrollTop] = useState(0);
   const containerRef = useRef(null);
+  const isPanaChart =
+    chartType === 'pana' ||
+    (Array.isArray(grid) &&
+      grid.some(
+        (row) => Array.isArray(row) && row.some((c) => c && (c.openPana || c.closePana))
+      ));
+  const displayTitle = getChartDisplayName(activeChartName, activeChart);
 
   const handleSyncLiveChart = async () => {
     if (isSyncing) return;
@@ -85,16 +97,20 @@ export const ChartEditor = () => {
     }
   };
 
-  // Optimized row height allowing 12-14 rows on mobile screen
-  const rowHeight = isCompact ? (showStats ? 54 : 34) : (showStats ? 68 : 45);
+  // Optimized row height allowing 12-14 rows on mobile screen (or tall 3-digit stack for Pana)
+  const rowHeight = isPanaChart ? 76 : (isCompact ? (showStats ? 54 : 34) : (showStats ? 68 : 45));
 
   useEffect(() => {
     if (activeChart) {
-      setNameInput(activeChartName);
+      setNameInput(getChartDisplayName(activeChartName, activeChart));
       setRowsInput(activeChart.rows);
       setColsInput(activeChart.cols);
+      setChartType(activeChart.chartType === 'pana' ? 'pana' : 'jodi');
+      setDates(Array.isArray(activeChart.dates) ? activeChart.dates : []);
       setGrid(activeChart.data || []);
     } else {
+      setChartType('jodi');
+      setDates([]);
       initEmptyGrid(500, 7);
     }
   }, [activeChartName, activeChart]);
@@ -122,31 +138,39 @@ export const ChartEditor = () => {
     setGrid(Array.from({ length: r }, () => Array.from({ length: safeC }, () => ({ val: '' }))));
   };
 
-  const handleCreateNewBlank = () => {
+  const handleCreateNewBlank = (type = 'jodi') => {
+    const isPana = type === 'pana';
     const newName = `MY CHART ${Object.keys(charts).length + 1}`;
+    const defaultRows = isPana ? 50 : 500;
     setNameInput(newName);
-    setRowsInput(500);
+    setRowsInput(defaultRows);
     setColsInput(7);
-    const emptyGrid = Array.from({ length: 500 }, () => Array.from({ length: 7 }, () => ({ val: '' })));
+    setChartType(isPana ? 'pana' : 'jodi');
+    setDates([]);
+    const emptyGrid = Array.from({ length: defaultRows }, () =>
+      Array.from({ length: 7 }, () => (isPana ? createEmptyPanaCell() : { val: '' }))
+    );
     setGrid(emptyGrid);
-    saveChart(newName, 500, 7, emptyGrid);
-    setSaveSuccessMsg(`Created blank grid for "${newName}". Fill numbers & click Save to Store!`);
+    saveChart(newName, defaultRows, 7, emptyGrid, isPana ? 'pana' : 'jodi', []);
+    setSaveSuccessMsg(`Created blank ${isPana ? 'Pana' : 'Jodi'} chart "${newName}". Fill numbers & click Save to Store!`);
     setTimeout(() => setSaveSuccessMsg(''), 4000);
   };
 
   const handleApplyResize = () => {
-    const r = Math.max(1, parseInt(rowsInput) || 500);
+    const r = Math.max(1, parseInt(rowsInput) || (isPanaChart ? 50 : 500));
     const c = Math.min(8, Math.max(1, parseInt(colsInput) || 7));
     setColsInput(c);
     setRowsInput(r);
 
     const newGrid = Array.from({ length: r }, (_, i) =>
-      Array.from({ length: c }, (_, j) => (grid[i] && grid[i][j]) ? grid[i][j] : { val: '' })
+      Array.from({ length: c }, (_, j) =>
+        grid[i] && grid[i][j] ? grid[i][j] : (isPanaChart ? createEmptyPanaCell() : { val: '' })
+      )
     );
     setGrid(newGrid);
 
     const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM CHART';
-    saveChart(cleanName, r, c, newGrid);
+    saveChart(cleanName, r, c, newGrid, chartType, dates);
     setSaveSuccessMsg(`Resized chart "${cleanName}" to ${r} Rows × ${c} Cols!`);
     setTimeout(() => setSaveSuccessMsg(''), 3000);
   };
@@ -161,32 +185,190 @@ export const ChartEditor = () => {
         return r.slice(0, cCount);
       }
       while (r.length < cCount) {
-        r.push({ val: '' });
+        r.push(isPanaChart ? createEmptyPanaCell() : { val: '' });
       }
       return r;
     });
 
     let lastFilledIdx = -1;
     for (let r = normalizedGrid.length - 1; r >= 0; r--) {
-      if (normalizedGrid[r] && normalizedGrid[r].some(cell => cell && cell.val && cell.val.trim() !== '')) {
+      if (
+        normalizedGrid[r] &&
+        normalizedGrid[r].some((cell) =>
+          cell &&
+          ((cell.val && cell.val.trim() !== '') ||
+            (cell.openPana && cell.openPana.trim() !== '') ||
+            (cell.closePana && cell.closePana.trim() !== ''))
+        )
+      ) {
         lastFilledIdx = r;
         break;
       }
     }
 
-    const minEmptyBelow = 15;
+    const minEmptyBelow = isPanaChart ? 5 : 15;
     const requiredRows = Math.max(
       normalizedGrid.length + minEmptyBelow,
       lastFilledIdx + 1 + minEmptyBelow,
-      35
+      isPanaChart ? 15 : 35
     );
 
     const padded = normalizedGrid.map(row => [...row]);
     while (padded.length < requiredRows) {
-      padded.push(Array.from({ length: cCount }, () => ({ val: '' })));
+      padded.push(Array.from({ length: cCount }, () => (isPanaChart ? createEmptyPanaCell() : { val: '' })));
     }
     return padded;
-  }, [grid, targetCols]);
+  }, [grid, targetCols, isPanaChart]);
+
+  const handlePanaFieldChange = (rIdx, cIdx, field, rawValue) => {
+    const cCount = targetCols;
+    const cleaned =
+      field === 'val'
+        ? rawValue.replace(/[^0-9*xX]/g, '').toUpperCase().slice(0, 2)
+        : rawValue.replace(/[^0-9*]/g, '').slice(0, 3);
+
+    let currentGrid = grid.map((row) => {
+      const r = Array.isArray(row) ? row.map((cell) => normalizePanaCell(cell)) : [];
+      if (r.length > cCount) return r.slice(0, cCount);
+      while (r.length < cCount) r.push(createEmptyPanaCell());
+      return r;
+    });
+
+    while (currentGrid.length <= rIdx) {
+      currentGrid.push(Array.from({ length: cCount }, () => createEmptyPanaCell()));
+    }
+
+    const updated = currentGrid.map((row, r) =>
+      row.map((cell, c) => {
+        if (r !== rIdx || c !== cIdx) return cell;
+        const next = { ...cell, [field]: cleaned };
+        // Auto-fill Open or Close digit of center Jodi when 3 valid digits are entered in OpenPana / ClosePana
+        if (field === 'openPana' && /^\d{3}$/.test(cleaned)) {
+          const openD = calcPanaTotal(cleaned);
+          const existingClose = next.val && next.val.length === 2 ? next.val[1] : '';
+          next.val = existingClose ? `${openD}${existingClose}` : openD;
+        } else if (field === 'closePana' && /^\d{3}$/.test(cleaned)) {
+          const closeD = calcPanaTotal(cleaned);
+          const existingOpen = next.val && next.val.length >= 1 && /^\d/.test(next.val[0]) ? next.val[0] : '';
+          next.val = existingOpen ? `${existingOpen}${closeD}` : closeD;
+        }
+        return next;
+      })
+    );
+
+    setGrid(updated);
+    const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM PANA CHART';
+    saveChart(cleanName, updated.length, cCount, updated, 'pana', dates);
+  };
+
+  const handlePanaCellPaste = (e, startR, startC) => {
+    const text = e.clipboardData.getData('text');
+    if (!text) return;
+    const isMultiOrFormatted =
+      /[\s\n\t]/.test(text.trim()) || text.includes('-') || /^\d{8}$/.test(text.trim());
+    if (!isMultiOrFormatted) return;
+
+    e.preventDefault();
+    const parsed = parsePanaChartText(text, targetCols);
+    if (!parsed.data || parsed.data.length === 0) return;
+
+    const cCount = Math.max(targetCols, parsed.cols);
+    let updated = grid.map((row) => {
+      const r = Array.isArray(row) ? row.map((cell) => normalizePanaCell(cell)) : [];
+      while (r.length < cCount) r.push(createEmptyPanaCell());
+      return r.slice(0, cCount);
+    });
+    const nextDates = [...dates];
+
+    if (parsed.dates && parsed.dates.length > 0) {
+      // Paste full dated week rows starting at startR
+      parsed.data.forEach((pRow, offset) => {
+        const rIdx = startR + offset;
+        while (updated.length <= rIdx) updated.push(Array.from({ length: cCount }, () => createEmptyPanaCell()));
+        updated[rIdx] = pRow.slice(0, cCount);
+        nextDates[rIdx] = parsed.dates[offset] || '';
+      });
+    } else {
+      // Flatten parsed day cells starting at (startR, startC)
+      const flatCells = parsed.data.flat();
+      let curR = startR;
+      let curC = startC;
+      flatCells.forEach((pCell) => {
+        if (!pCell.openPana && !pCell.val && !pCell.closePana) return;
+        while (updated.length <= curR) updated.push(Array.from({ length: cCount }, () => createEmptyPanaCell()));
+        updated[curR][curC] = { ...pCell };
+        curC++;
+        if (curC >= cCount) {
+          curC = 0;
+          curR++;
+        }
+      });
+    }
+
+    setGrid(updated);
+    setDates(nextDates);
+    setRowsInput(updated.length);
+    setColsInput(cCount);
+    const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM PANA CHART';
+    saveChart(cleanName, updated.length, cCount, updated, 'pana', nextDates);
+    setSaveSuccessMsg(`✅ Pasted ${parsed.rows} week(s) into "${cleanName}"!`);
+    setTimeout(() => setSaveSuccessMsg(''), 4000);
+  };
+
+  const handlePanaQuickPaste = (mode = 'replace') => {
+    if (!panaPasteInput.trim()) return;
+    const parsed = parsePanaChartText(panaPasteInput, targetCols);
+    if (!parsed.data || parsed.data.length === 0) {
+      setSaveSuccessMsg('⚠️ Could not find Pana rows in pasted text.');
+      setTimeout(() => setSaveSuccessMsg(''), 4000);
+      return;
+    }
+
+    const cCount = Math.max(targetCols, parsed.cols);
+    let nextGrid;
+    let nextDates;
+
+    if (mode === 'append') {
+      // Find last filled row index
+      let lastIdx = -1;
+      for (let r = grid.length - 1; r >= 0; r--) {
+        if (
+          grid[r] &&
+          grid[r].some((cell) => cell && (cell.val || cell.openPana || cell.closePana))
+        ) {
+          lastIdx = r;
+          break;
+        }
+      }
+      const existingRows = grid.slice(0, lastIdx + 1).map((row) => {
+        const r = Array.isArray(row) ? row.map((cell) => normalizePanaCell(cell)) : [];
+        while (r.length < cCount) r.push(createEmptyPanaCell());
+        return r.slice(0, cCount);
+      });
+      const existingDates = dates.slice(0, lastIdx + 1);
+      while (existingDates.length < existingRows.length) existingDates.push('');
+
+      nextGrid = [...existingRows, ...parsed.data];
+      nextDates = [...existingDates, ...(parsed.dates.length ? parsed.dates : parsed.data.map(() => ''))];
+    } else {
+      nextGrid = parsed.data;
+      nextDates = parsed.dates || [];
+    }
+
+    setGrid(nextGrid);
+    setDates(nextDates);
+    setRowsInput(nextGrid.length);
+    setColsInput(cCount);
+    setPanaPasteInput('');
+    const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM PANA CHART';
+    saveChart(cleanName, nextGrid.length, cCount, nextGrid, 'pana', nextDates);
+    setSaveSuccessMsg(
+      mode === 'append'
+        ? `✅ Appended ${parsed.rows} week(s) to "${cleanName}" (Total: ${nextGrid.length} Rows)!`
+        : `✅ Loaded ${parsed.rows} week(s) × ${cCount} cols into "${cleanName}"!`
+    );
+    setTimeout(() => setSaveSuccessMsg(''), 4000);
+  };
 
   const handleCellChange = (rIdx, cIdx, value) => {
     const cCount = targetCols;
@@ -262,15 +444,15 @@ export const ChartEditor = () => {
   };
 
   const handleClearAll = () => {
-    const cleared = grid.map(row => row.map(() => ({ val: '' })));
+    const cleared = grid.map(row => row.map(() => (isPanaChart ? createEmptyPanaCell() : { val: '' })));
     setGrid(cleared);
+    if (isPanaChart) setDates([]);
   };
 
   const handleSave = () => {
-    const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM CHART';
-    saveChart(cleanName, grid.length, parseInt(colsInput) || 7, grid);
-    if (cleanName !== activeChartName) setActiveChartName(cleanName);
-    setSaveSuccessMsg(`Saved "${cleanName}" to Store repository! Opening Store...`);
+    const cleanName = nameInput.trim().toUpperCase() || displayTitle || 'CUSTOM CHART';
+    saveChart(cleanName, grid.length, parseInt(colsInput) || 7, grid, chartType, dates);
+    setSaveSuccessMsg(`Saved "${cleanName}" (${isPanaChart ? 'Pana' : 'Jodi'}) to Store repository! Opening Store...`);
     setTimeout(() => {
       setActiveTab('store');
     }, 600);
@@ -324,8 +506,8 @@ export const ChartEditor = () => {
   return (
     <div className="min-h-screen bg-[#f7e3c4] text-slate-950 font-poppins selection:bg-pink-500 selection:text-white pb-20">
 
-      {/* CENTERED DESKTOP VIEW WITH SIDE MARGINS */}
-      <div className="max-w-3xl mx-auto px-1 sm:px-3">
+      {/* CENTERED DESKTOP VIEW WITH SIDE MARGINS (Wider for DPBoss Pana Grid) */}
+      <div className={`${isPanaChart ? 'max-w-6xl' : 'max-w-3xl'} mx-auto px-1 sm:px-3`}>
 
         {/* 1. TOP HEADER PANEL WITH STORE BUTTON BESIDE EDIT CONTROLS */}
         <div className="my-2 bg-slate-950 text-slate-100 border border-slate-800 rounded-2xl p-3 shadow-xl space-y-2">
@@ -335,8 +517,17 @@ export const ChartEditor = () => {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-lg sm:text-2xl font-black text-amber-400 uppercase tracking-wide">
-                  {activeChartName}
+                  {displayTitle}
                 </h1>
+                <span
+                  className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-lg border uppercase ${
+                    isPanaChart
+                      ? 'bg-purple-500/20 border-purple-400/60 text-purple-300'
+                      : 'bg-blue-500/20 border-blue-400/50 text-blue-300'
+                  }`}
+                >
+                  {isPanaChart ? 'PANA CHART' : 'JODI CHART'}
+                </span>
                 {lastFilledJodi && (
                   <div className="flex items-center gap-1 bg-amber-400/20 border border-amber-400/40 text-amber-300 px-2 py-0.5 rounded-lg text-xs font-mono font-black">
                     <span>Last Jodi:</span>
@@ -436,15 +627,23 @@ export const ChartEditor = () => {
         {showControls && (
           <div className="mb-3 bg-slate-950 text-slate-100 border-2 border-slate-700 rounded-2xl p-3 shadow-2xl space-y-3 animate-fadeIn w-full box-border">
             
-            {/* Quick Action: Start New Blank Chart */}
+            {/* Quick Action: Start New Blank Jodi or Pana Chart */}
             <div className="flex items-center justify-between flex-wrap gap-2 bg-slate-900/90 border border-slate-700 rounded-xl p-2.5">
-              <span className="text-xs font-black text-slate-300">Create New Blank Grid:</span>
-              <button
-                onClick={handleCreateNewBlank}
-                className="flex items-center gap-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-3 py-1.5 rounded-lg text-xs shadow-md transition-all active:scale-95"
-              >
-                <PlusCircle className="w-4 h-4" /> Create Blank Grid
-              </button>
+              <span className="text-xs font-black text-slate-300">Create New Blank Chart:</span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  onClick={() => handleCreateNewBlank('jodi')}
+                  className="flex items-center gap-1 bg-blue-600 hover:bg-blue-500 text-white font-black px-3 py-1.5 rounded-lg text-xs shadow-md transition-all active:scale-95"
+                >
+                  <PlusCircle className="w-4 h-4" /> + New Jodi Chart
+                </button>
+                <button
+                  onClick={() => handleCreateNewBlank('pana')}
+                  className="flex items-center gap-1 bg-purple-600 hover:bg-purple-500 text-white font-black px-3 py-1.5 rounded-lg text-xs shadow-md transition-all active:scale-95"
+                >
+                  <PlusCircle className="w-4 h-4" /> + New Pana Chart
+                </button>
+              </div>
             </div>
 
             {/* Chart Name Input & Save to Store */}
@@ -454,7 +653,7 @@ export const ChartEditor = () => {
                   ✏️ Create / Edit Chart Name:
                 </span>
                 <span className="text-[10px] text-slate-400 font-mono">
-                  Active: {activeChartName}
+                  Active: {displayTitle} ({isPanaChart ? 'PANA' : 'JODI'})
                 </span>
               </div>
               
@@ -481,13 +680,16 @@ export const ChartEditor = () => {
                 <select
                   value={activeChartName}
                   onChange={(e) => {
-                    setActiveChartName(e.target.value);
-                    setNameInput(e.target.value);
+                    const nextKey = e.target.value;
+                    setActiveChartName(nextKey);
+                    setNameInput(getChartDisplayName(nextKey, charts[nextKey]));
                   }}
                   className="bg-slate-900 text-white text-xs font-extrabold rounded-lg px-3 py-2 outline-none border border-slate-700 cursor-pointer w-full"
                 >
                   {chartKeys.map((name) => (
-                    <option key={name} value={name}>{name}</option>
+                    <option key={name} value={name}>
+                      {getChartDisplayName(name, charts[name])}{charts[name]?.chartType === 'pana' ? ' [PANA]' : ''}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -499,17 +701,45 @@ export const ChartEditor = () => {
               </button>
             </div>
 
-            {/* Quick Fill Input */}
-            <div className="flex gap-1.5 w-full">
-              <input
-                type="text"
-                placeholder="Quick fill: 123456 → 12, 34, 56"
-                value={quickInput}
-                onChange={(e) => setQuickInput(e.target.value)}
-                className="flex-1 bg-slate-900 border border-slate-700 text-white placeholder-slate-500 rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-blue-500 min-w-0"
-              />
-              <button onClick={handleQuickFill} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-bold shrink-0">Fill</button>
-            </div>
+            {/* Quick Fill Input (Jodi) OR Clean 1-Click DPBoss Paste Bar (Pana) */}
+            {isPanaChart ? (
+              <div className="flex flex-col sm:flex-row gap-1.5 w-full items-stretch">
+                <textarea
+                  rows={2}
+                  value={panaPasteInput}
+                  onChange={(e) => setPanaPasteInput(e.target.value)}
+                  placeholder="Paste DPBoss Pana data (with DD-MM-YYYY To DD-MM-YYYY dates or 334-08-440)..."
+                  className="flex-1 bg-slate-900 border border-purple-500/60 focus:border-purple-400 text-white placeholder-slate-500 rounded-xl px-3 py-2 text-[11px] font-mono outline-none min-w-0"
+                />
+                <div className="flex sm:flex-col gap-1.5 shrink-0 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => handlePanaQuickPaste('replace')}
+                    className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-1.5 rounded-xl text-xs font-black shadow transition active:scale-95"
+                  >
+                    Fill Pana
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePanaQuickPaste('append')}
+                    className="bg-purple-600 hover:bg-purple-500 text-white px-4 py-1.5 rounded-xl text-xs font-black shadow transition active:scale-95"
+                  >
+                    + Append
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex gap-1.5 w-full">
+                <input
+                  type="text"
+                  placeholder="Quick fill: 123456 → 12, 34, 56"
+                  value={quickInput}
+                  onChange={(e) => setQuickInput(e.target.value)}
+                  className="flex-1 bg-slate-900 border border-slate-700 text-white placeholder-slate-500 rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-blue-500 min-w-0"
+                />
+                <button onClick={handleQuickFill} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-bold shrink-0">Fill</button>
+              </div>
+            )}
 
             {/* Display Mode & Grid Sizing */}
             <div className="flex items-center justify-between flex-wrap gap-2 pt-2 border-t border-slate-800">
@@ -539,7 +769,7 @@ export const ChartEditor = () => {
         {/* 3. CHART TABLE GRID (Ultra-Smooth DPBoss Scrolling Engine) */}
         <div 
           ref={containerRef} 
-          className="w-full max-w-3xl mx-auto overflow-x-auto shadow-2xl rounded-lg border border-slate-400 bg-[#fef3c7]"
+          className={`w-full ${isPanaChart ? 'max-w-6xl bg-[#ffe4c4] border-[#b45309]' : 'max-w-3xl bg-[#fef3c7] border-slate-400'} mx-auto overflow-x-auto shadow-2xl rounded-lg border`}
           style={{
             WebkitOverflowScrolling: 'touch',
             willChange: 'scroll-position',
@@ -549,17 +779,39 @@ export const ChartEditor = () => {
         >
 
           {/* Dynamic Chart Title Banner */}
-          <div className="bg-[#1e3a8a] text-white text-center font-black py-2 px-2 text-xs sm:text-sm uppercase tracking-wider border-b-2 border-blue-950 shadow-inner">
-            {activeChartName} JODI CHART RECORD
+          <div className={`${isPanaChart ? 'bg-[#2b45a2] border-[#1e3a8a]' : 'bg-[#1e3a8a] border-blue-950'} text-white text-center font-black py-2 px-2 text-xs sm:text-sm uppercase tracking-wider border-b-2 shadow-inner`}>
+            {displayTitle} {isPanaChart ? 'MATKA PANEL RECORD' : 'JODI CHART RECORD'}
           </div>
 
-          <table className="w-full table-fixed white-chart-table border-collapse">
+          <table className={`w-full table-fixed white-chart-table border-collapse ${isPanaChart ? 'min-w-[860px]' : ''}`}>
             {/* STICKY GOLDEN DAY HEADERS */}
             <thead className="sticky top-0 z-30 shadow-md">
-              <tr className="bg-[#fbbf24] text-slate-950 border-b-2 border-slate-900">
-                <th style={{ width: '36px', minWidth: '36px' }} className="text-center border border-slate-900 bg-[#f59e0b] text-slate-950 text-[10px] sm:text-xs font-black py-1">#</th>
+              <tr className={`bg-[#fbbf24] text-slate-950 border-b-2 ${isPanaChart ? 'border-[#b45309]' : 'border-slate-900'}`}>
+                {isPanaChart ? (
+                  <>
+                    <th
+                      style={{ width: '40px', minWidth: '40px' }}
+                      className="text-center border border-[#b45309] bg-[#f59e0b] text-slate-950 text-[10px] sm:text-xs font-black py-1.5"
+                    >
+                      #
+                    </th>
+                    <th
+                      style={{ width: '84px', minWidth: '84px' }}
+                      className="text-center border border-[#b45309] bg-[#fbbf24] text-slate-950 text-[10px] sm:text-xs font-black py-1.5"
+                    >
+                      Date
+                    </th>
+                  </>
+                ) : (
+                  <th
+                    style={{ width: '36px', minWidth: '36px' }}
+                    className="text-center border border-slate-900 bg-[#f59e0b] text-slate-950 text-[10px] sm:text-xs font-black py-1.5"
+                  >
+                    #
+                  </th>
+                )}
                 {Array.from({ length: targetCols }).map((_, c) => (
-                  <th key={c} style={{ width: `${(100 / targetCols).toFixed(2)}%` }} className="text-center border border-slate-900 text-slate-950 font-black text-xs sm:text-base py-1">
+                  <th key={c} style={{ width: `${(100 / targetCols).toFixed(2)}%` }} className={`text-center border ${isPanaChart ? 'border-[#b45309]' : 'border-slate-900'} text-slate-950 font-black text-xs sm:text-base py-1.5`}>
                     {COL_HEADERS[c] || `C${c + 1}`}
                   </th>
                 ))}
@@ -567,12 +819,135 @@ export const ChartEditor = () => {
             </thead>
             <tbody>
               {topPadding > 0 && (
-                <tr><td colSpan={targetCols + 1} style={{ height: topPadding, padding: 0, border: 'none' }} /></tr>
+                <tr><td colSpan={isPanaChart ? targetCols + 2 : targetCols + 1} style={{ height: topPadding, padding: 0, border: 'none' }} /></tr>
               )}
 
               {visibleRows.map((row, relIdx) => {
                 const rIdx = startRow + relIdx;
                 const safeRow = row.slice(0, targetCols);
+                const dateLabel = dates[rIdx] || '';
+
+                if (isPanaChart) {
+                  const rowBg = rIdx % 2 === 0 ? '#ffe4c4' : '#ffecd6';
+                  return (
+                    <tr key={rIdx} style={{ height: rowHeight, backgroundColor: rowBg }}>
+                      {/* Row Number Column beside Date */}
+                      <td
+                        className="text-center font-black font-mono text-slate-950 text-[11px] sm:text-xs border border-[#d97706] align-middle bg-[#fcd34d]"
+                      >
+                        {rIdx + 1}
+                      </td>
+                      {/* Week Date Column (DPBoss style) */}
+                      <td
+                        className="text-center font-bold text-slate-950 border border-[#d97706] align-middle px-1 leading-tight"
+                        style={{ backgroundColor: rIdx % 2 === 0 ? '#ffdcb3' : '#ffe6c7' }}
+                      >
+                        {dateLabel ? (
+                          <div className="flex flex-col items-center justify-center text-[10px] font-mono font-black text-slate-950 leading-[1.2]">
+                            {dateLabel.split('\n').map((line, li) => (
+                              <span key={li} className={line.toLowerCase() === 'to' ? 'text-[9px] font-bold text-slate-800' : ''}>
+                                {line}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-[10px] font-bold text-slate-500">—</span>
+                        )}
+                      </td>
+
+                      {safeRow.map((rawCell, cIdx) => {
+                        const cell = normalizePanaCell(rawCell);
+                        const red = isRedPair(cell.val);
+                        const openKey = `${rIdx}-${cIdx}-open`;
+                        const closeKey = `${rIdx}-${cIdx}-close`;
+                        const isOpenEditing = focusedPanaZone === openKey;
+                        const isCloseEditing = focusedPanaZone === closeKey;
+                        const textColor = red ? 'text-red-600' : 'text-slate-950';
+
+                        return (
+                          <td
+                            key={cIdx}
+                            className="group border border-[#d97706] relative text-center align-middle p-0 hover:bg-amber-200/60 transition-colors"
+                            style={{ backgroundColor: rowBg }}
+                          >
+                            <div className="flex items-center justify-between h-full w-full px-1">
+                              {/* LEFT: Open Pana (vertical 3-digit stack, click to edit) */}
+                              <div
+                                className="w-[26%] h-full flex flex-col items-center justify-center cursor-text"
+                                onClick={() => setFocusedPanaZone(openKey)}
+                              >
+                                {isOpenEditing ? (
+                                  <input
+                                    autoFocus
+                                    type="text"
+                                    maxLength={3}
+                                    value={cell.openPana}
+                                    onChange={(e) => handlePanaFieldChange(rIdx, cIdx, 'openPana', e.target.value)}
+                                    onPaste={(e) => handlePanaCellPaste(e, rIdx, cIdx)}
+                                    onBlur={() => setFocusedPanaZone(null)}
+                                    placeholder="OP"
+                                    className={`w-full bg-white border border-blue-600 rounded text-center font-mono font-black text-[11px] py-0.5 outline-none ${textColor}`}
+                                  />
+                                ) : cell.openPana ? (
+                                  <div className={`flex flex-col items-center justify-center leading-[1.15] font-mono font-black text-xs sm:text-[13px] ${textColor}`}>
+                                    {cell.openPana.split('').map((d, di) => (
+                                      <span key={di}>{d}</span>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span className="text-[9px] font-mono text-slate-500 opacity-0 group-hover:opacity-60 select-none transition-opacity">OP</span>
+                                )}
+                              </div>
+
+                              {/* CENTER: Jodi (Open + Close) */}
+                              <div className="w-[48%] h-full flex items-center justify-center">
+                                <input
+                                  id={`cell-${rIdx}-${cIdx}`}
+                                  type="text"
+                                  maxLength={2}
+                                  value={cell.val}
+                                  onChange={(e) => handlePanaFieldChange(rIdx, cIdx, 'val', e.target.value)}
+                                  onPaste={(e) => handlePanaCellPaste(e, rIdx, cIdx)}
+                                  placeholder=""
+                                  className={`w-full bg-transparent text-center font-black font-mono outline-none p-0 leading-none text-xl sm:text-2xl ${textColor}`}
+                                />
+                              </div>
+
+                              {/* RIGHT: Close Pana (vertical 3-digit stack, click to edit) */}
+                              <div
+                                className="w-[26%] h-full flex flex-col items-center justify-center cursor-text"
+                                onClick={() => setFocusedPanaZone(closeKey)}
+                              >
+                                {isCloseEditing ? (
+                                  <input
+                                    autoFocus
+                                    type="text"
+                                    maxLength={3}
+                                    value={cell.closePana}
+                                    onChange={(e) => handlePanaFieldChange(rIdx, cIdx, 'closePana', e.target.value)}
+                                    onPaste={(e) => handlePanaCellPaste(e, rIdx, cIdx)}
+                                    onBlur={() => setFocusedPanaZone(null)}
+                                    placeholder="CP"
+                                    className={`w-full bg-white border border-blue-600 rounded text-center font-mono font-black text-[11px] py-0.5 outline-none ${textColor}`}
+                                  />
+                                ) : cell.closePana ? (
+                                  <div className={`flex flex-col items-center justify-center leading-[1.15] font-mono font-black text-xs sm:text-[13px] ${textColor}`}>
+                                    {cell.closePana.split('').map((d, di) => (
+                                      <span key={di}>{d}</span>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span className="text-[9px] font-mono text-slate-500 opacity-0 group-hover:opacity-60 select-none transition-opacity">CP</span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                }
+
                 return (
                   <tr key={rIdx} style={{ height: rowHeight }}>
                     {/* Row Number Column */}
@@ -647,7 +1022,7 @@ export const ChartEditor = () => {
               })}
 
               {bottomPadding > 0 && (
-                <tr><td colSpan={colsInput + 1} style={{ height: bottomPadding, padding: 0, border: 'none' }} /></tr>
+                <tr><td colSpan={isPanaChart ? targetCols + 2 : targetCols + 1} style={{ height: bottomPadding, padding: 0, border: 'none' }} /></tr>
               )}
             </tbody>
           </table>

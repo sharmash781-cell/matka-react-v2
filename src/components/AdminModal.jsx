@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useChart } from '../context/ChartContext';
+import { useChart, getChartDisplayName, sortChartsByMarketTime } from '../context/ChartContext';
 import { Lock, ShieldCheck, ShieldAlert, X, PlusCircle, Trash2, Table, Save, FileText, Download, Upload, LogOut, CheckCircle, RefreshCw, Key, Copy, Edit3, Plus, Share2 } from 'lucide-react';
 
 export const AdminModal = () => {
@@ -21,6 +21,7 @@ export const AdminModal = () => {
     recentlyDeleted = {},
     restoreDeletedChart,
     permanentDeleteFromTrash,
+    importTrashCharts,
     importPresetChart,
     resetChartToLatest,
     BUILTIN_PRESETS_LIBRARY = {}
@@ -32,6 +33,7 @@ export const AdminModal = () => {
 
   // Create Chart Form State
   const [chartName, setChartName] = useState('');
+  const [chartType, setChartType] = useState('jodi'); // 'jodi' | 'pana'
   const [rows, setRows] = useState(500);
   const [cols, setCols] = useState(7);
   const [rawText, setRawText] = useState('');
@@ -66,10 +68,9 @@ export const AdminModal = () => {
     }
 
     if (isImportMode && rawText.trim()) {
-      const success = importRawData(cleanName, rawText, cols, rows);
+      const success = importRawData(cleanName, rawText, cols, chartType === 'pana' ? null : rows, chartType);
       if (success) {
-        setActiveChartName(cleanName);
-        setAdminMsg(`✅ Created and published chart "${cleanName}"! Opening Grid...`);
+        setAdminMsg(`✅ Created and published ${chartType === 'pana' ? 'Pana' : 'Jodi'} chart "${cleanName}"! Opening Grid...`);
         setChartName('');
         setRawText('');
         setTimeout(() => {
@@ -77,15 +78,18 @@ export const AdminModal = () => {
           setActiveTab('editor');
         }, 800);
       } else {
-        setAdminMsg('❌ Failed to extract Jodi pairs from raw text.');
+        setAdminMsg(`❌ Failed to extract ${chartType === 'pana' ? 'Pana' : 'Jodi'} data from raw text.`);
       }
     } else {
-      const r = Math.max(1, parseInt(rows) || 500);
+      const r = Math.max(1, parseInt(rows) || (chartType === 'pana' ? 50 : 500));
       const c = Math.min(8, Math.max(5, parseInt(cols) || 7));
-      const emptyGrid = Array.from({ length: r }, () => Array.from({ length: c }, () => ({ val: '' })));
-      saveChart(cleanName, r, c, emptyGrid);
-      setActiveChartName(cleanName);
-      setAdminMsg(`✅ Created and published chart "${cleanName}" (${r}x${c})! Opening Grid...`);
+      const emptyGrid = Array.from({ length: r }, () =>
+        Array.from({ length: c }, () =>
+          chartType === 'pana' ? { openPana: '', val: '', closePana: '' } : { val: '' }
+        )
+      );
+      saveChart(cleanName, r, c, emptyGrid, chartType, []);
+      setAdminMsg(`✅ Created and published ${chartType === 'pana' ? 'Pana' : 'Jodi'} chart "${cleanName}" (${r}x${c})! Opening Grid...`);
       setChartName('');
       setTimeout(() => {
         setShowAdminModal(false);
@@ -97,47 +101,83 @@ export const AdminModal = () => {
   const handleAppendRows = (name, count) => {
     const chart = charts[name];
     if (!chart || !chart.data) return;
+    const isPana = chart.chartType === 'pana';
     const c = chart.cols || (chart.data[0] ? chart.data[0].length : 7);
-    const extraGrid = Array.from({ length: count }, () => Array.from({ length: c }, () => ({ val: '' })));
+    const extraGrid = Array.from({ length: count }, () =>
+      Array.from({ length: c }, () => (isPana ? { openPana: '', val: '', closePana: '' } : { val: '' }))
+    );
     const newGrid = [...chart.data, ...extraGrid];
-    saveChart(name, newGrid.length, c, newGrid);
-    setAdminMsg(`✅ Appended +${count} empty rows to "${name}" (Total: ${newGrid.length} Rows)`);
+    const displayName = getChartDisplayName(name, chart);
+    saveChart(displayName, newGrid.length, c, newGrid, isPana ? 'pana' : 'jodi', Array.isArray(chart.dates) ? [...chart.dates] : []);
+    setAdminMsg(`✅ Appended +${count} empty rows to "${displayName}"${isPana ? ' (PANA)' : ''} (Total: ${newGrid.length} Rows)`);
   };
 
   const handleCloneChart = (name) => {
     const chart = charts[name];
     if (!chart || !chart.data) return;
-    const cloneName = `${name}_COPY`;
+    const baseDisplay = getChartDisplayName(name, chart);
+    const cloneDisplay = `${baseDisplay} COPY`;
+    const isPana = chart.chartType === 'pana';
     const c = chart.cols || (chart.data[0] ? chart.data[0].length : 7);
-    saveChart(cloneName, chart.data.length, c, chart.data);
-    setActiveChartName(cloneName);
-    setAdminMsg(`✅ Cloned "${name}" to "${cloneName}"!`);
+    const clonedData = chart.data.map((row) =>
+      Array.isArray(row) ? row.map((cell) => (cell && typeof cell === 'object' ? { ...cell } : { val: '' })) : []
+    );
+    saveChart(
+      cloneDisplay,
+      clonedData.length,
+      c,
+      clonedData,
+      isPana ? 'pana' : 'jodi',
+      Array.isArray(chart.dates) ? [...chart.dates] : []
+    );
+    setAdminMsg(`✅ Cloned "${baseDisplay}" to "${cloneDisplay}"${isPana ? ' (PANA)' : ''}!`);
   };
 
   const handleRenameSubmit = (oldName) => {
     const cleanNew = newChartNameInput.trim().toUpperCase();
-    if (!cleanNew || cleanNew === oldName) {
+    const chart = charts[oldName];
+    const oldDisplay = getChartDisplayName(oldName, chart);
+    if (!cleanNew || cleanNew === oldDisplay) {
       setEditingChartName(null);
       return;
     }
-    const chart = charts[oldName];
     if (!chart) return;
-    saveChart(cleanNew, chart.rows || chart.data.length, chart.cols || 7, chart.data);
+    saveChart(cleanNew, chart.rows || chart.data.length, chart.cols || 7, chart.data, chart.chartType || 'jodi', chart.dates || []);
     deleteChart(oldName);
-    setActiveChartName(cleanNew);
     setEditingChartName(null);
     setNewChartNameInput('');
-    setAdminMsg(`✅ Renamed chart from "${oldName}" to "${cleanNew}"`);
+    setAdminMsg(`✅ Renamed chart from "${oldDisplay}" to "${cleanNew}"`);
   };
 
-  const handleExportBackup = () => {
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(charts, null, 2));
+  const downloadJsonBlob = (payload, filename) => {
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
     const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute("download", `matka_charts_backup_${new Date().toISOString().slice(0,10)}.json`);
+    downloadAnchor.setAttribute('href', url);
+    downloadAnchor.setAttribute('download', filename);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleExportSingleChart = (name) => {
+    const chart = charts[name];
+    if (!chart) return;
+    const safeName = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'chart';
+    downloadJsonBlob({ [name]: chart }, `${safeName}_backup_${new Date().toISOString().slice(0, 10)}.json`);
+    setAdminMsg(`✅ Downloaded backup for "${getChartDisplayName(name, chart)}"${chart.chartType === 'pana' ? ' (PANA)' : ''}!`);
+  };
+
+  const handleExportBackup = () => {
+    const payload = {
+      _format: 'matka_backup_v2',
+      exportedAt: new Date().toISOString(),
+      charts,
+      recentlyDeleted
+    };
+    downloadJsonBlob(payload, `matka_charts_backup_${new Date().toISOString().slice(0, 10)}.json`);
+    setAdminMsg(`✅ Exported backup with ${chartKeys.length} active charts (${panaChartCount} Pana) and ${deletedKeys.length} Trash items!`);
   };
 
   const handleCopyShareLink = () => {
@@ -152,33 +192,67 @@ export const AdminModal = () => {
   };
 
   const handleImportBackupFile = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
     const fileReader = new FileReader();
-    if (e.target.files && e.target.files[0]) {
-      fileReader.readAsText(e.target.files[0], "UTF-8");
-      fileReader.onload = (event) => {
-        try {
-          const parsed = JSON.parse(event.target.result);
-          if (parsed && typeof parsed === 'object') {
-            const keys = Object.keys(parsed);
-            keys.forEach(key => {
-              const item = parsed[key];
-              if (item && item.data) {
-                saveChart(key, item.rows || item.data.length, item.cols || (item.data[0] ? item.data[0].length : 7), item.data);
-              }
-            });
-            if (keys.length > 0) setActiveChartName(keys[0]);
-            setAdminMsg(`✅ Successfully imported ${keys.length} charts from JSON!`);
+    fileReader.readAsText(file, "UTF-8");
+    fileReader.onload = (event) => {
+      try {
+        const parsed = JSON.parse(event.target.result);
+        if (parsed && typeof parsed === 'object') {
+          const isV2 = parsed._format === 'matka_backup_v2' && parsed.charts && typeof parsed.charts === 'object';
+          const chartMap = isV2 ? parsed.charts : parsed;
+          const keys = Object.keys(chartMap);
+          let importedActive = 0;
+          let importedPana = 0;
+          let lastImportedKey = null;
+
+          keys.forEach((key) => {
+            const item = chartMap[key];
+            if (item && Array.isArray(item.data)) {
+              const resolvedType = item.chartType || (/\(PANA\)$/i.test(key) ? 'pana' : null);
+              if (resolvedType === 'pana') importedPana++;
+              saveChart(
+                item.displayName || key,
+                item.rows || item.data.length,
+                item.cols || (item.data[0] ? item.data[0].length : 7),
+                item.data,
+                resolvedType,
+                Array.isArray(item.dates) ? item.dates : []
+              );
+              importedActive++;
+              lastImportedKey = key;
+            }
+          });
+
+          let restoredTrashCount = 0;
+          if (isV2 && parsed.recentlyDeleted && typeof parsed.recentlyDeleted === 'object' && importTrashCharts) {
+            restoredTrashCount = importTrashCharts(parsed.recentlyDeleted);
           }
-        } catch (err) {
-          setAdminMsg('❌ Invalid JSON file format.');
+
+          if (lastImportedKey) {
+            setActiveChartName(lastImportedKey);
+          }
+          setAdminMsg(
+            `✅ Imported ${importedActive} chart(s) (${importedPana} Pana)${restoredTrashCount > 0 ? ` + ${restoredTrashCount} Trash item(s)` : ''} from JSON!`
+          );
         }
-      };
-    }
+      } catch (err) {
+        setAdminMsg('❌ Invalid JSON file format.');
+      }
+    };
+    e.target.value = '';
   };
 
-  const chartKeys = Object.keys(charts || {});
-  const deletedKeys = Object.keys(recentlyDeleted || {});
-  const presetKeys = Object.keys(BUILTIN_PRESETS_LIBRARY || {});
+  const chartKeys = sortChartsByMarketTime(Object.keys(charts || {}));
+  const jodiChartCount = chartKeys.filter((k) => charts[k]?.chartType !== 'pana').length;
+  const panaChartCount = chartKeys.filter((k) => charts[k]?.chartType === 'pana').length;
+  const deletedKeys = Object.keys(recentlyDeleted || {}).sort((a, b) => {
+    const tA = new Date(recentlyDeleted[a]?.deletedAt || 0).getTime();
+    const tB = new Date(recentlyDeleted[b]?.deletedAt || 0).getTime();
+    return tB - tA;
+  });
+  const presetKeys = sortChartsByMarketTime(Object.keys(BUILTIN_PRESETS_LIBRARY || {}));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
@@ -326,6 +400,38 @@ export const AdminModal = () => {
                     </button>
                   </div>
 
+                  {/* Chart Type Selector: Jodi vs Pana */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChartType('jodi');
+                        setRows(500);
+                      }}
+                      className={`py-2 px-3 rounded-xl text-xs font-black border-2 transition ${
+                        chartType === 'jodi'
+                          ? 'bg-blue-600/25 border-blue-400 text-blue-200'
+                          : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      📊 Jodi Chart
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChartType('pana');
+                        setRows(50);
+                      }}
+                      className={`py-2 px-3 rounded-xl text-xs font-black border-2 transition ${
+                        chartType === 'pana'
+                          ? 'bg-purple-600/25 border-purple-400 text-purple-200'
+                          : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      🎰 Pana Chart
+                    </button>
+                  </div>
+
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-slate-300">Chart Market Name:</label>
                     <input
@@ -366,11 +472,15 @@ export const AdminModal = () => {
                   {isImportMode && (
                     <div className="space-y-1">
                       <label className="text-[11px] font-bold text-purple-300 flex items-center gap-1">
-                        <FileText className="w-3.5 h-3.5" /> Paste Raw Jodi Data Text:
+                        <FileText className="w-3.5 h-3.5" /> {chartType === 'pana' ? 'Paste DPBoss Pana Data (with dates or 334-08-440):' : 'Paste Raw Jodi Data Text:'}
                       </label>
                       <textarea
                         rows={4}
-                        placeholder="Paste raw jodi numbers (e.g. 53 84 07 12 69 ** 24 65 18 90...)"
+                        placeholder={
+                          chartType === 'pana'
+                            ? '05-03-2018 To 11-03-2018\n3\n3\n4\n08 4\n4\n0 ... or 334-08-440'
+                            : 'Paste raw jodi numbers (e.g. 53 84 07 12 69 ** 24 65 18 90...)'
+                        }
                         value={rawText}
                         onChange={(e) => setRawText(e.target.value)}
                         className="w-full bg-slate-900 border border-slate-700 text-white font-mono text-xs rounded-xl p-2.5 outline-none focus:border-purple-400"
@@ -401,9 +511,13 @@ export const AdminModal = () => {
                         <div>
                           <h3 className="text-lg font-black text-white uppercase tracking-wider">Confirm Delete Chart</h3>
                           <p className="text-sm text-slate-300 mt-2 leading-relaxed">
-                            Are you sure you want to delete <span className="text-amber-400 font-extrabold">{chartToDelete}</span> chart?
+                            Are you sure you want to delete{' '}
+                            <span className="text-amber-400 font-extrabold">
+                              {getChartDisplayName(chartToDelete, charts[chartToDelete])} ({charts[chartToDelete]?.chartType === 'pana' ? 'Pana' : 'Jodi'})
+                            </span>{' '}
+                            chart?
                           </p>
-                          <p className="text-xs text-slate-400 mt-1">This chart and all its data will be permanently removed.</p>
+                          <p className="text-xs text-slate-400 mt-1">This chart will be moved to the Trash tab where you can restore it anytime.</p>
                         </div>
                         <div className="flex items-center gap-3 pt-2">
                           <button
@@ -415,11 +529,12 @@ export const AdminModal = () => {
                           <button
                             onClick={() => {
                               deleteChart(chartToDelete);
+                              setAdminMsg(`🗑️ Moved "${getChartDisplayName(chartToDelete, charts[chartToDelete])}"${charts[chartToDelete]?.chartType === 'pana' ? ' (PANA)' : ''} to Trash.`);
                               setChartToDelete(null);
                             }}
                             className="flex-1 bg-red-600 hover:bg-red-500 text-white py-2.5 rounded-xl text-xs font-black transition active:scale-95 shadow-lg flex items-center justify-center gap-1.5"
                           >
-                            <Trash2 className="w-4 h-4" /> Yes, Delete
+                            <Trash2 className="w-4 h-4" /> Move to Trash
                           </button>
                         </div>
                       </div>
@@ -463,14 +578,28 @@ export const AdminModal = () => {
                     document.body
                   )}
 
-                  <div className="flex items-center justify-between bg-slate-950 p-2.5 border border-slate-800 rounded-xl text-xs font-bold text-slate-300">
-                    <span>Total Market Charts: {chartKeys.length}</span>
-                    <button
-                      onClick={() => setShowClearAllConfirm(true)}
-                      className="flex items-center gap-1 text-[11px] text-red-400 hover:underline"
-                    >
-                      <Trash2 className="w-3 h-3" /> Clear All Store
-                    </button>
+                  <div className="flex items-center justify-between flex-wrap gap-2 bg-slate-950 p-2.5 border border-slate-800 rounded-xl text-xs font-bold text-slate-300">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span>Total: {chartKeys.length}</span>
+                      <span className="text-[10px] font-mono bg-blue-500/15 border border-blue-400/40 text-blue-300 px-1.5 py-0.5 rounded">{jodiChartCount} Jodi</span>
+                      <span className="text-[10px] font-mono bg-purple-500/20 border border-purple-400/50 text-purple-300 px-1.5 py-0.5 rounded">{panaChartCount} Pana</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {deletedKeys.length > 0 && (
+                        <button
+                          onClick={() => setActiveAdminTab('trash')}
+                          className="flex items-center gap-1 text-[11px] bg-amber-500/15 border border-amber-500/40 text-amber-300 px-2 py-0.5 rounded-lg hover:bg-amber-500/25"
+                        >
+                          <RefreshCw className="w-3 h-3" /> Trash ({deletedKeys.length})
+                        </button>
+                      )}
+                      <button
+                        onClick={() => setShowClearAllConfirm(true)}
+                        className="flex items-center gap-1 text-[11px] text-red-400 hover:underline"
+                      >
+                        <Trash2 className="w-3 h-3" /> Clear All Store
+                      </button>
+                    </div>
                   </div>
 
                   {chartKeys.length === 0 ? (
@@ -510,11 +639,20 @@ export const AdminModal = () => {
                               ) : (
                                 <div>
                                   <div className="font-black text-amber-400 text-xs uppercase flex items-center gap-1.5">
-                                    <span>{name}</span>
+                                    <span>{getChartDisplayName(name, chart)}</span>
+                                    <span
+                                      className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border ${
+                                        chart?.chartType === 'pana'
+                                          ? 'bg-purple-500/20 border-purple-400/50 text-purple-300'
+                                          : 'bg-blue-500/15 border-blue-400/40 text-blue-300'
+                                      }`}
+                                    >
+                                      {chart?.chartType === 'pana' ? 'PANA' : 'JODI'}
+                                    </span>
                                     <button
                                       onClick={() => {
                                         setEditingChartName(name);
-                                        setNewChartNameInput(name);
+                                        setNewChartNameInput(getChartDisplayName(name, chart));
                                       }}
                                       className="text-slate-500 hover:text-amber-300"
                                       title="Rename Chart"
@@ -543,6 +681,13 @@ export const AdminModal = () => {
                                   title="Clone Chart"
                                 >
                                   <Copy className="w-3 h-3" /> Clone
+                                </button>
+                                <button
+                                  onClick={() => handleExportSingleChart(name)}
+                                  className="bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[10px] font-bold px-2 py-1 rounded-lg flex items-center gap-1"
+                                  title="Download JSON Backup of this chart"
+                                >
+                                  <Download className="w-3 h-3" /> Backup
                                 </button>
                                 {BUILTIN_PRESETS_LIBRARY[name] && (
                                   <button
@@ -624,8 +769,17 @@ export const AdminModal = () => {
                       return (
                         <div key={presetName} className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2 shadow">
                           <div>
-                            <div className="font-black text-amber-400 text-xs uppercase flex items-center gap-1.5">
-                              <span>{presetName}</span>
+                            <div className="font-black text-amber-400 text-xs uppercase flex items-center gap-1.5 flex-wrap">
+                              <span>{getChartDisplayName(presetName, preset)}</span>
+                              <span
+                                className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border ${
+                                  preset?.chartType === 'pana'
+                                    ? 'bg-purple-500/20 border-purple-400/50 text-purple-300'
+                                    : 'bg-blue-500/15 border-blue-400/40 text-blue-300'
+                                }`}
+                              >
+                                {preset?.chartType === 'pana' ? 'PANA' : 'JODI'}
+                              </span>
                               {isAlreadyInStore && (
                                 <span className="bg-emerald-500/20 text-emerald-400 text-[9px] font-bold px-1.5 py-0.5 rounded border border-emerald-500/30">
                                   Active in Store
@@ -685,7 +839,16 @@ export const AdminModal = () => {
                           <div key={deletedName} className="bg-slate-950 border border-red-900/60 rounded-xl p-3 flex items-center justify-between gap-2 shadow">
                             <div>
                               <div className="font-black text-amber-400 text-xs uppercase flex items-center gap-1.5 flex-wrap">
-                                <span>{deletedName}</span>
+                                <span>{getChartDisplayName(deletedName, item)}</span>
+                                <span
+                                  className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border ${
+                                    item?.chartType === 'pana'
+                                      ? 'bg-purple-500/20 border-purple-400/50 text-purple-300'
+                                      : 'bg-blue-500/15 border-blue-400/40 text-blue-300'
+                                  }`}
+                                >
+                                  {item?.chartType === 'pana' ? 'PANA' : 'JODI'}
+                                </span>
                                 {latestPreset && (
                                   <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase">
                                     Latest Preset
@@ -693,18 +856,19 @@ export const AdminModal = () => {
                                 )}
                               </div>
                               <div className="text-[10px] text-slate-400 font-mono">
-                                Deleted: {item?.deletedAt ? new Date(item.deletedAt).toLocaleTimeString() : 'Recently'} ({rCount} × {cCount}{latestPreset ? ' clean' : ''})
+                                Deleted: {item?.deletedAt ? new Date(item.deletedAt).toLocaleString() : 'Recently'} ({rCount} × {cCount}{latestPreset ? ' clean' : ''})
                               </div>
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 onClick={() => {
+                                  const displayLabel = getChartDisplayName(deletedName, item);
                                   restoreDeletedChart(deletedName);
                                   setAdminMsg(
                                     latestPreset
-                                      ? `✅ Restored latest up-to-date "${deletedName}" preset (${rCount} × ${cCount}) to your store!`
-                                      : `✅ Restored "${deletedName}" chart to your store!`
+                                      ? `✅ Restored latest up-to-date "${displayLabel}" preset (${rCount} × ${cCount}) to your store!`
+                                      : `✅ Restored "${displayLabel}"${item?.chartType === 'pana' ? ' (PANA)' : ''} chart to your store!`
                                   );
                                 }}
                                 className="bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black px-3 py-1.5 rounded-lg flex items-center gap-1 shadow active:scale-95 transition"
@@ -713,8 +877,9 @@ export const AdminModal = () => {
                               </button>
                               <button
                                 onClick={() => {
+                                  const displayLabel = getChartDisplayName(deletedName, item);
                                   permanentDeleteFromTrash(deletedName);
-                                  setAdminMsg(`🗑️ Permanently removed "${deletedName}" from trash.`);
+                                  setAdminMsg(`🗑️ Permanently removed "${displayLabel}"${item?.chartType === 'pana' ? ' (PANA)' : ''} from trash.`);
                                 }}
                                 className="bg-red-950 hover:bg-red-900 text-red-400 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-red-800 transition"
                                 title="Permanent Delete"
@@ -748,7 +913,12 @@ export const AdminModal = () => {
 
                   <div>
                     <h4 className="text-xs font-black text-amber-400 uppercase tracking-wider mb-1">Export Chart Repository</h4>
-                    <p className="text-[11px] text-slate-400 mb-2">Download all saved market charts as a JSON backup file.</p>
+                    <p className="text-[11px] text-slate-400 mb-2">Download all active Jodi &amp; Pana charts plus your Trash bin as a single JSON backup file.</p>
+                    <div className="flex flex-wrap gap-1.5 mb-2.5 text-[10px] font-mono">
+                      <span className="bg-blue-500/15 border border-blue-400/40 text-blue-300 px-2 py-0.5 rounded-lg font-bold">Active Jodi: {jodiChartCount}</span>
+                      <span className="bg-purple-500/20 border border-purple-400/50 text-purple-300 px-2 py-0.5 rounded-lg font-bold">Active Pana: {panaChartCount}</span>
+                      <span className="bg-amber-500/15 border border-amber-500/40 text-amber-300 px-2 py-0.5 rounded-lg font-bold">In Trash: {deletedKeys.length}</span>
+                    </div>
                     <button
                       onClick={handleExportBackup}
                       className="bg-blue-600 hover:bg-blue-500 text-white font-black px-4 py-2 rounded-xl text-xs flex items-center gap-2 shadow active:scale-95 transition"

@@ -1,0 +1,259 @@
+// Pure parser & helpers for Satta Matka Pana (Panel) Charts
+// Supports:
+//   - DPBoss copy-paste vertical format with DD-MM-YYYY To DD-MM-YYYY week headers
+//   - Inline dashed format: 334-08-440 or ***-**-***
+//   - Compact 8-digit format: 33408440
+//   - 3-token inline format: 334 08 440
+//   - Partial entries (e.g. open pana + open digit, or trailing incomplete close pana)
+
+export const calcPanaTotal = (pana) => {
+  if (typeof pana !== 'string') return '';
+  const clean = pana.trim();
+  if (!/^\d{3}$/.test(clean)) return '';
+  return String((parseInt(clean[0], 10) + parseInt(clean[1], 10) + parseInt(clean[2], 10)) % 10);
+};
+
+export const createEmptyPanaCell = () => ({
+  openPana: '',
+  val: '',
+  closePana: ''
+});
+
+export const normalizePanaCell = (cell) => {
+  if (!cell || typeof cell !== 'object') return createEmptyPanaCell();
+  const val = typeof cell.val === 'string' ? cell.val : (cell.jodi || '');
+  const openPana = typeof cell.openPana === 'string' ? cell.openPana : '';
+  const closePana = typeof cell.closePana === 'string' ? cell.closePana : '';
+  // Handle legacy dashed values like "334-08-440"
+  if (!openPana && !closePana && typeof val === 'string' && val.includes('-')) {
+    const parts = val.split('-').map((p) => p.trim());
+    if (parts.length === 3 && parts[0].length === 3 && parts[2].length === 3) {
+      return {
+        openPana: parts[0],
+        val: parts[1],
+        closePana: parts[2]
+      };
+    }
+  }
+  return { openPana, val, closePana };
+};
+
+const isSingleDigitOrStar = (tok) => /^\d$|^\*$/.test(tok);
+const isJodiOrHoliday = (tok) => /^\d{2}$|^\*{2}$|^XX$/i.test(tok);
+const isThreeDigitOrStars = (tok) => /^\d{3}$|^\*{3}$/.test(tok);
+
+/**
+ * Parses day cells from a single week body or raw Pana text block.
+ */
+export const parsePanaTokens = (chunkText) => {
+  if (!chunkText || typeof chunkText !== 'string') return [];
+  const tokens = chunkText
+    .replace(/\r/g, '\n')
+    .split(/[\s,]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const cells = [];
+  let i = 0;
+
+  while (i < tokens.length) {
+    const tok = tokens[i];
+
+    // 1. Dashed format: 334-08-440 or ***-**-***
+    const dashMatch = tok.match(/^(\d{3}|\*{3})-(\d{2}|\*{2}|XX)-(\d{3}|\*{3})$/i);
+    if (dashMatch) {
+      cells.push({
+        openPana: dashMatch[1],
+        val: dashMatch[2].toUpperCase(),
+        closePana: dashMatch[3]
+      });
+      i += 1;
+      continue;
+    }
+
+    // 2. Compact 8-digit format: 33408440
+    if (/^\d{8}$/.test(tok)) {
+      cells.push({
+        openPana: tok.slice(0, 3),
+        val: tok.slice(3, 5),
+        closePana: tok.slice(5, 8)
+      });
+      i += 1;
+      continue;
+    }
+
+    // 3. Inline 3-token format: 334 08 440 (or partial 334 08)
+    if (isThreeDigitOrStars(tok)) {
+      const openPana = tok;
+      let val = '';
+      let closePana = '';
+      if (i + 1 < tokens.length && isJodiOrHoliday(tokens[i + 1])) {
+        val = tokens[i + 1].toUpperCase();
+        i += 2;
+        if (i < tokens.length && isThreeDigitOrStars(tokens[i])) {
+          closePana = tokens[i];
+          i += 1;
+        }
+      } else if (i + 1 < tokens.length && /^\d$/.test(tokens[i + 1])) {
+        val = tokens[i + 1];
+        i += 2;
+      } else {
+        i += 1;
+      }
+      cells.push({ openPana, val, closePana });
+      continue;
+    }
+
+    // 4. DPBoss vertical copy-paste format:
+    //    3 single digits/stars -> 2-digit jodi/** -> up to 3 matching digits/stars
+    if (
+      i + 2 < tokens.length &&
+      isSingleDigitOrStar(tokens[i]) &&
+      isSingleDigitOrStar(tokens[i + 1]) &&
+      isSingleDigitOrStar(tokens[i + 2])
+    ) {
+      const openPana = `${tokens[i]}${tokens[i + 1]}${tokens[i + 2]}`;
+      if (i + 3 < tokens.length && isJodiOrHoliday(tokens[i + 3])) {
+        const val = tokens[i + 3].toUpperCase();
+        const valIsHoliday = /^\*{2}$|^XX$/i.test(val);
+        let closePana = '';
+        let k = i + 4;
+        while (
+          k < tokens.length &&
+          closePana.length < 3 &&
+          (valIsHoliday ? tokens[k] === '*' : /^\d$/.test(tokens[k]))
+        ) {
+          closePana += tokens[k];
+          k += 1;
+        }
+        cells.push({ openPana, val, closePana });
+        i = k;
+        continue;
+      }
+      // Open-only partial at end of chunk: 3 single digits + 1 open digit
+      if (i + 3 < tokens.length && /^\d$/.test(tokens[i + 3]) && (i + 4 >= tokens.length || !isSingleDigitOrStar(tokens[i + 4]))) {
+        cells.push({ openPana, val: tokens[i + 3], closePana: '' });
+        i += 4;
+        continue;
+      }
+      // Trailing incomplete 3-digit open pana only
+      if (i + 3 >= tokens.length) {
+        cells.push({ openPana, val: calcPanaTotal(openPana), closePana: '' });
+        i += 3;
+        continue;
+      }
+    }
+
+    // 4b. DPBoss 2-digit typo open-pana (e.g. "9 0 40 1 1 8")
+    if (
+      i + 2 < tokens.length &&
+      /^\d$/.test(tokens[i]) &&
+      /^\d$/.test(tokens[i + 1]) &&
+      /^\d{2}$/.test(tokens[i + 2])
+    ) {
+      const openPana = `${tokens[i]}${tokens[i + 1]}`;
+      const val = tokens[i + 2];
+      let closePana = '';
+      let k = i + 3;
+      while (k < tokens.length && closePana.length < 3 && /^\d$/.test(tokens[k])) {
+        closePana += tokens[k];
+        k += 1;
+      }
+      cells.push({ openPana, val, closePana });
+      i = k;
+      continue;
+    }
+
+    // 5. Standalone holiday marker (** or XX)
+    if (/^\*{2}$|^XX$/i.test(tok)) {
+      cells.push({ openPana: '***', val: tok.toUpperCase(), closePana: '***' });
+      i += 1;
+      continue;
+    }
+
+    // 6. Standalone 2-digit jodi fallback
+    if (/^\d{2}$/.test(tok)) {
+      cells.push({ openPana: '', val: tok, closePana: '' });
+      i += 1;
+      continue;
+    }
+
+    // Skip unrecognized header/stray tokens
+    i += 1;
+  }
+
+  return cells;
+};
+
+/**
+ * Parses full pasted Pana Chart text (with or without DD-MM-YYYY To DD-MM-YYYY week headers).
+ * Returns { rows, cols, data, dates }.
+ */
+export const parsePanaChartText = (rawText, defaultCols = 7) => {
+  if (!rawText || typeof rawText !== 'string' || !rawText.trim()) {
+    return { rows: 0, cols: Math.min(8, Math.max(5, parseInt(defaultCols, 10) || 7)), data: [], dates: [] };
+  }
+
+  const headerRegex = /(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4})\s*(?:to|To|TO)\s*(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4})/g;
+  const matches = [...rawText.matchAll(headerRegex)];
+
+  if (matches.length > 0) {
+    const weekRows = [];
+    const dates = [];
+    let maxDays = 0;
+
+    for (let m = 0; m < matches.length; m++) {
+      const match = matches[m];
+      const dateLabel = `${match[1]}\nTo\n${match[2]}`;
+      const bodyStart = match.index + match[0].length;
+      const bodyEnd = m + 1 < matches.length ? matches[m + 1].index : rawText.length;
+      const body = rawText.slice(bodyStart, bodyEnd);
+      const dayCells = parsePanaTokens(body);
+
+      if (dayCells.length > maxDays) maxDays = dayCells.length;
+      weekRows.push(dayCells);
+      dates.push(dateLabel);
+    }
+
+    const baseCols = Math.min(8, Math.max(5, parseInt(defaultCols, 10) || 7));
+    const cols = Math.min(8, Math.max(baseCols, maxDays));
+
+    const data = weekRows.map((dayCells) => {
+      const row = [];
+      for (let c = 0; c < cols; c++) {
+        row.push(dayCells[c] ? { ...dayCells[c] } : createEmptyPanaCell());
+      }
+      return row;
+    });
+
+    return {
+      rows: data.length,
+      cols,
+      data,
+      dates
+    };
+  }
+
+  // No date headers: wrap cells sequentially by defaultCols
+  const allCells = parsePanaTokens(rawText);
+  const cols = Math.min(8, Math.max(5, parseInt(defaultCols, 10) || 7));
+  if (allCells.length === 0) {
+    return { rows: 0, cols, data: [], dates: [] };
+  }
+
+  const data = [];
+  for (let idx = 0; idx < allCells.length; idx += cols) {
+    const row = [];
+    for (let c = 0; c < cols; c++) {
+      row.push(allCells[idx + c] ? { ...allCells[idx + c] } : createEmptyPanaCell());
+    }
+    data.push(row);
+  }
+
+  return {
+    rows: data.length,
+    cols,
+    data,
+    dates: []
+  };
+};

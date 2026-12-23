@@ -2,8 +2,9 @@
 // Ensures user-created charts and edits never disappear on refresh or hit 5MB quota limits.
 
 const DB_NAME = 'MatkaChartsDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'custom_charts';
+const TRASH_STORE_NAME = 'trash_charts';
 
 export const CUSTOM_CHARTS_KEY = 'matka_user_custom_charts_v2';
 export const MODIFIED_PRESETS_KEY = 'matka_user_modified_presets_v2';
@@ -45,6 +46,9 @@ export const openDB = () => {
         const db = e.target.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) {
           db.createObjectStore(STORE_NAME, { keyPath: 'name' });
+        }
+        if (!db.objectStoreNames.contains(TRASH_STORE_NAME)) {
+          db.createObjectStore(TRASH_STORE_NAME, { keyPath: 'name' });
         }
       };
       request.onsuccess = () => resolve(request.result);
@@ -143,6 +147,106 @@ export const idbClearAll = async () => {
       try {
         const tx = db.transaction(STORE_NAME, 'readwrite');
         const store = tx.objectStore(STORE_NAME);
+        store.clear();
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (err) {
+        resolve(false);
+      }
+    });
+  } catch (e) {
+    return false;
+  }
+};
+
+/**
+ * Save single trashed chart to IndexedDB (unlimited quota for large Pana charts)
+ */
+export const idbSaveTrashChart = async (name, chartObj) => {
+  try {
+    const db = await openDB();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(TRASH_STORE_NAME, 'readwrite');
+        const store = tx.objectStore(TRASH_STORE_NAME);
+        store.put({ ...chartObj, name });
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (err) {
+        resolve(false);
+      }
+    });
+  } catch (e) {
+    return false;
+  }
+};
+
+/**
+ * Delete trashed chart from IndexedDB
+ */
+export const idbDeleteTrashChart = async (name) => {
+  try {
+    const db = await openDB();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(TRASH_STORE_NAME, 'readwrite');
+        const store = tx.objectStore(TRASH_STORE_NAME);
+        store.delete(name);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (err) {
+        resolve(false);
+      }
+    });
+  } catch (e) {
+    return false;
+  }
+};
+
+/**
+ * Get all trashed charts from IndexedDB
+ */
+export const idbGetAllTrashCharts = async () => {
+  try {
+    const db = await openDB();
+    if (!db) return {};
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(TRASH_STORE_NAME, 'readonly');
+        const store = tx.objectStore(TRASH_STORE_NAME);
+        const req = store.getAll();
+        req.onsuccess = () => {
+          const map = {};
+          (req.result || []).forEach((item) => {
+            if (item && item.name) {
+              map[item.name] = item;
+            }
+          });
+          resolve(map);
+        };
+        req.onerror = () => resolve({});
+      } catch (err) {
+        resolve({});
+      }
+    });
+  } catch (e) {
+    return {};
+  }
+};
+
+/**
+ * Clear all trashed charts from IndexedDB
+ */
+export const idbClearTrash = async () => {
+  try {
+    const db = await openDB();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(TRASH_STORE_NAME, 'readwrite');
+        const store = tx.objectStore(TRASH_STORE_NAME);
         store.clear();
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
