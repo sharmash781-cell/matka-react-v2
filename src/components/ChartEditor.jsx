@@ -3,7 +3,7 @@ import { useChart, isRedPair, calculateCN, calculateCloseCond, calculateTotal, c
 import { parsePanaChartText, calcPanaTotal, createEmptyPanaCell, normalizePanaCell } from '../utils/panaParser';
 import { ArrowDown, Trash2, Settings2, Save, Store, PlusCircle, CheckCircle, Maximize2, Minimize2, ExternalLink, RefreshCw, RotateCcw } from 'lucide-react';
 
-const COL_HEADERS = ['Mo', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
+const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 const OVERSCAN = 30;
 
 const parseJodiTokens = (input) => {
@@ -52,6 +52,9 @@ export const ChartEditor = () => {
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
   const [scrollTop, setScrollTop] = useState(0);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
   const containerRef = useRef(null);
   const isPanaChart =
     chartType === 'pana' ||
@@ -97,8 +100,16 @@ export const ChartEditor = () => {
     }
   };
 
-  // Optimized row height allowing 12-14 rows on mobile screen (or tall 3-digit stack for Pana)
-  const rowHeight = isPanaChart ? 76 : (isCompact ? (showStats ? 54 : 34) : (showStats ? 68 : 45));
+  // Optimized row height allowing 12-14 rows on mobile screen (or crisp 3-digit stack for Pana)
+  const rowHeight = isPanaChart
+    ? (isMobile ? 52 : 74)
+    : (isCompact ? (showStats ? 54 : 34) : (showStats ? 68 : 45));
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 640);
+    window.addEventListener('resize', handleResize, { passive: true });
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   useEffect(() => {
     if (activeChart) {
@@ -506,11 +517,11 @@ export const ChartEditor = () => {
   return (
     <div className="min-h-screen bg-transparent text-slate-100 font-poppins selection:bg-pink-500 selection:text-white pb-24">
 
-      {/* CENTERED DESKTOP VIEW WITH SIDE MARGINS (Wider for DPBoss Pana Grid) */}
-      <div className={`${isPanaChart ? 'max-w-6xl' : 'max-w-3xl'} mx-auto px-1 sm:px-3`}>
+      {/* CENTERED DESKTOP VIEW WITH SIDE MARGINS (Wider for DPBoss Pana Grid; edge-to-edge on mobile) */}
+      <div className={`${isPanaChart ? 'max-w-6xl px-0 sm:px-3' : 'max-w-3xl px-1 sm:px-3'} mx-auto`}>
 
         {/* 1. TOP HEADER PANEL WITH STORE BUTTON BESIDE EDIT CONTROLS */}
-        <div className="my-2 bg-slate-950 text-slate-100 border border-slate-800 rounded-2xl p-3 shadow-xl space-y-2">
+        <div className={`my-2 ${isPanaChart ? 'mx-1.5 sm:mx-0' : ''} bg-slate-950 text-slate-100 border border-slate-800 rounded-2xl p-3 shadow-xl space-y-2`}>
           <div className="flex items-center justify-between flex-wrap gap-2">
             
             {/* Dynamic Chart Name & Last Jodi */}
@@ -625,7 +636,7 @@ export const ChartEditor = () => {
 
         {/* 2. EXPANDABLE EDIT CONTROLS PANEL */}
         {showControls && (
-          <div className="mb-3 bg-slate-950 text-slate-100 border-2 border-slate-700 rounded-2xl p-3 shadow-2xl space-y-3 animate-fadeIn w-full box-border">
+          <div className={`mb-3 ${isPanaChart ? 'mx-1.5 sm:mx-0' : ''} bg-slate-950 text-slate-100 border-2 border-slate-700 rounded-2xl p-3 shadow-2xl space-y-3 animate-fadeIn box-border`}>
             
             {/* Quick Action: Start New Blank Jodi or Pana Chart */}
             <div className="flex items-center justify-between flex-wrap gap-2 bg-slate-900/90 border border-slate-700 rounded-xl p-2.5">
@@ -769,13 +780,21 @@ export const ChartEditor = () => {
         {/* 3. CHART TABLE GRID (Ultra-Smooth DPBoss Scrolling Engine) */}
         <div 
           ref={containerRef} 
-          className={`w-full ${isPanaChart ? 'max-w-6xl bg-[#ffe4c4] border-[#b45309]' : 'max-w-3xl bg-[#fef3c7] border-slate-400'} mx-auto overflow-x-auto shadow-2xl shadow-black/50 rounded-xl border text-slate-950`}
-          style={{
-            WebkitOverflowScrolling: 'touch',
-            willChange: 'scroll-position',
-            contain: 'content',
-            transform: 'translateZ(0)'
-          }}
+          className={`w-full ${
+            isPanaChart
+              ? 'max-w-6xl bg-[#ffe4c4] border-[#475569] rounded-none sm:rounded-xl border-x-0 sm:border overflow-x-clip'
+              : 'max-w-3xl bg-[#fef3c7] border-slate-400 rounded-xl border overflow-x-auto'
+          } mx-auto shadow-2xl shadow-black/50 text-slate-950`}
+          style={
+            isPanaChart
+              ? undefined
+              : {
+                  WebkitOverflowScrolling: 'touch',
+                  willChange: 'scroll-position',
+                  contain: 'content',
+                  transform: 'translateZ(0)'
+                }
+          }
         >
 
           {/* Dynamic Chart Title Banner */}
@@ -783,22 +802,16 @@ export const ChartEditor = () => {
             {displayTitle} {isPanaChart ? 'MATKA PANEL RECORD' : 'JODI CHART RECORD'}
           </div>
 
-          <table className={`w-full table-fixed white-chart-table border-collapse ${isPanaChart ? 'min-w-[860px]' : ''}`}>
+          <table className={isPanaChart ? 'pana-chart-table' : 'w-full table-fixed white-chart-table border-collapse'}>
             {/* STICKY GOLDEN DAY HEADERS */}
-            <thead className="sticky top-0 z-30 shadow-md">
-              <tr className={`bg-[#fbbf24] text-slate-950 border-b-2 ${isPanaChart ? 'border-[#b45309]' : 'border-slate-900'}`}>
+            <thead className={isPanaChart ? 'sticky top-[45px] sm:top-[53px] z-30 shadow-md' : 'sticky top-0 z-30 shadow-md'}>
+              <tr className={`bg-[#fbbf24] text-slate-950 border-b-2 ${isPanaChart ? 'border-[#475569]' : 'border-slate-900'}`}>
                 {isPanaChart ? (
                   <>
-                    <th
-                      style={{ width: '40px', minWidth: '40px' }}
-                      className="text-center border border-[#b45309] bg-[#f59e0b] text-slate-950 text-[10px] sm:text-xs font-black py-1.5"
-                    >
+                    <th className="pana-col-num bg-[#f59e0b] text-slate-950 text-[9px] sm:text-xs">
                       #
                     </th>
-                    <th
-                      style={{ width: '84px', minWidth: '84px' }}
-                      className="text-center border border-[#b45309] bg-[#fbbf24] text-slate-950 text-[10px] sm:text-xs font-black py-1.5"
-                    >
+                    <th className="pana-col-date bg-[#fbbf24] text-slate-950 text-[9px] sm:text-xs">
                       Date
                     </th>
                   </>
@@ -810,11 +823,17 @@ export const ChartEditor = () => {
                     #
                   </th>
                 )}
-                {Array.from({ length: targetCols }).map((_, c) => (
-                  <th key={c} style={{ width: `${(100 / targetCols).toFixed(2)}%` }} className={`text-center border ${isPanaChart ? 'border-[#b45309]' : 'border-slate-900'} text-slate-950 font-black text-xs sm:text-base py-1.5`}>
-                    {COL_HEADERS[c] || `C${c + 1}`}
-                  </th>
-                ))}
+                {Array.from({ length: targetCols }).map((_, c) =>
+                  isPanaChart ? (
+                    <th key={c} className="pana-day-th bg-[#fbbf24] text-slate-950">
+                      {COL_HEADERS[c] || `C${c + 1}`}
+                    </th>
+                  ) : (
+                    <th key={c} style={{ width: `${(100 / targetCols).toFixed(2)}%` }} className="text-center border border-slate-900 text-slate-950 font-black text-xs sm:text-base py-1.5">
+                      {COL_HEADERS[c] || `C${c + 1}`}
+                    </th>
+                  )
+                )}
               </tr>
             </thead>
             <tbody>
@@ -832,26 +851,24 @@ export const ChartEditor = () => {
                   return (
                     <tr key={rIdx} style={{ height: rowHeight, backgroundColor: rowBg }}>
                       {/* Row Number Column beside Date */}
-                      <td
-                        className="text-center font-black font-mono text-slate-950 text-[11px] sm:text-xs border border-[#d97706] align-middle bg-[#fcd34d]"
-                      >
+                      <td className="pana-cell-num text-slate-950 bg-[#fcd34d]">
                         {rIdx + 1}
                       </td>
                       {/* Week Date Column (DPBoss style) */}
                       <td
-                        className="text-center font-bold text-slate-950 border border-[#d97706] align-middle px-1 leading-tight"
+                        className="pana-cell-date text-slate-950"
                         style={{ backgroundColor: rIdx % 2 === 0 ? '#ffdcb3' : '#ffe6c7' }}
                       >
                         {dateLabel ? (
-                          <div className="flex flex-col items-center justify-center text-[10px] font-mono font-black text-slate-950 leading-[1.2]">
+                          <div className="flex flex-col items-center justify-center">
                             {dateLabel.split('\n').map((line, li) => (
-                              <span key={li} className={line.toLowerCase() === 'to' ? 'text-[9px] font-bold text-slate-800' : ''}>
+                              <span key={li} className={line.toLowerCase() === 'to' ? 'pana-cell-date-to text-slate-800' : ''}>
                                 {line}
                               </span>
                             ))}
                           </div>
                         ) : (
-                          <span className="text-[10px] font-bold text-slate-500">—</span>
+                          <span className="text-[9px] font-bold text-slate-500">—</span>
                         )}
                       </td>
 
@@ -862,18 +879,18 @@ export const ChartEditor = () => {
                         const closeKey = `${rIdx}-${cIdx}-close`;
                         const isOpenEditing = focusedPanaZone === openKey;
                         const isCloseEditing = focusedPanaZone === closeKey;
-                        const textColor = red ? 'text-red-600' : 'text-slate-950';
+                        const textColor = red ? 'text-[#dc2626]' : 'text-slate-950';
 
                         return (
                           <td
                             key={cIdx}
-                            className="group border border-[#d97706] relative text-center align-middle p-0 hover:bg-amber-200/60 transition-colors"
+                            className="group hover:bg-amber-200/60 transition-colors"
                             style={{ backgroundColor: rowBg }}
                           >
-                            <div className="flex items-center justify-between h-full w-full px-1">
+                            <div className="pana-cell-inner">
                               {/* LEFT: Open Pana (vertical 3-digit stack, click to edit) */}
                               <div
-                                className="w-[26%] h-full flex flex-col items-center justify-center cursor-text"
+                                className="pana-side-col"
                                 onClick={() => setFocusedPanaZone(openKey)}
                               >
                                 {isOpenEditing ? (
@@ -886,21 +903,21 @@ export const ChartEditor = () => {
                                     onPaste={(e) => handlePanaCellPaste(e, rIdx, cIdx)}
                                     onBlur={() => setFocusedPanaZone(null)}
                                     placeholder="OP"
-                                    className={`w-full bg-white border border-blue-600 rounded text-center font-mono font-black text-[11px] py-0.5 outline-none ${textColor}`}
+                                    className={`pana-edit-overlay ${textColor}`}
                                   />
                                 ) : cell.openPana ? (
-                                  <div className={`flex flex-col items-center justify-center leading-[1.15] font-mono font-black text-xs sm:text-[13px] ${textColor}`}>
+                                  <div className={`pana-side-digits ${textColor}`}>
                                     {cell.openPana.split('').map((d, di) => (
                                       <span key={di}>{d}</span>
                                     ))}
                                   </div>
                                 ) : (
-                                  <span className="text-[9px] font-mono text-slate-500 opacity-0 group-hover:opacity-60 select-none transition-opacity">OP</span>
+                                  <span className="hidden sm:inline text-[9px] font-mono text-slate-500 opacity-0 group-hover:opacity-60 select-none transition-opacity">OP</span>
                                 )}
                               </div>
 
                               {/* CENTER: Jodi (Open + Close) */}
-                              <div className="w-[48%] h-full flex items-center justify-center">
+                              <div className="pana-jodi-wrap">
                                 <input
                                   id={`cell-${rIdx}-${cIdx}`}
                                   type="text"
@@ -909,13 +926,13 @@ export const ChartEditor = () => {
                                   onChange={(e) => handlePanaFieldChange(rIdx, cIdx, 'val', e.target.value)}
                                   onPaste={(e) => handlePanaCellPaste(e, rIdx, cIdx)}
                                   placeholder=""
-                                  className={`w-full bg-transparent text-center font-black font-mono outline-none p-0 leading-none text-xl sm:text-2xl ${textColor}`}
+                                  className={`pana-jodi-input ${textColor}`}
                                 />
                               </div>
 
                               {/* RIGHT: Close Pana (vertical 3-digit stack, click to edit) */}
                               <div
-                                className="w-[26%] h-full flex flex-col items-center justify-center cursor-text"
+                                className="pana-side-col"
                                 onClick={() => setFocusedPanaZone(closeKey)}
                               >
                                 {isCloseEditing ? (
@@ -928,16 +945,16 @@ export const ChartEditor = () => {
                                     onPaste={(e) => handlePanaCellPaste(e, rIdx, cIdx)}
                                     onBlur={() => setFocusedPanaZone(null)}
                                     placeholder="CP"
-                                    className={`w-full bg-white border border-blue-600 rounded text-center font-mono font-black text-[11px] py-0.5 outline-none ${textColor}`}
+                                    className={`pana-edit-overlay ${textColor}`}
                                   />
                                 ) : cell.closePana ? (
-                                  <div className={`flex flex-col items-center justify-center leading-[1.15] font-mono font-black text-xs sm:text-[13px] ${textColor}`}>
+                                  <div className={`pana-side-digits ${textColor}`}>
                                     {cell.closePana.split('').map((d, di) => (
                                       <span key={di}>{d}</span>
                                     ))}
                                   </div>
                                 ) : (
-                                  <span className="text-[9px] font-mono text-slate-500 opacity-0 group-hover:opacity-60 select-none transition-opacity">CP</span>
+                                  <span className="hidden sm:inline text-[9px] font-mono text-slate-500 opacity-0 group-hover:opacity-60 select-none transition-opacity">CP</span>
                                 )}
                               </div>
                             </div>

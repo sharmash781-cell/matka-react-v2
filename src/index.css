@@ -128,7 +128,7 @@
 /* Fade-in animation for controls panel */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(-6px); }
-  to   { opacity: 1; transform: translateY(0); }
+  to   { opacity: 1; transform: none; }
 }
 .animate-fadeIn {
   animation: fadeIn 0.18s ease-out both;
@@ -151,6 +151,201 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(139, 92, 246, 0.75);
+}
+
+/* Dedicated Responsive DPBoss Panel/Pana Chart Table (Mobile-first, zero overlap) */
+.pana-chart-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background-color: #ffe4c4;
+  font-family: Arial, Helvetica, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.pana-chart-table th {
+  border: 1px solid #475569;
+  text-align: center;
+  vertical-align: middle;
+  font-weight: 900;
+  padding: 4px 1px;
+  line-height: 1.1;
+  overflow: hidden;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.pana-chart-table td {
+  border: 1px solid #475569;
+  text-align: center;
+  vertical-align: middle;
+  padding: 0;
+  box-sizing: border-box;
+  position: relative;
+}
+
+.pana-chart-table .pana-col-num {
+  width: 20px;
+}
+
+.pana-chart-table .pana-col-date {
+  width: 50px;
+}
+
+.pana-chart-table .pana-day-th {
+  font-size: 10px;
+}
+
+.pana-chart-table .pana-cell-num {
+  font-size: 8.5px;
+  font-weight: 900;
+  padding: 0 1px;
+}
+
+.pana-chart-table .pana-cell-date {
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  padding: 1px;
+  white-space: nowrap;
+}
+
+.pana-chart-table .pana-cell-date-to {
+  font-size: 7.5px;
+  font-weight: 700;
+}
+
+.pana-chart-table .pana-cell-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  padding: 1px 1.5px;
+  gap: 0;
+}
+
+.pana-chart-table .pana-side-col {
+  width: 9px;
+  flex-shrink: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: text;
+}
+
+.pana-chart-table .pana-side-digits {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.12;
+  font-style: italic;
+}
+
+.pana-chart-table .pana-jodi-wrap {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pana-chart-table .pana-jodi-input {
+  width: 100%;
+  background: transparent;
+  text-align: center;
+  font-weight: 900;
+  font-style: italic;
+  font-size: 13.5px;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  padding: 0;
+  outline: none;
+  border: none;
+}
+
+.pana-chart-table .pana-edit-overlay {
+  position: absolute;
+  inset: 2px;
+  z-index: 20;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  background: #ffffff;
+  border: 2px solid #2563eb;
+  border-radius: 4px;
+  text-align: center;
+  font-family: monospace;
+  font-weight: 900;
+  font-size: 12px;
+  outline: none;
+  padding: 0;
+}
+
+@media (min-width: 640px) {
+  .pana-chart-table .pana-col-num {
+    width: 40px;
+  }
+
+  .pana-chart-table .pana-col-date {
+    width: 92px;
+  }
+
+  .pana-chart-table .pana-day-th {
+    font-size: 14px;
+    padding: 6px 2px;
+  }
+
+  .pana-chart-table .pana-cell-num {
+    font-size: 12px;
+  }
+
+  .pana-chart-table .pana-cell-date {
+    font-size: 11px;
+    line-height: 1.2;
+    letter-spacing: 0;
+  }
+
+  .pana-chart-table .pana-cell-date-to {
+    font-size: 10px;
+  }
+
+  .pana-chart-table .pana-cell-inner {
+    padding: 2px 4px;
+  }
+
+  .pana-chart-table .pana-side-col {
+    width: 24%;
+  }
+
+  .pana-chart-table .pana-side-digits {
+    font-size: 13px;
+    line-height: 1.15;
+  }
+
+  .pana-chart-table .pana-jodi-input {
+    font-size: 22px;
+    letter-spacing: 0;
+  }
+
+  .pana-chart-table .pana-edit-overlay {
+    position: static;
+    inset: auto;
+    width: 100%;
+    height: auto;
+    padding: 2px 0;
+    font-size: 12px;
+  }
+}
+
+.pana-chart-table .red-pair-text {
+  color: #dc2626 !important;
 }
 
 html {
