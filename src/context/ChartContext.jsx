@@ -135,14 +135,14 @@ const getInitialCharts = () => {
     if (!REMOVED_CHARTS.has(cleanName) && !deletedSet.has(cleanName)) {
       const baseChart = BASE_CHARTS[name];
       const modChart = modifiedPresets[cleanName];
-      if (
-        modChart &&
-        modChart.data &&
-        Array.isArray(modChart.data) &&
-        modChart.data.length >= baseChart.data.length &&
-        new Date(modChart.updatedAt || 0).getTime() > new Date(baseChart.updatedAt || 0).getTime()
-      ) {
-        finalCharts[cleanName] = modChart;
+      if (modChart && modChart.data && Array.isArray(modChart.data)) {
+        const baseLen = baseChart.data.length;
+        const modLen = modChart.data.length;
+        const baseTime = new Date(baseChart.updatedAt || 0).getTime();
+        const modTime = new Date(modChart.updatedAt || 0).getTime();
+        // Prefer whichever has more rows; if equal, prefer newer
+        const useMod = modLen > baseLen || (modLen === baseLen && modTime > baseTime);
+        finalCharts[cleanName] = useMod ? modChart : baseChart;
       } else {
         finalCharts[cleanName] = baseChart;
       }
@@ -244,12 +244,12 @@ export const ChartProvider = ({ children }) => {
               const curChart = merged[clean];
               if (BASE_CHART_NAMES.has(clean)) {
                 const baseChart = BASE_CHARTS[clean];
-                if (
-                  idbChart.data &&
-                  baseChart.data &&
-                  idbChart.data.length >= baseChart.data.length &&
-                  new Date(idbChart.updatedAt || 0).getTime() > new Date(baseChart.updatedAt || 0).getTime()
-                ) {
+                const idbLen = (idbChart && idbChart.data && idbChart.data.length) || 0;
+                const baseLen = (baseChart && baseChart.data && baseChart.data.length) || 0;
+                const idbTime = new Date(idbChart.updatedAt || 0).getTime();
+                const baseTime = new Date(baseChart.updatedAt || 0).getTime();
+                // Prefer whichever has more rows; if equal, prefer newer
+                if (idbLen > baseLen || (idbLen === baseLen && idbTime > baseTime)) {
                   merged[clean] = idbChart;
                   hasNewFromIdb = true;
                 }
