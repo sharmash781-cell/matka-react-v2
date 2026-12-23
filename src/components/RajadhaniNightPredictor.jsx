@@ -2866,9 +2866,11 @@ export const RajadhaniNightPredictor = () => {
               onChange={(e) => setActiveChartName(e.target.value)}
               className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl p-3 text-xs font-bold outline-none focus:border-pink-500"
             >
-              {Object.keys(charts).map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
+              {Object.keys(charts)
+                .filter((name) => charts[name]?.chartType !== 'pana' && !/\b(PANA|PANEL)\b/i.test(name))
+                .map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
             </select>
           </div>
 

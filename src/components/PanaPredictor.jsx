@@ -1,25 +1,42 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useChart, sortChartsByMarketTime, getChartDisplayName } from '../context/ChartContext';
 import { computePanaPrediction, getPanaMarketProfile } from '../ai/panaPredictorEngine';
-import { Zap, Trophy, Brain, Sparkles, Play, Flame, Lock, Unlock, Layers, Target } from 'lucide-react';
+import { Zap, Trophy, Brain, Sparkles, Play, Flame, Lock, Unlock, Layers, Target, ChevronDown, ChevronUp } from 'lucide-react';
 
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 
 const getTypeBadgeClass = (type) => {
-  if (type === 'TP') return 'bg-rose-500/20 text-rose-300 border-rose-500/50';
-  if (type === 'DP') return 'bg-amber-500/20 text-amber-300 border-amber-500/50';
-  return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40';
+  if (type === 'TP') return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+  if (type === 'DP') return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+  return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35';
+};
+
+const isPanaChartEntry = (key, ch) => {
+  if (ch?.chartType === 'pana' || /\b(PANA|PANEL)\b/i.test(key || '')) return true;
+  return (
+    Array.isArray(ch?.data) &&
+    ch.data.some(
+      (row) =>
+        Array.isArray(row) &&
+        row.some(
+          (c) =>
+            c &&
+            ((typeof c.openPana === 'string' && /^\d{3}$/.test(c.openPana)) ||
+              (typeof c.closePana === 'string' && /^\d{3}$/.test(c.closePana)))
+        )
+    )
+  );
 };
 
 const FamilyChips = ({ family = [], activePana = '' }) => (
-  <div className="flex flex-wrap gap-1 pt-1.5 border-t border-slate-800/80">
+  <div className="flex flex-wrap justify-center gap-1 pt-2 mt-1 border-t border-slate-800/80">
     {family.map((fp) => (
       <span
         key={fp}
         className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${
           fp === activePana
-            ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-            : 'bg-slate-950 border-slate-800 text-slate-300'
+            ? 'bg-amber-400/25 border-amber-400/70 text-amber-200'
+            : 'bg-slate-950/90 border-slate-800 text-slate-300'
         }`}
       >
         {fp}
@@ -32,13 +49,17 @@ export const PanaPredictor = () => {
   const { charts = {}, activeChartName, setActiveChartName, activeChart } = useChart();
 
   const profile = getPanaMarketProfile(activeChartName);
-  const sortedChartKeys = sortChartsByMarketTime(Object.keys(charts));
+  const allSortedKeys = sortChartsByMarketTime(Object.keys(charts));
+  const panaChartKeys = allSortedKeys.filter(
+    (key) => isPanaChartEntry(key, charts[key]) || key === activeChartName
+  );
 
   const [targetRow, setTargetRow] = useState(1);
   const [targetCol, setTargetCol] = useState(1);
   const [useLiveOpen, setUseLiveOpen] = useState(true);
   const [predictionResult, setPredictionResult] = useState(null);
   const [auditFilter, setAuditFilter] = useState('ALL');
+  const [showAudit, setShowAudit] = useState(false);
   const [openFamilyCard, setOpenFamilyCard] = useState({});
 
   const toggleFamily = (key) => {
@@ -58,7 +79,7 @@ export const PanaPredictor = () => {
     setPredictionResult(res);
   }, [activeChart, activeChartName]);
 
-  // Auto-detect next target cell (or open-only live cell) & auto-run on chart switch
+  // Auto-detect next target cell (or open-only live cell) & auto-run on chart switch / hydration
   useEffect(() => {
     if (!activeChart || !Array.isArray(activeChart.data)) return;
     const grid = activeChart.data;
@@ -123,20 +144,20 @@ export const PanaPredictor = () => {
   const colLabel = COL_HEADERS[Math.max(0, Math.min(COL_HEADERS.length - 1, (parseInt(targetCol, 10) || 1) - 1))];
 
   return (
-    <div className="space-y-5 max-w-6xl mx-auto pb-8 font-poppins">
-      {/* Control Header */}
-      <div className="glass-panel p-5 sm:p-6 rounded-3xl border border-purple-500/40 bg-gradient-to-br from-slate-900 via-slate-900/95 to-purple-950/35 shadow-2xl space-y-4">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+    <div className="space-y-4 max-w-6xl mx-auto pb-8 font-poppins">
+      {/* CLEAN CONTROL HEADER */}
+      <div className="glass-panel p-4 sm:p-6 rounded-3xl border border-purple-500/35 bg-gradient-to-br from-slate-900 via-slate-900/95 to-purple-950/35 shadow-2xl space-y-4">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div className="flex items-center gap-3">
-            <div className="p-3 bg-gradient-to-br from-purple-600/30 to-pink-600/30 border border-purple-400/50 rounded-2xl text-purple-300 shadow-lg">
-              <Zap className="w-7 h-7" />
+            <div className="p-2.5 bg-gradient-to-br from-purple-500/25 to-pink-500/25 border border-purple-400/40 rounded-2xl text-purple-300 shadow-lg">
+              <Zap className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-xl sm:text-2xl font-black text-white tracking-wide uppercase">
+              <h2 className="text-lg sm:text-2xl font-black text-white tracking-wide uppercase leading-tight">
                 {profile.title}
               </h2>
-              <p className="text-[11px] text-amber-300 font-extrabold uppercase tracking-wider mt-0.5">
-                🎰 {profile.badge} • 220-Pana &amp; 35-Family Engine
+              <p className="text-[11px] text-amber-300/90 font-bold tracking-wide mt-0.5">
+                {profile.badge} • 220 Panas &amp; 35 Families
               </p>
             </div>
           </div>
@@ -146,52 +167,75 @@ export const PanaPredictor = () => {
               <button
                 type="button"
                 onClick={handleToggleLiveOpen}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black border transition active:scale-95 ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-black border transition active:scale-95 ${
                   useLiveOpen
-                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                    : 'bg-slate-900 border-slate-700 text-slate-300'
+                    ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
+                    : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
                 }`}
               >
                 {useLiveOpen ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
                 <span>
                   {useLiveOpen
-                    ? `Live Open Lock: ${predictionResult.detectedLiveOpen.openPana} (${predictionResult.detectedLiveOpen.openSingle})`
-                    : `Pre-Open Mode (Tap to Lock ${predictionResult.detectedLiveOpen.openPana})`}
+                    ? `Live Open: ${predictionResult.detectedLiveOpen.openPana} (${predictionResult.detectedLiveOpen.openSingle})`
+                    : `Lock Open ${predictionResult.detectedLiveOpen.openPana}`}
                 </span>
               </button>
             )}
-            <div className="flex items-center gap-1.5 bg-purple-950/60 border border-purple-500/40 px-3 py-1.5 rounded-full text-[11px] font-mono text-purple-200">
+            <span className="inline-flex items-center gap-1.5 bg-slate-950/80 border border-slate-800 px-3 py-1.5 rounded-full text-[11px] font-mono text-purple-200">
               <Brain className="w-3.5 h-3.5 text-purple-400" />
-              <span>{predictionResult?.panaCellCount || 0} Pana cells</span>
-            </div>
+              {predictionResult?.panaCellCount || 0} records • {predictionResult?.executionTime || '0.00'}ms
+            </span>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        {/* Pana Charts Quick-Switch Pill Strip */}
+        {panaChartKeys.length > 0 && (
+          <div className="flex items-center gap-2 flex-wrap pt-1">
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 mr-0.5">
+              Pana Charts:
+            </span>
+            {panaChartKeys.map((key) => {
+              const isSelected = key === activeChartName;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setActiveChartName(key)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-black tracking-wide uppercase border transition active:scale-95 ${
+                    isSelected
+                      ? 'bg-gradient-to-r from-purple-600 to-pink-600 border-pink-400/70 text-white shadow-lg shadow-purple-900/50'
+                      : 'bg-slate-950/80 border-slate-700/80 text-slate-300 hover:border-purple-400/60 hover:text-white'
+                  }`}
+                >
+                  {getChartDisplayName(key, charts[key])}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Clean 3-Column Target Selector */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-              1. Select Chart
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+              1. Select Pana Chart
             </label>
             <select
               value={activeChartName}
               onChange={(e) => setActiveChartName(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 text-white rounded-xl p-3 text-xs font-bold outline-none focus:border-purple-400"
+              className="w-full bg-slate-950 border border-slate-700/90 text-white rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-purple-400"
             >
-              {sortedChartKeys.map((key) => {
-                const ch = charts[key];
-                const isPana = ch?.chartType === 'pana';
-                return (
-                  <option key={key} value={key}>
-                    {getChartDisplayName(key, ch)}{isPana ? ' [PANA]' : ' [JODI]'}
-                  </option>
-                );
-              })}
+              {panaChartKeys.map((key) => (
+                <option key={key} value={key}>
+                  {getChartDisplayName(key, charts[key])}
+                </option>
+              ))}
             </select>
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-              2. Target Row (Week #)
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+              2. Target Week (Row)
             </label>
             <input
               type="number"
@@ -199,13 +243,13 @@ export const PanaPredictor = () => {
               max={Math.max(1, (activeChart?.data?.length || 1) + 1)}
               value={targetRow}
               onChange={(e) => setTargetRow(Math.max(1, parseInt(e.target.value, 10) || 1))}
-              className="w-full bg-slate-950 border border-slate-700 text-white rounded-xl p-3 text-xs font-mono font-bold outline-none focus:border-purple-400 text-center"
+              className="w-full bg-slate-950 border border-slate-700/90 text-white rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold outline-none focus:border-purple-400 text-center"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-              3. Target Day Column ({colLabel})
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+              3. Target Day ({colLabel})
             </label>
             <input
               type="number"
@@ -213,94 +257,96 @@ export const PanaPredictor = () => {
               max={maxCols}
               value={targetCol}
               onChange={(e) => setTargetCol(Math.max(1, Math.min(maxCols, parseInt(e.target.value, 10) || 1)))}
-              className="w-full bg-slate-950 border border-slate-700 text-white rounded-xl p-3 text-xs font-mono font-bold outline-none focus:border-purple-400 text-center"
+              className="w-full bg-slate-950 border border-slate-700/90 text-white rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold outline-none focus:border-purple-400 text-center"
             />
           </div>
         </div>
 
         <button
           onClick={handleRunClick}
-          className="w-full bg-gradient-to-r from-pink-600 via-purple-600 to-indigo-600 hover:opacity-95 text-white font-black py-3.5 rounded-xl shadow-xl transition transform active:scale-[0.99] flex items-center justify-center gap-2 text-sm sm:text-base uppercase tracking-wider"
+          className="w-full bg-gradient-to-r from-pink-600 via-purple-600 to-indigo-600 hover:brightness-110 text-white font-black py-3 rounded-xl shadow-lg shadow-purple-950/60 transition transform active:scale-[0.99] flex items-center justify-center gap-2 text-sm uppercase tracking-wider"
         >
-          <Play className="w-5 h-5 fill-current" /> RUN {profile.marketKey} PANA PREDICTOR
+          <Play className="w-4 h-4 fill-current" /> RUN {profile.marketKey} PANA PREDICTOR
         </button>
       </div>
 
       {/* Empty State */}
       {predictionResult?.empty && (
         <div className="glass-panel p-10 rounded-3xl border border-dashed border-slate-700 text-center space-y-2">
-          <p className="text-base font-black text-amber-300">No historical Pana rows before Row #{predictionResult.targetRowDisplay}, {predictionResult.colHeaderDisplay}</p>
-          <p className="text-xs text-slate-400">Paste or enter Pana data in the Chart tab, or select a later Target Row.</p>
+          <p className="text-base font-black text-amber-300">
+            No Pana data before Week #{predictionResult.targetRowDisplay}, {predictionResult.colHeaderDisplay}
+          </p>
+          <p className="text-xs text-slate-400">Paste or add Pana rows in the Chart tab, or pick a later week.</p>
         </div>
       )}
 
       {/* Results Output */}
       {predictionResult && !predictionResult.empty && (
-        <div className="space-y-5 animate-fadeIn">
-          {/* HERO CARD: #1 FULL SANGAM */}
+        <div className="space-y-4 animate-fadeIn">
+          {/* HERO: #1 FULL SANGAM */}
           {topFS && (
-            <div className="glass-panel p-6 rounded-3xl border border-pink-500/40 relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-900/90 to-purple-950/45 shadow-2xl">
+            <div className="glass-panel p-5 sm:p-6 rounded-3xl border border-pink-500/40 relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-900/95 to-purple-950/45 shadow-2xl">
               <div className="absolute top-0 right-0 bg-gradient-to-l from-pink-500 to-purple-600 text-white font-black text-[10px] uppercase tracking-widest px-4 py-1.5 rounded-bl-2xl shadow-lg flex items-center gap-1">
                 <Flame className="w-3.5 h-3.5 fill-current text-amber-300" /> TOP #1 FULL SANGAM
               </div>
 
-              <div className="flex flex-col md:flex-row justify-between items-center gap-5">
-                <div className="space-y-2 text-center md:text-left">
-                  <span className="text-xs font-extrabold uppercase tracking-widest text-pink-400 flex items-center justify-center md:justify-start gap-1.5">
-                    <Sparkles className="w-4 h-4" /> {predictionResult.displayName} • Row #{predictionResult.targetRowDisplay}, {predictionResult.colHeaderDisplay}
+              <div className="flex flex-col md:flex-row justify-between items-center gap-5 pt-2 md:pt-0">
+                <div className="space-y-2.5 text-center md:text-left">
+                  <span className="text-[11px] font-extrabold uppercase tracking-widest text-pink-300 flex items-center justify-center md:justify-start gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" /> {predictionResult.displayName} • Week #{predictionResult.targetRowDisplay}, {predictionResult.colHeaderDisplay}
                   </span>
 
-                  <div className="flex items-center justify-center md:justify-start gap-3 sm:gap-4 flex-wrap">
-                    <div className="text-center">
+                  <div className="flex items-center justify-center md:justify-start gap-2.5 sm:gap-4 flex-wrap">
+                    <div className="bg-emerald-950/40 border border-emerald-500/35 rounded-2xl px-4 py-2 text-center min-w-[92px]">
                       <span className="block text-[9px] font-mono uppercase text-emerald-400 font-bold">Open Pana</span>
-                      <span className="text-3xl sm:text-5xl font-black font-mono text-emerald-300 tracking-wider">{topFS.openPana}</span>
+                      <span className="text-3xl sm:text-4xl font-black font-mono text-emerald-300 tracking-wider">{topFS.openPana}</span>
                     </div>
-                    <span className="text-slate-600 text-2xl font-black">-</span>
-                    <div className="text-center">
+                    <span className="text-slate-600 text-2xl font-black">—</span>
+                    <div className="bg-slate-950/70 border border-pink-500/40 rounded-2xl px-5 py-2 text-center min-w-[96px]">
                       <span className="block text-[9px] font-mono uppercase text-pink-400 font-bold">Bracket</span>
-                      <span className={`text-4xl sm:text-6xl font-black font-mono tracking-wider ${topFS.isRed ? 'red-pair-text' : 'text-white'}`}>
+                      <span className={`text-4xl sm:text-5xl font-black font-mono tracking-wider ${topFS.isRed ? 'red-pair-text' : 'text-white'}`}>
                         {topFS.jodi}
                       </span>
                     </div>
-                    <span className="text-slate-600 text-2xl font-black">-</span>
-                    <div className="text-center">
+                    <span className="text-slate-600 text-2xl font-black">—</span>
+                    <div className="bg-blue-950/40 border border-blue-500/35 rounded-2xl px-4 py-2 text-center min-w-[92px]">
                       <span className="block text-[9px] font-mono uppercase text-blue-400 font-bold">Close Pana</span>
-                      <span className="text-3xl sm:text-5xl font-black font-mono text-blue-300 tracking-wider">{topFS.closePana}</span>
+                      <span className="text-3xl sm:text-4xl font-black font-mono text-blue-300 tracking-wider">{topFS.closePana}</span>
                     </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 text-[11px] text-slate-300 font-mono">
+                    <span className="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800">Open: <strong className="text-emerald-300">{topFS.openSingle}</strong> ({topFS.openType})</span>
+                    <span className="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800">Close: <strong className="text-blue-300">{topFS.closeSingle}</strong> ({topFS.closeType})</span>
+                    <span className="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800">Total: <strong className="text-amber-300">{topFS.total}</strong></span>
+                    <span className="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800">Diff: <strong className="text-rose-300">{topFS.diff}</strong></span>
                     {topFS.isRed && (
-                      <span className="bg-rose-950 border border-rose-500/60 text-rose-300 text-[10px] font-black px-2.5 py-1 rounded-full uppercase">
+                      <span className="bg-rose-950/80 border border-rose-500/60 text-rose-300 text-[10px] font-black px-2.5 py-1 rounded-lg uppercase">
                         Red Pair
                       </span>
                     )}
                   </div>
-
-                  <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 text-[11px] text-slate-300 font-mono pt-1">
-                    <span className="bg-slate-800/90 px-2.5 py-1 rounded-md border border-slate-700">Open: <strong className="text-emerald-300">{topFS.openSingle}</strong> ({topFS.openType})</span>
-                    <span className="bg-slate-800/90 px-2.5 py-1 rounded-md border border-slate-700">Close: <strong className="text-blue-300">{topFS.closeSingle}</strong> ({topFS.closeType})</span>
-                    <span className="bg-slate-800/90 px-2.5 py-1 rounded-md border border-slate-700">Total: <strong className="text-amber-300">{topFS.total}</strong></span>
-                    <span className="bg-slate-800/90 px-2.5 py-1 rounded-md border border-slate-700">Diff: <strong className="text-rose-300">{topFS.diff}</strong></span>
-                  </div>
                 </div>
 
-                <div className="text-center md:text-right bg-slate-950/75 p-4 rounded-2xl border border-slate-800 min-w-[170px]">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-purple-400">Sangam Match</p>
+                <div className="text-center md:text-right bg-slate-950/75 px-6 py-4 rounded-2xl border border-purple-500/30 min-w-[160px]">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-purple-300">Match Score</p>
                   <p className="text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-pink-400 to-purple-300 mt-0.5">
                     {topFS.matchPct}%
                   </p>
-                  <p className="text-[10px] text-slate-400 font-mono mt-1">{predictionResult.executionTime}ms • {predictionResult.cellCountScanned} cells</p>
+                  <p className="text-[10px] text-slate-400 font-mono mt-1">{predictionResult.cellCountScanned} draws scanned</p>
                 </div>
               </div>
             </div>
           )}
 
-          {/* TOP 4 OTC PANAS (OPEN OR CLOSE) */}
-          <div className="glass-panel p-5 rounded-3xl border border-amber-500/40 space-y-3">
-            <div className="flex justify-between items-center flex-wrap gap-2 border-b border-slate-800 pb-2.5">
-              <h3 className="text-sm font-black uppercase tracking-wider text-amber-400 flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-400" /> Top 4 Panas (Open OR Close)
+          {/* TOP 4 PANAS (OPEN OR CLOSE) */}
+          <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-amber-500/35 space-y-3">
+            <div className="flex justify-between items-center flex-wrap gap-2">
+              <h3 className="text-sm font-black uppercase tracking-wider text-amber-300 flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-amber-400" /> Top 4 Panas (Open or Close)
               </h3>
               <span className="text-[10px] text-slate-400 font-mono">
-                {predictionResult.usedLiveOpen ? 'Sharpened for Close after Live Open lock' : 'Combined Open + Close probability'}
+                {predictionResult.usedLiveOpen ? 'Close-sharpened after Live Open' : 'Combined Open + Close rank'}
               </span>
             </div>
 
@@ -311,43 +357,43 @@ export const PanaPredictor = () => {
                 return (
                   <div
                     key={item.pana}
-                    className={`p-3.5 rounded-2xl border space-y-2 transition ${
+                    className={`p-4 rounded-2xl border transition flex flex-col justify-between ${
                       idx === 0
-                        ? 'bg-gradient-to-b from-amber-950/50 to-slate-900 border-amber-400/70 shadow-lg'
-                        : 'bg-slate-900/90 border-slate-800 hover:border-amber-500/40'
+                        ? 'bg-gradient-to-b from-amber-950/45 to-slate-900/95 border-amber-400/65 shadow-lg shadow-amber-950/30'
+                        : 'bg-slate-950/65 border-slate-800 hover:border-amber-500/40'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${idx === 0 ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>
-                        #{idx + 1} OTC
+                        #{idx + 1}
                       </span>
                       <span className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border ${
                         item.side === 'OPEN'
-                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
                           : item.side === 'CLOSE'
-                          ? 'bg-blue-500/20 text-blue-300 border-blue-500/40'
-                          : 'bg-purple-500/20 text-purple-300 border-purple-500/40'
+                          ? 'bg-blue-500/15 text-blue-300 border-blue-500/40'
+                          : 'bg-purple-500/15 text-purple-300 border-purple-500/40'
                       }`}>
                         {item.side}
                       </span>
                     </div>
 
-                    <div className="text-center py-1">
+                    <div className="text-center py-2.5">
                       <div className="text-3xl sm:text-4xl font-black font-mono text-amber-200 tracking-wider">{item.pana}</div>
-                      <div className="flex items-center justify-center gap-1.5 mt-1 text-[10px] font-mono">
-                        <span className="text-slate-300">Single <strong className="text-white">{item.total}</strong></span>
+                      <div className="flex items-center justify-center gap-1.5 mt-1.5 text-[10px] font-mono">
+                        <span className="text-slate-400">Ank <strong className="text-white">{item.total}</strong></span>
                         <span className={`px-1.5 py-0.5 rounded border text-[9px] font-black ${getTypeBadgeClass(item.type)}`}>{item.type}</span>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between text-[10px] font-mono pt-1 border-t border-slate-800/80">
-                      <span className="text-emerald-400 font-bold">{item.matchPct}% Match</span>
+                    <div className="flex items-center justify-between text-[10px] font-mono pt-2 border-t border-slate-800/80">
+                      <span className="text-emerald-400 font-bold">{item.matchPct}%</span>
                       <button
                         type="button"
                         onClick={() => toggleFamily(famKey)}
-                        className="text-purple-300 hover:text-purple-200 font-bold flex items-center gap-1"
+                        className="text-purple-300 hover:text-white font-bold flex items-center gap-1 transition"
                       >
-                        <Layers className="w-3 h-3" /> {showFam ? 'Hide' : `Fam (${item.family.length})`}
+                        <Layers className="w-3 h-3" /> {showFam ? 'Hide' : `Fam ${item.familyKey}`}
                       </button>
                     </div>
 
@@ -358,42 +404,42 @@ export const PanaPredictor = () => {
             </div>
           </div>
 
-          {/* OPEN PANAS & CLOSE PANAS (Side by Side) */}
+          {/* OPEN PANAS (4) & CLOSE PANAS (4) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* OPEN PANAS */}
-            <div className="glass-panel p-5 rounded-3xl border border-emerald-500/35 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-emerald-500/30 space-y-3">
+              <div className="flex items-center justify-between">
                 <h3 className="text-sm font-black uppercase tracking-wider text-emerald-400">Open Panas (Top 4)</h3>
                 <span className="text-[10px] font-mono text-slate-400">Top 3 Open Singles</span>
               </div>
 
               <div className="grid grid-cols-3 gap-2">
                 {predictionResult.topOpenSingles.map((s) => (
-                  <div key={`os_${s.digit}`} className="bg-emerald-950/35 border border-emerald-500/30 rounded-xl p-2 text-center">
+                  <div key={`os_${s.digit}`} className="bg-emerald-950/35 border border-emerald-500/30 rounded-xl py-2 text-center">
                     <span className="block text-2xl font-black text-emerald-300 font-mono leading-tight">{s.digit}</span>
                     <span className="block text-[9px] font-mono text-slate-400">{s.prob}%</span>
                   </div>
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div className="grid grid-cols-2 gap-2.5">
                 {predictionResult.topOpenPanas.slice(0, 4).map((item, idx) => {
                   const famKey = `op_${item.pana}`;
                   const showFam = !!openFamilyCard[famKey];
                   return (
-                    <div key={`open_${item.pana}`} className="bg-slate-900/90 border border-slate-800 hover:border-emerald-500/50 rounded-xl p-2.5 space-y-1.5">
+                    <div key={`open_${item.pana}`} className="bg-slate-950/65 border border-slate-800 hover:border-emerald-500/50 rounded-2xl p-3 space-y-1.5 transition">
                       <div className="flex items-center justify-between text-[9px] font-mono">
                         <span className="text-emerald-400 font-black">#{idx + 1}</span>
                         <span className={`px-1.5 py-0.5 rounded border font-black ${getTypeBadgeClass(item.type)}`}>{item.type}</span>
                       </div>
-                      <div className="text-center">
-                        <span className="text-2xl font-black font-mono text-white tracking-wider">{item.pana}</span>
-                        <span className="block text-[10px] font-mono text-slate-400">Open <strong className="text-emerald-300">{item.total}</strong> • {item.matchPct}%</span>
+                      <div className="text-center py-1">
+                        <span className="text-3xl font-black font-mono text-white tracking-wider">{item.pana}</span>
+                        <span className="block text-[10px] font-mono text-slate-400 mt-0.5">Open <strong className="text-emerald-300">{item.total}</strong> • {item.matchPct}%</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => toggleFamily(famKey)}
-                        className="w-full text-[9px] font-mono text-purple-300 hover:text-purple-200 border-t border-slate-800 pt-1"
+                        className="w-full text-[9px] font-mono text-purple-300 hover:text-white border-t border-slate-800/80 pt-1.5 transition"
                       >
                         {showFam ? 'Hide Family' : `Family ${item.familyKey}`}
                       </button>
@@ -405,39 +451,39 @@ export const PanaPredictor = () => {
             </div>
 
             {/* CLOSE PANAS */}
-            <div className="glass-panel p-5 rounded-3xl border border-blue-500/35 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-blue-500/30 space-y-3">
+              <div className="flex items-center justify-between">
                 <h3 className="text-sm font-black uppercase tracking-wider text-blue-400">Close Panas (Top 4)</h3>
                 <span className="text-[10px] font-mono text-slate-400">Top 3 Close Singles</span>
               </div>
 
               <div className="grid grid-cols-3 gap-2">
                 {predictionResult.topCloseSingles.map((s) => (
-                  <div key={`cs_${s.digit}`} className="bg-blue-950/35 border border-blue-500/30 rounded-xl p-2 text-center">
+                  <div key={`cs_${s.digit}`} className="bg-blue-950/35 border border-blue-500/30 rounded-xl py-2 text-center">
                     <span className="block text-2xl font-black text-blue-300 font-mono leading-tight">{s.digit}</span>
                     <span className="block text-[9px] font-mono text-slate-400">{s.prob}%</span>
                   </div>
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div className="grid grid-cols-2 gap-2.5">
                 {predictionResult.topClosePanas.slice(0, 4).map((item, idx) => {
                   const famKey = `cl_${item.pana}`;
                   const showFam = !!openFamilyCard[famKey];
                   return (
-                    <div key={`close_${item.pana}`} className="bg-slate-900/90 border border-slate-800 hover:border-blue-500/50 rounded-xl p-2.5 space-y-1.5">
+                    <div key={`close_${item.pana}`} className="bg-slate-950/65 border border-slate-800 hover:border-blue-500/50 rounded-2xl p-3 space-y-1.5 transition">
                       <div className="flex items-center justify-between text-[9px] font-mono">
                         <span className="text-blue-400 font-black">#{idx + 1}</span>
                         <span className={`px-1.5 py-0.5 rounded border font-black ${getTypeBadgeClass(item.type)}`}>{item.type}</span>
                       </div>
-                      <div className="text-center">
-                        <span className="text-2xl font-black font-mono text-white tracking-wider">{item.pana}</span>
-                        <span className="block text-[10px] font-mono text-slate-400">Close <strong className="text-blue-300">{item.total}</strong> • {item.matchPct}%</span>
+                      <div className="text-center py-1">
+                        <span className="text-3xl font-black font-mono text-white tracking-wider">{item.pana}</span>
+                        <span className="block text-[10px] font-mono text-slate-400 mt-0.5">Close <strong className="text-blue-300">{item.total}</strong> • {item.matchPct}%</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => toggleFamily(famKey)}
-                        className="w-full text-[9px] font-mono text-purple-300 hover:text-purple-200 border-t border-slate-800 pt-1"
+                        className="w-full text-[9px] font-mono text-purple-300 hover:text-white border-t border-slate-800/80 pt-1.5 transition"
                       >
                         {showFam ? 'Hide Family' : `Family ${item.familyKey}`}
                       </button>
@@ -449,9 +495,9 @@ export const PanaPredictor = () => {
             </div>
           </div>
 
-          {/* BRACKETS (TOP 6 JODIS) */}
-          <div className="glass-panel p-5 rounded-3xl border border-pink-500/35 space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+          {/* BRACKETS / JODIS (TOP 6) */}
+          <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-pink-500/30 space-y-3">
+            <div className="flex items-center justify-between">
               <h3 className="text-sm font-black uppercase tracking-wider text-pink-400 flex items-center gap-2">
                 <Target className="w-4 h-4 text-pink-400" /> Brackets / Jodis (Top 6)
               </h3>
@@ -462,10 +508,10 @@ export const PanaPredictor = () => {
               {predictionResult.topBrackets.map((b, idx) => (
                 <div
                   key={`br_${b.jodi}`}
-                  className={`p-3 rounded-2xl border text-center space-y-1 ${
+                  className={`p-3 rounded-2xl border text-center space-y-1 transition ${
                     idx === 0
-                      ? 'bg-gradient-to-b from-pink-950/60 to-purple-950/50 border-pink-400/70'
-                      : 'bg-slate-900/90 border-slate-800'
+                      ? 'bg-gradient-to-b from-pink-950/55 to-purple-950/45 border-pink-400/65 shadow-md'
+                      : 'bg-slate-950/65 border-slate-800 hover:border-pink-500/40'
                   }`}
                 >
                   <div className="flex items-center justify-between text-[9px] font-mono">
@@ -478,7 +524,7 @@ export const PanaPredictor = () => {
                   <div className="text-[9px] font-mono text-slate-400">
                     Sum {b.total} • Dead <span className="text-rose-300">{b.dead}</span>
                   </div>
-                  <div className="text-[9px] font-mono text-slate-300 bg-slate-950/80 border border-slate-800 rounded px-1 py-0.5">
+                  <div className="text-[9px] font-mono text-slate-300 bg-slate-900/90 border border-slate-800 rounded-lg px-1 py-0.5">
                     <span className="text-emerald-300">{b.bestOpenPana}</span>-<span className="text-blue-300">{b.bestClosePana}</span>
                   </div>
                 </div>
@@ -488,52 +534,50 @@ export const PanaPredictor = () => {
 
           {/* HALF SANGAM A & HALF SANGAM B */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* HALF SANGAM A */}
-            <div className="glass-panel p-5 rounded-3xl border border-teal-500/35 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-teal-500/30 space-y-3">
+              <div className="flex items-center justify-between">
                 <h3 className="text-sm font-black uppercase tracking-wider text-teal-300">Half Sangam A</h3>
                 <span className="text-[10px] font-mono text-slate-400">Open Pana × Close Single</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {predictionResult.halfSangamA.map((item, idx) => (
-                  <div key={`hsa_${item.openPana}_${item.closeSingle}`} className="bg-slate-900/90 border border-slate-800 hover:border-teal-500/50 rounded-xl p-2.5 text-center space-y-1">
+                  <div key={`hsa_${item.openPana}_${item.closeSingle}`} className="bg-slate-950/65 border border-slate-800 hover:border-teal-500/50 rounded-2xl p-3 text-center space-y-1 transition">
                     <div className="flex items-center justify-between text-[9px] font-mono">
                       <span className="text-teal-400 font-black">#{idx + 1}</span>
-                      <span className={`px-1 rounded border font-black ${getTypeBadgeClass(item.openType)}`}>{item.openType}</span>
+                      <span className={`px-1.5 rounded border font-black ${getTypeBadgeClass(item.openType)}`}>{item.openType}</span>
                     </div>
-                    <div className="text-lg font-black font-mono text-white tracking-wide">
+                    <div className="text-lg font-black font-mono text-white tracking-wide py-0.5">
                       <span className="text-emerald-300">{item.openPana}</span>
                       <span className="text-slate-500 mx-1">×</span>
                       <span className="text-blue-300">{item.closeSingle}</span>
                     </div>
                     <div className="text-[10px] font-mono text-slate-400">
-                      Bracket <strong className={item.isRed ? 'red-pair-text' : 'text-amber-300'}>{item.jodi}</strong> • {item.matchPct}%
+                      <strong className={item.isRed ? 'red-pair-text' : 'text-amber-300'}>{item.jodi}</strong> • {item.matchPct}%
                     </div>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* HALF SANGAM B */}
-            <div className="glass-panel p-5 rounded-3xl border border-indigo-500/35 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-indigo-500/30 space-y-3">
+              <div className="flex items-center justify-between">
                 <h3 className="text-sm font-black uppercase tracking-wider text-indigo-300">Half Sangam B</h3>
                 <span className="text-[10px] font-mono text-slate-400">Open Single × Close Pana</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {predictionResult.halfSangamB.map((item, idx) => (
-                  <div key={`hsb_${item.openSingle}_${item.closePana}`} className="bg-slate-900/90 border border-slate-800 hover:border-indigo-500/50 rounded-xl p-2.5 text-center space-y-1">
+                  <div key={`hsb_${item.openSingle}_${item.closePana}`} className="bg-slate-950/65 border border-slate-800 hover:border-indigo-500/50 rounded-2xl p-3 text-center space-y-1 transition">
                     <div className="flex items-center justify-between text-[9px] font-mono">
                       <span className="text-indigo-400 font-black">#{idx + 1}</span>
-                      <span className={`px-1 rounded border font-black ${getTypeBadgeClass(item.closeType)}`}>{item.closeType}</span>
+                      <span className={`px-1.5 rounded border font-black ${getTypeBadgeClass(item.closeType)}`}>{item.closeType}</span>
                     </div>
-                    <div className="text-lg font-black font-mono text-white tracking-wide">
+                    <div className="text-lg font-black font-mono text-white tracking-wide py-0.5">
                       <span className="text-emerald-300">{item.openSingle}</span>
                       <span className="text-slate-500 mx-1">×</span>
                       <span className="text-blue-300">{item.closePana}</span>
                     </div>
                     <div className="text-[10px] font-mono text-slate-400">
-                      Bracket <strong className={item.isRed ? 'red-pair-text' : 'text-amber-300'}>{item.jodi}</strong> • {item.matchPct}%
+                      <strong className={item.isRed ? 'red-pair-text' : 'text-amber-300'}>{item.jodi}</strong> • {item.matchPct}%
                     </div>
                   </div>
                 ))}
@@ -542,22 +586,22 @@ export const PanaPredictor = () => {
           </div>
 
           {/* FULL SANGAM TOP 5 */}
-          <div className="glass-panel p-5 rounded-3xl border border-purple-500/40 space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+          <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-purple-500/35 space-y-3">
+            <div className="flex items-center justify-between">
               <h3 className="text-sm font-black uppercase tracking-wider text-purple-300 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-purple-400" /> Full Sangam (Top 5)
               </h3>
-              <span className="text-[10px] font-mono text-slate-400">Open Pana - Bracket - Close Pana</span>
+              <span className="text-[10px] font-mono text-slate-400">Open Pana — Bracket — Close Pana</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
               {predictionResult.fullSangam.map((item, idx) => (
                 <div
                   key={`fs_${item.openPana}_${item.closePana}`}
-                  className={`p-3.5 rounded-2xl border space-y-2 text-center ${
+                  className={`p-3.5 rounded-2xl border space-y-2 text-center transition ${
                     idx === 0
-                      ? 'bg-gradient-to-b from-pink-950/60 to-purple-950/60 border-pink-400/70 shadow-lg'
-                      : 'bg-slate-900/90 border-slate-800'
+                      ? 'bg-gradient-to-b from-pink-950/55 to-purple-950/55 border-pink-400/65 shadow-md'
+                      : 'bg-slate-950/65 border-slate-800 hover:border-purple-500/40'
                   }`}
                 >
                   <div className="flex items-center justify-between text-[9px] font-mono">
@@ -569,15 +613,15 @@ export const PanaPredictor = () => {
 
                   <div className="font-mono font-black text-base tracking-wide flex items-center justify-center gap-1">
                     <span className="text-emerald-300">{item.openPana}</span>
-                    <span className="text-slate-500">-</span>
+                    <span className="text-slate-600">-</span>
                     <span className={item.isRed ? 'red-pair-text' : 'text-white'}>{item.jodi}</span>
-                    <span className="text-slate-500">-</span>
+                    <span className="text-slate-600">-</span>
                     <span className="text-blue-300">{item.closePana}</span>
                   </div>
 
                   <div className="flex items-center justify-center gap-1 text-[9px] font-mono">
                     <span className={`px-1.5 py-0.5 rounded border font-bold ${getTypeBadgeClass(item.openType)}`}>{item.openType}</span>
-                    <span className="text-slate-500">/</span>
+                    <span className="text-slate-600">/</span>
                     <span className={`px-1.5 py-0.5 rounded border font-bold ${getTypeBadgeClass(item.closeType)}`}>{item.closeType}</span>
                     <span className="text-slate-400 ml-1">Sum {item.total}</span>
                   </div>
@@ -586,80 +630,93 @@ export const PanaPredictor = () => {
             </div>
           </div>
 
-          {/* COMPACT LOGIC AUDIT */}
-          <div className="glass-panel p-5 rounded-3xl border border-slate-700/60 space-y-3">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-slate-800 pb-2.5">
-              <div>
-                <h3 className="text-xs font-black uppercase tracking-wider text-emerald-400 flex items-center gap-2">
-                  <Brain className="w-4 h-4" /> {predictionResult.displayName} Pana Pattern Audit
-                </h3>
-                <p className="text-[10px] text-slate-400 font-mono">
-                  Scanned {predictionResult.cellCountScanned} cells ({predictionResult.panaCellCount} Pana records) in {predictionResult.executionTime}ms
-                </p>
+          {/* COLLAPSIBLE PATTERN AUDIT */}
+          <div className="glass-panel rounded-3xl border border-slate-800 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowAudit((v) => !v)}
+              className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-slate-900/60 transition"
+            >
+              <div className="flex items-center gap-2">
+                <Brain className="w-4 h-4 text-emerald-400" />
+                <span className="text-xs font-black uppercase tracking-wider text-emerald-400">
+                  {predictionResult.displayName} Pattern Audit
+                </span>
+                <span className="text-[10px] font-mono text-slate-500">
+                  ({predictionResult.cellCountScanned} draws • {predictionResult.executionTime}ms)
+                </span>
               </div>
-              <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
-                {['ALL', 'TOP 4 OTC', 'OPEN', 'CLOSE'].map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setAuditFilter(f)}
-                    className={`px-2.5 py-1 rounded-lg border font-bold transition ${
-                      auditFilter === f
-                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {f}
-                  </button>
-                ))}
-              </div>
-            </div>
+              <span className="text-[11px] font-mono text-slate-400 flex items-center gap-1">
+                {showAudit ? 'Hide' : 'Show'} {showAudit ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </span>
+            </button>
 
-            <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 space-y-2.5 max-h-72 overflow-y-auto font-mono text-[11px]">
-              {predictionResult.auditNotes.length > 0 && (
-                <div className="bg-slate-900/90 border border-purple-500/30 rounded-xl p-2.5 space-y-0.5 text-purple-200">
-                  {predictionResult.auditNotes.map((note, idx) => (
-                    <p key={idx}>• {note}</p>
+            {showAudit && (
+              <div className="px-5 pb-5 space-y-3 border-t border-slate-800/80 pt-3">
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                  {['ALL', 'TOP 4 OTC', 'OPEN', 'CLOSE'].map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setAuditFilter(f)}
+                      className={`px-2.5 py-1 rounded-lg border font-bold transition ${
+                        auditFilter === f
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {f}
+                    </button>
                   ))}
                 </div>
-              )}
 
-              {(auditFilter === 'ALL' || auditFilter === 'TOP 4 OTC') &&
-                predictionResult.top4OTCPanas.map((item) => (
-                  <div key={`a_otc_${item.pana}`} className="border-l-2 border-amber-400/60 pl-2.5 space-y-0.5">
-                    <div className="text-amber-300 font-bold">
-                      OTC {item.pana} ({item.type}, Single {item.total}, {item.side}) — {item.matchPct}%
+                <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 space-y-2.5 max-h-72 overflow-y-auto font-mono text-[11px]">
+                  {predictionResult.auditNotes.length > 0 && (
+                    <div className="bg-slate-900/90 border border-purple-500/30 rounded-xl p-2.5 space-y-0.5 text-purple-200">
+                      {predictionResult.auditNotes.map((note, idx) => (
+                        <p key={idx}>• {note}</p>
+                      ))}
                     </div>
-                    {item.reasons.map((r, i) => (
-                      <div key={i} className="text-slate-300 text-[10px]">+ {r.label}</div>
-                    ))}
-                  </div>
-                ))}
+                  )}
 
-              {(auditFilter === 'ALL' || auditFilter === 'OPEN') &&
-                predictionResult.topOpenPanas.slice(0, 4).map((item) => (
-                  <div key={`a_o_${item.pana}`} className="border-l-2 border-emerald-400/60 pl-2.5 space-y-0.5">
-                    <div className="text-emerald-300 font-bold">
-                      OPEN {item.pana} ({item.type}, Ank {item.total}, Fam {item.familyKey}) — {item.matchPct}%
-                    </div>
-                    {item.reasons.map((r, i) => (
-                      <div key={i} className="text-slate-300 text-[10px]">+ {r.label}</div>
+                  {(auditFilter === 'ALL' || auditFilter === 'TOP 4 OTC') &&
+                    predictionResult.top4OTCPanas.map((item) => (
+                      <div key={`a_otc_${item.pana}`} className="border-l-2 border-amber-400/60 pl-2.5 space-y-0.5">
+                        <div className="text-amber-300 font-bold">
+                          OTC {item.pana} ({item.type}, Ank {item.total}, {item.side}) — {item.matchPct}%
+                        </div>
+                        {item.reasons.map((r, i) => (
+                          <div key={i} className="text-slate-300 text-[10px]">+ {r.label}</div>
+                        ))}
+                      </div>
                     ))}
-                  </div>
-                ))}
 
-              {(auditFilter === 'ALL' || auditFilter === 'CLOSE') &&
-                predictionResult.topClosePanas.slice(0, 4).map((item) => (
-                  <div key={`a_c_${item.pana}`} className="border-l-2 border-blue-400/60 pl-2.5 space-y-0.5">
-                    <div className="text-blue-300 font-bold">
-                      CLOSE {item.pana} ({item.type}, Ank {item.total}, Fam {item.familyKey}) — {item.matchPct}%
-                    </div>
-                    {item.reasons.map((r, i) => (
-                      <div key={i} className="text-slate-300 text-[10px]">+ {r.label}</div>
+                  {(auditFilter === 'ALL' || auditFilter === 'OPEN') &&
+                    predictionResult.topOpenPanas.slice(0, 4).map((item) => (
+                      <div key={`a_o_${item.pana}`} className="border-l-2 border-emerald-400/60 pl-2.5 space-y-0.5">
+                        <div className="text-emerald-300 font-bold">
+                          OPEN {item.pana} ({item.type}, Ank {item.total}, Fam {item.familyKey}) — {item.matchPct}%
+                        </div>
+                        {item.reasons.map((r, i) => (
+                          <div key={i} className="text-slate-300 text-[10px]">+ {r.label}</div>
+                        ))}
+                      </div>
                     ))}
-                  </div>
-                ))}
-            </div>
+
+                  {(auditFilter === 'ALL' || auditFilter === 'CLOSE') &&
+                    predictionResult.topClosePanas.slice(0, 4).map((item) => (
+                      <div key={`a_c_${item.pana}`} className="border-l-2 border-blue-400/60 pl-2.5 space-y-0.5">
+                        <div className="text-blue-300 font-bold">
+                          CLOSE {item.pana} ({item.type}, Ank {item.total}, Fam {item.familyKey}) — {item.matchPct}%
+                        </div>
+                        {item.reasons.map((r, i) => (
+                          <div key={i} className="text-slate-300 text-[10px]">+ {r.label}</div>
+                        ))}
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
