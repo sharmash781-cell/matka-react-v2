@@ -21,19 +21,25 @@ export const createEmptyPanaCell = () => ({
 
 export const normalizePanaCell = (cell) => {
   if (!cell || typeof cell !== 'object') return createEmptyPanaCell();
-  const val = typeof cell.val === 'string' ? cell.val : (cell.jodi || '');
-  const openPana = typeof cell.openPana === 'string' ? cell.openPana : '';
-  const closePana = typeof cell.closePana === 'string' ? cell.closePana : '';
+  let val = typeof cell.val === 'string' ? cell.val : (cell.jodi || '');
+  let openPana = typeof cell.openPana === 'string' ? cell.openPana : '';
+  let closePana = typeof cell.closePana === 'string' ? cell.closePana : '';
   // Handle legacy dashed values like "334-08-440"
   if (!openPana && !closePana && typeof val === 'string' && val.includes('-')) {
     const parts = val.split('-').map((p) => p.trim());
     if (parts.length === 3 && parts[0].length === 3 && parts[2].length === 3) {
-      return {
-        openPana: parts[0],
-        val: parts[1],
-        closePana: parts[2]
-      };
+      openPana = parts[0];
+      val = parts[1];
+      closePana = parts[2];
     }
+  }
+  const valUpper = typeof val === 'string' ? val.trim().toUpperCase() : '';
+  if (
+    valUpper === '**' ||
+    valUpper === 'XX' ||
+    ((openPana.trim() === '***' || closePana.trim() === '***') && !/^\d/.test(valUpper))
+  ) {
+    return { openPana: '', val: '**', closePana: '' };
   }
   return { openPana, val, closePana };
 };
@@ -62,11 +68,16 @@ export const parsePanaTokens = (chunkText) => {
     // 1. Dashed format: 334-08-440 or ***-**-***
     const dashMatch = tok.match(/^(\d{3}|\*{3})-(\d{2}|\*{2}|XX)-(\d{3}|\*{3})$/i);
     if (dashMatch) {
-      cells.push({
-        openPana: dashMatch[1],
-        val: dashMatch[2].toUpperCase(),
-        closePana: dashMatch[3]
-      });
+      const midUpper = dashMatch[2].toUpperCase();
+      if (midUpper === '**' || midUpper === 'XX' || dashMatch[1] === '***') {
+        cells.push({ openPana: '', val: '**', closePana: '' });
+      } else {
+        cells.push({
+          openPana: dashMatch[1],
+          val: midUpper,
+          closePana: dashMatch[3]
+        });
+      }
       i += 1;
       continue;
     }
@@ -100,7 +111,11 @@ export const parsePanaTokens = (chunkText) => {
       } else {
         i += 1;
       }
-      cells.push({ openPana, val, closePana });
+      if (openPana === '***' || val === '**' || val === 'XX') {
+        cells.push({ openPana: '', val: '**', closePana: '' });
+      } else {
+        cells.push({ openPana, val, closePana });
+      }
       continue;
     }
 
@@ -126,15 +141,28 @@ export const parsePanaTokens = (chunkText) => {
           closePana += tokens[k];
           k += 1;
         }
-        cells.push({ openPana, val, closePana });
+        if (valIsHoliday) {
+          cells.push({ openPana: '', val: '**', closePana: '' });
+        } else {
+          cells.push({ openPana, val, closePana });
+        }
         i = k;
         continue;
       }
-      // Open-only partial at end of chunk: 3 single digits + 1 open digit
-      if (i + 3 < tokens.length && /^\d$/.test(tokens[i + 3]) && (i + 4 >= tokens.length || !isSingleDigitOrStar(tokens[i + 4]))) {
-        cells.push({ openPana, val: tokens[i + 3], closePana: '' });
-        i += 4;
-        continue;
+      // Open-only partial: 3 single digits + 1 open digit (optionally followed by "*" or "***" close placeholder)
+      if (i + 3 < tokens.length && /^\d\*?$/.test(tokens[i + 3])) {
+        if (i + 4 < tokens.length && tokens[i + 4] === '*') {
+          let k = i + 4;
+          while (k < tokens.length && k - (i + 4) < 3 && tokens[k] === '*') k += 1;
+          cells.push({ openPana, val: tokens[i + 3][0], closePana: '' });
+          i = k;
+          continue;
+        }
+        if (i + 4 >= tokens.length || !isSingleDigitOrStar(tokens[i + 4])) {
+          cells.push({ openPana, val: tokens[i + 3][0], closePana: '' });
+          i += 4;
+          continue;
+        }
       }
       // Trailing incomplete 3-digit open pana only
       if (i + 3 >= tokens.length) {
@@ -166,7 +194,7 @@ export const parsePanaTokens = (chunkText) => {
 
     // 5. Standalone holiday marker (** or XX)
     if (/^\*{2}$|^XX$/i.test(tok)) {
-      cells.push({ openPana: '***', val: tok.toUpperCase(), closePana: '***' });
+      cells.push({ openPana: '', val: '**', closePana: '' });
       i += 1;
       continue;
     }
@@ -203,6 +231,28 @@ const repairShortPana = (pana, singleDigit) => {
   return `${digits[0]}${digits[1]}${digits[2]}`;
 };
 
+const repairLongPana = (pana, singleDigit) => {
+  if (!/^\d{4}$/.test(pana) || !/^\d$/.test(String(singleDigit))) return '';
+  const target = parseInt(singleDigit, 10);
+  let fallback = '';
+  for (let drop = 0; drop < 4; drop++) {
+    const cand = pana.slice(0, drop) + pana.slice(drop + 1);
+    const d0 = parseInt(cand[0], 10);
+    const d1 = parseInt(cand[1], 10);
+    const d2 = parseInt(cand[2], 10);
+    if ((d0 + d1 + d2) % 10 === target) {
+      if (PANA_MATKA_RANK(d0) <= PANA_MATKA_RANK(d1) && PANA_MATKA_RANK(d1) <= PANA_MATKA_RANK(d2)) {
+        return cand;
+      }
+      if (!fallback) {
+        const sorted = [d0, d1, d2].sort((x, y) => PANA_MATKA_RANK(x) - PANA_MATKA_RANK(y));
+        fallback = `${sorted[0]}${sorted[1]}${sorted[2]}`;
+      }
+    }
+  }
+  return fallback;
+};
+
 export const parsePanaTabbedBody = (bodyText) => {
   if (!bodyText || typeof bodyText !== 'string' || !bodyText.includes('\t')) return null;
   const fields = bodyText.replace(/\r/g, '').split('\t').map((f) => f.trim());
@@ -215,8 +265,8 @@ export const parsePanaTabbedBody = (bodyText) => {
     const openRaw = fields[i].replace(/\s+/g, '');
     const jodiRaw = fields[i + 1].replace(/\s+/g, '').toUpperCase();
     const closeRaw = fields[i + 2].replace(/\s+/g, '');
-    if (!/^[\d*]{1,3}$/.test(openRaw)) return null;
-    if (closeRaw !== '' && !/^[\d*]{1,3}$/.test(closeRaw)) return null;
+    if (!/^[\d*]{1,4}$/.test(openRaw)) return null;
+    if (closeRaw !== '' && !/^[\d*]{1,4}$/.test(closeRaw)) return null;
 
     let val = '';
     let openOnly = false;
@@ -237,13 +287,16 @@ export const parsePanaTabbedBody = (bodyText) => {
     let closePana = openOnly ? '' : closeRaw;
 
     if (isHoliday) {
-      openPana = '***';
-      closePana = '***';
+      openPana = '';
+      val = '**';
+      closePana = '';
     } else {
       if (/^\d{2}$/.test(openPana)) openPana = repairShortPana(openPana, val[0]);
+      else if (/^\d{4}$/.test(openPana)) openPana = repairLongPana(openPana, val[0]);
       else if (!/^\d{3}$/.test(openPana)) openPana = '';
       if (closePana !== '') {
         if (/^\d{2}$/.test(closePana)) closePana = val.length === 2 ? repairShortPana(closePana, val[1]) : '';
+        else if (/^\d{4}$/.test(closePana)) closePana = val.length === 2 ? repairLongPana(closePana, val[1]) : '';
         else if (!/^\d{3}$/.test(closePana)) closePana = '';
       }
     }
@@ -261,7 +314,7 @@ export const parsePanaChartText = (rawText, defaultCols = 7) => {
     return { rows: 0, cols: Math.min(8, Math.max(5, parseInt(defaultCols, 10) || 7)), data: [], dates: [] };
   }
 
-  const headerRegex = /(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4})\s*(?:to|To|TO)\s*(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4})/g;
+  const headerRegex = /(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4})\s*(?:to|To|TO|tp|Tp|TP)\s*(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4})/g;
   const matches = [...rawText.matchAll(headerRegex)];
 
   if (matches.length > 0) {

@@ -432,12 +432,11 @@ export const computePanaPrediction = ({
   }
   const usedLiveOpen = Boolean(detectedLiveOpen && useLiveOpen);
 
-  // Extract strictly historical cells BEFORE (targetRowIdx, targetColIdx)
+  // Extract strictly ALL historical cells BEFORE (targetRowIdx, targetColIdx)
   const history = [];
-  const startRow = Math.max(0, targetRowIdx - profile.lookbackRows);
   let panaCellCount = 0;
 
-  for (let r = startRow; r <= targetRowIdx; r++) {
+  for (let r = 0; r <= targetRowIdx; r++) {
     const row = grid[r];
     if (!Array.isArray(row)) continue;
     const maxC = r === targetRowIdx ? targetColIdx : Math.min(safeCols, row.length);
@@ -477,584 +476,445 @@ export const computePanaPrediction = ({
     };
   }
 
-  const getCellAt = (r, c) => {
-    if (r < 0 || c < 0 || c >= safeCols || !Array.isArray(grid[r])) return null;
-    if (r > targetRowIdx || (r === targetRowIdx && c >= targetColIdx)) return null;
-    return safeParseCell(grid[r][c]);
-  };
-
-  const famKeys = Object.keys(ALL_35_FAMILIES);
-  const famCount = famKeys.length; // 35
-
-  // --- Empirical accumulators ---
+  // --- Full-History Empirical Bayes Accumulators ---
   const openSingleFreq = new Float64Array(10);
   const closeSingleFreq = new Float64Array(10);
   const openSingleDow = Array.from({ length: safeCols }, () => new Float64Array(10));
   const closeSingleDow = Array.from({ length: safeCols }, () => new Float64Array(10));
-  const openSingleRecent = new Float64Array(10);
-  const closeSingleRecent = new Float64Array(10);
-
-  const ooTrans = Array.from({ length: 10 }, () => new Float64Array(10));
-  const coTrans = Array.from({ length: 10 }, () => new Float64Array(10));
-  const totOTrans = Array.from({ length: 10 }, () => new Float64Array(10));
-  const ccTrans = Array.from({ length: 10 }, () => new Float64Array(10));
   const jointOC = Array.from({ length: 10 }, () => new Float64Array(10));
-  const jointJodiFreq = new Float64Array(100);
-  const jointJodiDow = Array.from({ length: safeCols }, () => new Float64Array(100));
-
-  const openFamFreq = {};
-  const closeFamFreq = {};
-  const openFamDow = {};
-  const closeFamDow = {};
-  const openFamRecent = {};
-  const closeFamRecent = {};
-  const ooFamTrans = {};
-  const coFamTrans = {};
-  const ccFamTrans = {};
-  const jointFamOC = {};
-
-  famKeys.forEach((fk) => {
-    openFamFreq[fk] = 0;
-    closeFamFreq[fk] = 0;
-    openFamDow[fk] = 0;
-    closeFamDow[fk] = 0;
-    openFamRecent[fk] = 0;
-    closeFamRecent[fk] = 0;
-  });
 
   const openPanaFreq = new Float64Array(220);
   const closePanaFreq = new Float64Array(220);
-  const openPanaDow = new Float64Array(220);
-  const closePanaDow = new Float64Array(220);
-  const openPanaRecent = new Float64Array(220);
-  const closePanaRecent = new Float64Array(220);
+  const panaAllFreq = new Float64Array(220);
+  const panaRawCnt = new Float64Array(220);
+  const digitInPanaCnt = new Float64Array(10);
   const typeCounts = { SP: 0, DP: 0, TP: 0 };
 
-  let totalJointOC = 0;
-  let totalFamOC = 0;
   let totalOpenSingleW = 0;
   let totalCloseSingleW = 0;
+  let totalJointOC = 0;
+  let totalOpenPanaW = 0;
+  let totalClosePanaW = 0;
+  let sumPanaAllW = 0;
+  let totDigits = 0;
+  let oRepHits = 0, oRepPairs = 0, cRepHits = 0, cRepPairs = 0;
+  let dpOpenCnt = 0, dpOpenN = 0, dpCloseCnt = 0, dpCloseN = 0;
+  let dpSameCnt = 0, dpSameN = 0, dpNextCnt = 0, dpNextN = 0;
+  let sh2Hits = 0, sh2N = 0;
   const nHist = history.length;
 
   for (let i = 0; i < nHist; i++) {
     const cur = history[i];
     const ageFromEnd = nHist - 1 - i;
-    const w = Math.pow(profile.recencyDecay, ageFromEnd * 0.25);
-    const isRecent28 = ageFromEnd < 28;
-    const isRecent40 = ageFromEnd < 40;
-    const isSameDow = cur.c === targetColIdx;
+    // Gentle long-term recency weighting: keeps full 8-14 year statistical power
+    const w = 0.55 + 0.45 * Math.pow(0.9992, ageFromEnd);
 
     if (cur.open !== null) {
       openSingleFreq[cur.open] += w;
       openSingleDow[cur.c][cur.open] += w;
-      if (isRecent28) openSingleRecent[cur.open] += 1;
       totalOpenSingleW += w;
     }
     if (cur.close !== null) {
       closeSingleFreq[cur.close] += w;
       closeSingleDow[cur.c][cur.close] += w;
-      if (isRecent28) closeSingleRecent[cur.close] += 1;
       totalCloseSingleW += w;
     }
     if (cur.open !== null && cur.close !== null) {
       jointOC[cur.open][cur.close] += w;
       totalJointOC += w;
-      const jIdx = cur.open * 10 + cur.close;
-      jointJodiFreq[jIdx] += w;
-      jointJodiDow[cur.c][jIdx] += w;
     }
 
-    if (cur.openFam) {
-      openFamFreq[cur.openFam] += w;
-      if (isSameDow) openFamDow[cur.openFam] += w;
-      if (isRecent40) openFamRecent[cur.openFam] += 1;
+    if (cur.openType) {
+      dpOpenN++;
+      if (cur.openType === 'DP') dpOpenCnt++;
     }
-    if (cur.closeFam) {
-      closeFamFreq[cur.closeFam] += w;
-      if (isSameDow) closeFamDow[cur.closeFam] += w;
-      if (isRecent40) closeFamRecent[cur.closeFam] += 1;
+    if (cur.closeType) {
+      dpCloseN++;
+      if (cur.closeType === 'DP') dpCloseCnt++;
     }
-    if (cur.openFam && cur.closeFam) {
-      if (!jointFamOC[cur.openFam]) jointFamOC[cur.openFam] = {};
-      jointFamOC[cur.openFam][cur.closeFam] = (jointFamOC[cur.openFam][cur.closeFam] || 0) + w;
-      totalFamOC += w;
+    if (cur.openPana && cur.closePana) {
+      dpSameN++;
+      if (cur.openType === 'DP' && cur.closeType === 'DP') dpSameCnt++;
+      sh2N++;
+      if (countSharedDigits(cur.openPana, cur.closePana) >= 2) sh2Hits++;
+    }
+    if (i > 0) {
+      const prev = history[i - 1];
+      if (prev.open !== null && cur.open !== null) {
+        oRepPairs++;
+        if (prev.open === cur.open) oRepHits++;
+      }
+      if (prev.close !== null && cur.close !== null) {
+        cRepPairs++;
+        if (prev.close === cur.close) cRepHits++;
+      }
+      if (prev.openType && cur.openType) {
+        dpNextN++;
+        if (prev.openType === 'DP' && cur.openType === 'DP') dpNextCnt++;
+      }
     }
 
     if (cur.openPana) {
       const idx = PANA_INDEX[cur.openPana];
       openPanaFreq[idx] += w;
-      if (isSameDow) openPanaDow[idx] += w;
-      if (isRecent40) openPanaRecent[idx] += 1;
+      panaAllFreq[idx] += w;
+      panaRawCnt[idx] += 1;
+      totalOpenPanaW += w;
+      sumPanaAllW += w;
       typeCounts[cur.openType]++;
+      const d = PANA_META[cur.openPana].digits;
+      digitInPanaCnt[d[0]]++;
+      digitInPanaCnt[d[1]]++;
+      digitInPanaCnt[d[2]]++;
+      totDigits += 3;
     }
     if (cur.closePana) {
       const idx = PANA_INDEX[cur.closePana];
       closePanaFreq[idx] += w;
-      if (isSameDow) closePanaDow[idx] += w;
-      if (isRecent40) closePanaRecent[idx] += 1;
+      panaAllFreq[idx] += w;
+      panaRawCnt[idx] += 1;
+      totalClosePanaW += w;
+      sumPanaAllW += w;
       typeCounts[cur.closeType]++;
+      const d = PANA_META[cur.closePana].digits;
+      digitInPanaCnt[d[0]]++;
+      digitInPanaCnt[d[1]]++;
+      digitInPanaCnt[d[2]]++;
+      totDigits += 3;
     }
+  }
 
-    if (i > 0) {
-      const prev = history[i - 1];
-      if (prev.open !== null && cur.open !== null) ooTrans[prev.open][cur.open] += w;
-      if (prev.close !== null && cur.open !== null) coTrans[prev.close][cur.open] += w;
-      if (prev.total !== null && cur.open !== null) totOTrans[prev.total][cur.open] += w;
-      if (prev.close !== null && cur.close !== null) ccTrans[prev.close][cur.close] += w;
+  // --- Empirical Baseline Repeat Rate (Sum of p^2) ---
+  let empBaseRepeat = 0;
+  if (sumPanaAllW > 0) {
+    for (let i = 0; i < 220; i++) {
+      const p = panaAllFreq[i] / sumPanaAllW;
+      empBaseRepeat += p * p;
+    }
+  }
+  empBaseRepeat = Math.max(0.0045, empBaseRepeat);
 
-      if (prev.openFam && cur.openFam) {
-        if (!ooFamTrans[prev.openFam]) ooFamTrans[prev.openFam] = {};
-        ooFamTrans[prev.openFam][cur.openFam] = (ooFamTrans[prev.openFam][cur.openFam] || 0) + w;
+  // --- Adaptive Anti-Repeat Cooldown & Same-Day O===C Guard (strictly causal) ---
+  let sameDayEq = 0, sameDayN = 0;
+  let lag13Hits = 0, lag13Pairs = 0;
+  let lag47Hits = 0, lag47Pairs = 0;
+  let lag814Hits = 0, lag814Pairs = 0;
+
+  const coolStart = Math.max(15, nHist - 1200);
+  for (let i = coolStart; i < nHist; i++) {
+    const cur = history[i];
+    if (cur.openPana && cur.closePana) {
+      sameDayN++;
+      if (cur.openPana === cur.closePana) sameDayEq++;
+    }
+    if (cur.openPana) {
+      const curO = cur.openPana;
+      for (let lag = 1; lag <= 3; lag++) {
+        const prev = history[i - lag];
+        if (prev.openPana) { lag13Pairs++; if (prev.openPana === curO) lag13Hits++; }
+        if (prev.closePana) { lag13Pairs++; if (prev.closePana === curO) lag13Hits++; }
       }
-      if (prev.closeFam && cur.openFam) {
-        if (!coFamTrans[prev.closeFam]) coFamTrans[prev.closeFam] = {};
-        coFamTrans[prev.closeFam][cur.openFam] = (coFamTrans[prev.closeFam][cur.openFam] || 0) + w;
+      for (let lag = 4; lag <= 7; lag++) {
+        const prev = history[i - lag];
+        if (prev.openPana) { lag47Pairs++; if (prev.openPana === curO) lag47Hits++; }
+        if (prev.closePana) { lag47Pairs++; if (prev.closePana === curO) lag47Hits++; }
       }
-      if (prev.closeFam && cur.closeFam) {
-        if (!ccFamTrans[prev.closeFam]) ccFamTrans[prev.closeFam] = {};
-        ccFamTrans[prev.closeFam][cur.closeFam] = (ccFamTrans[prev.closeFam][cur.closeFam] || 0) + w;
+      for (let lag = 8; lag <= 14; lag++) {
+        const prev = history[i - lag];
+        if (prev.openPana) { lag814Pairs++; if (prev.openPana === curO) lag814Hits++; }
+        if (prev.closePana) { lag814Pairs++; if (prev.closePana === curO) lag814Hits++; }
       }
     }
   }
 
-  // Type prior calibrated to chart + standard Matka draw priors (~72% SP, 27% DP, 1% TP)
+  const shrinkRatio = (hits, pairs, priorStrength) => {
+    const expHits = pairs * empBaseRepeat;
+    return clamp((hits + priorStrength) / (expHits + priorStrength), 0.12, 1.30);
+  };
+  const sameDayMult = shrinkRatio(sameDayEq, sameDayN, 4.0);
+  const cool13Mult = shrinkRatio(lag13Hits, lag13Pairs, 8.0);
+  const cool47Mult = shrinkRatio(lag47Hits, lag47Pairs, 10.0);
+  const cool814Mult = shrinkRatio(lag814Hits, lag814Pairs, 12.0);
+
+  // --- 3 Proven Internal Chart Pattern Multipliers (strictly causal & shrunk) ---
+  const oRepMult = clamp((oRepHits + 20) / (oRepPairs * 0.1 + 20), 0.75, 1.45);
+  const cRepMult = clamp((cRepHits + 20) / (cRepPairs * 0.1 + 20), 0.70, 1.40);
+  const pDpO = dpOpenN > 0 ? dpOpenCnt / dpOpenN : 0.25;
+  const pDpC = dpCloseN > 0 ? dpCloseCnt / dpCloseN : 0.25;
+  const dpSameLift = clamp((dpSameCnt + 15) / (dpSameN * pDpO * pDpC + 15), 0.80, 1.45);
+  const dpNextLift = clamp((dpNextCnt + 15) / (dpNextN * pDpO * pDpO + 15), 0.85, 1.40);
+  const sh2Lift = clamp((sh2Hits + 20) / (sh2N * 0.128 + 20), 0.65, 1.15);
+  const lastCell = history[nHist - 1];
+
+  // Recent hit sets from the last 1..14 historical draws before target
+  const hit13 = new Set();
+  const hit47 = new Set();
+  const hit814 = new Set();
+  const maxLagCheck = Math.min(14, nHist);
+  for (let lag = 1; lag <= maxLagCheck; lag++) {
+    const prev = history[nHist - lag];
+    const targetSet = lag <= 3 ? hit13 : lag <= 7 ? hit47 : hit814;
+    if (prev.openPana) targetSet.add(prev.openPana);
+    if (prev.closePana) targetSet.add(prev.closePana);
+  }
+
+  // --- Calibrated SP / DP / TP Type Prior ---
   const totalTyped = typeCounts.SP + typeCounts.DP + typeCounts.TP;
-  const spShare = (typeCounts.SP + 72) / (totalTyped + 100);
-  const dpShare = (typeCounts.DP + 27) / (totalTyped + 100);
-  const tpShare = (typeCounts.TP + 1) / (totalTyped + 100);
-  // Per-single-ank share (12 SP, 9 DP, 1 TP)
-  const TYPE_PRIOR = {
-    SP: spShare / 12,
-    DP: dpShare / 9,
-    TP: tpShare / 1
+  const spShare = (typeCounts.SP + 74) / (totalTyped + 100);
+  const dpShare = (typeCounts.DP + 25.5) / (totalTyped + 100);
+  const tpShare = (typeCounts.TP + 0.5) / (totalTyped + 100);
+  const baseTypePrior = {
+    SP: spShare / 120,
+    DP: dpShare / 90,
+    TP: tpShare / 10
   };
 
-  // --- Empirical Single-Pair Coupling Matrix ---
-  const baseCloseP = Array.from({ length: 10 }, (_, c) => (closeSingleFreq[c] + 1) / (totalCloseSingleW + 10));
+  // --- Full-History Digit-in-Pana Empirical Bayes Prior ---
+  const digitLift = Array.from({ length: 10 }, (_, d) => {
+    if (totDigits <= 0) return 1.0;
+    const p = (digitInPanaCnt[d] + 30) / (totDigits + 300);
+    return p / 0.1;
+  });
+
+  const structPrior = new Float64Array(220);
+  let structSum = 0;
+  for (let idx = 0; idx < 220; idx++) {
+    const meta = PANA_META[ALL_220_PANAS[idx]];
+    const dProd = digitLift[meta.digits[0]] * digitLift[meta.digits[1]] * digitLift[meta.digits[2]];
+    const val = baseTypePrior[meta.type] * Math.pow(dProd, 0.7);
+    structPrior[idx] = val;
+    structSum += val;
+  }
+  if (structSum > 0) {
+    for (let idx = 0; idx < 220; idx++) structPrior[idx] /= structSum;
+  } else {
+    structPrior.fill(1 / 220);
+  }
+
+  // --- Auto-Calibrated SP Over-Dispersion Shrinkage (alphaExact) ---
+  let spMean = 0;
+  let spN = 0;
+  for (let idx = 0; idx < 220; idx++) {
+    if (PANA_META[ALL_220_PANAS[idx]].type === 'SP') {
+      spMean += panaRawCnt[idx];
+      spN++;
+    }
+  }
+  spMean = spN > 0 ? spMean / spN : 0;
+  let obsVar = 0;
+  if (spN > 0) {
+    for (let idx = 0; idx < 220; idx++) {
+      if (PANA_META[ALL_220_PANAS[idx]].type === 'SP') {
+        const diff = panaRawCnt[idx] - spMean;
+        obsVar += diff * diff;
+      }
+    }
+    obsVar /= spN;
+  }
+  const excessRatio = spMean > 0 ? Math.max(0.05, (obsVar - spMean) / Math.max(1, spMean)) : 0.05;
+  const alphaExact = clamp(1200 / (0.35 + excessRatio), 450, 2600);
+
+  // --- Shrunk Full-History Single Ank Probabilities & Pair Coupling ---
+  let dowOSum = 0;
+  let dowCSum = 0;
+  for (let d = 0; d < 10; d++) {
+    dowOSum += openSingleDow[targetColIdx][d];
+    dowCSum += closeSingleDow[targetColIdx][d];
+  }
+
+  const openSingleRaw = new Float64Array(10);
+  const closeSingleRaw = new Float64Array(10);
+  const baseCloseP = new Float64Array(10);
+  for (let d = 0; d < 10; d++) {
+    const oFull = totalOpenSingleW > 0 ? (openSingleFreq[d] + 12) / (totalOpenSingleW + 120) : 0.1;
+    const cFull = totalCloseSingleW > 0 ? (closeSingleFreq[d] + 12) / (totalCloseSingleW + 120) : 0.1;
+    const oDow = dowOSum > 0 ? (openSingleDow[targetColIdx][d] + 15) / (dowOSum + 150) : oFull;
+    const cDow = dowCSum > 0 ? (closeSingleDow[targetColIdx][d] + 15) / (dowCSum + 150) : cFull;
+    openSingleRaw[d] = 0.85 * oFull + 0.15 * oDow;
+    closeSingleRaw[d] = 0.85 * cFull + 0.15 * cDow;
+    baseCloseP[d] = cFull;
+  }
+
   const pairCoupling = Array.from({ length: 10 }, () => new Float64Array(10));
   for (let o = 0; o < 10; o++) {
     let rowSum = 0;
     for (let c = 0; c < 10; c++) rowSum += jointOC[o][c];
     for (let c = 0; c < 10; c++) {
-      const condP = (jointOC[o][c] + 0.8) / (rowSum + 8);
-      pairCoupling[o][c] = clamp(condP / baseCloseP[c], 0.58, 1.82);
+      const condP = (jointOC[o][c] + 15 * baseCloseP[c]) / (rowSum + 15);
+      pairCoupling[o][c] = clamp(condP / Math.max(0.01, baseCloseP[c]), 0.72, 1.38);
     }
   }
 
-  // --- Empirical Family Coupling Matrix ---
-  const baseCloseFamP = {};
-  famKeys.forEach((fk) => {
-    baseCloseFamP[fk] = (closeFamFreq[fk] + 0.5) / (totalFamOC + famCount * 0.5);
-  });
-  const getFamCoupling = (oFam, cFam) => {
-    if (!oFam || !cFam) return 1.0;
-    const row = jointFamOC[oFam] || {};
-    let rowSum = 0;
-    for (let k = 0; k < famKeys.length; k++) rowSum += row[famKeys[k]] || 0;
-    const condP = ((row[cFam] || 0) + 0.35) / (rowSum + famCount * 0.35);
-    return clamp(condP / baseCloseFamP[cFam], 0.7, 1.65);
-  };
-
-  // --- LAYER 1: Single Ank Scoring (Open & Close) ---
-  const lastCell = history[nHist - 1];
-  const openSingleRaw = new Float64Array(10).fill(1.0);
-  const closeSingleRaw = new Float64Array(10).fill(1.0);
   const openSingleReasons = Array.from({ length: 10 }, () => ({}));
   const closeSingleReasons = Array.from({ length: 10 }, () => ({}));
   const auditNotes = [];
 
-  // Markov transitions from last historical cell
-  const addTransScore = (transRow, targetArr, reasonArr, label, mult) => {
-    let s = 0;
-    for (let d = 0; d < 10; d++) s += transRow[d];
-    if (s <= 0) return;
-    for (let d = 0; d < 10; d++) {
-      const p = (transRow[d] + 0.6) / (s + 6);
-      const lift = (p / 0.1 - 1) * mult;
-      targetArr[d] += Math.max(0, lift * 0.55);
-      if (lift > 0.12) addReason(reasonArr, d, label, lift * 10);
-    }
-  };
+  const top3Digits = Array.from({ length: 10 }, (_, d) => d)
+    .sort((a, b) => digitLift[b] - digitLift[a])
+    .slice(0, 3)
+    .map((d) => `${d} (${((digitLift[d] - 1) * 100 >= 0 ? '+' : '')}${((digitLift[d] - 1) * 100).toFixed(1)}%)`)
+    .join(', ');
 
+  auditNotes.push(`Adaptive Cooldown: Same-Day ${sameDayMult.toFixed(2)}x | 1-3d ${cool13Mult.toFixed(2)}x | 4-7d ${cool47Mult.toFixed(2)}x`);
+  auditNotes.push(`Empirical Bayes Prior: SP Dispersion ${excessRatio.toFixed(2)} (α=${Math.round(alphaExact)}) • SP ${(spShare * 100).toFixed(1)}% / DP ${(dpShare * 100).toFixed(1)}% / TP ${(tpShare * 100).toFixed(2)}%`);
+  auditNotes.push(`Hot Pana Digits: ${top3Digits}`);
+  auditNotes.push(`Internal Patterns: O→O ${oRepMult.toFixed(2)}x | C→C ${cRepMult.toFixed(2)}x | DP→DP ${dpSameLift.toFixed(2)}x (next ${dpNextLift.toFixed(2)}x) | O-C 2+Digits ${sh2Lift.toFixed(2)}x`);
+
+  // Pattern 1: Yesterday Open -> Today Open repeat & Yesterday Close -> Today Close anti-repeat
   if (lastCell.open !== null) {
-    addTransScore(ooTrans[lastCell.open], openSingleRaw, openSingleReasons, `Prev Open ${lastCell.open} Markov`, 1.35 * profile.weights.single);
+    openSingleRaw[lastCell.open] *= oRepMult;
+    if (oRepMult > 1.05) {
+      addReason(openSingleReasons, lastCell.open, `Prev Open ${lastCell.open} repeat lift (×${oRepMult.toFixed(2)})`, (oRepMult - 1) * 45);
+    }
   }
   if (lastCell.close !== null) {
-    addTransScore(coTrans[lastCell.close], openSingleRaw, openSingleReasons, `Prev Close ${lastCell.close} → Open`, 1.2 * profile.weights.single);
-    addTransScore(ccTrans[lastCell.close], closeSingleRaw, closeSingleReasons, `Prev Close ${lastCell.close} Markov`, 1.35 * profile.weights.single);
-  }
-  if (lastCell.total !== null) {
-    addTransScore(totOTrans[lastCell.total], openSingleRaw, openSingleReasons, `Prev Total ${lastCell.total} → Open`, 1.1 * profile.weights.single);
+    closeSingleRaw[lastCell.close] *= cRepMult;
+    if (cRepMult > 1.05) {
+      addReason(closeSingleReasons, lastCell.close, `Prev Close ${lastCell.close} repeat lift (×${cRepMult.toFixed(2)})`, (cRepMult - 1) * 45);
+    }
   }
 
-  // Day-of-Week & Recent 28-cell Momentum
-  let dowOSum = 0, dowCSum = 0, recOSum = 0, recCSum = 0;
   for (let d = 0; d < 10; d++) {
-    dowOSum += openSingleDow[targetColIdx][d];
-    dowCSum += closeSingleDow[targetColIdx][d];
-    recOSum += openSingleRecent[d];
-    recCSum += closeSingleRecent[d];
-  }
-  for (let d = 0; d < 10; d++) {
-    if (dowOSum > 0) {
-      const p = (openSingleDow[targetColIdx][d] + 0.5) / (dowOSum + 5);
-      openSingleRaw[d] += p * 2.2 * profile.weights.dow;
+    if (dowOSum > 0 && openSingleDow[targetColIdx][d] > 0) {
+      const dowLift = ((openSingleDow[targetColIdx][d] + 15) / (dowOSum + 150)) / 0.1;
+      if (dowLift > 1.06) {
+        addReason(openSingleReasons, d, `${colHeaderDisplay} DoW Ank ${d} affinity`, (dowLift - 1) * 40);
+      }
     }
-    if (dowCSum > 0) {
-      const p = (closeSingleDow[targetColIdx][d] + 0.5) / (dowCSum + 5);
-      closeSingleRaw[d] += p * 2.2 * profile.weights.dow;
+    if (dowCSum > 0 && closeSingleDow[targetColIdx][d] > 0) {
+      const dowLift = ((closeSingleDow[targetColIdx][d] + 15) / (dowCSum + 150)) / 0.1;
+      if (dowLift > 1.06) {
+        addReason(closeSingleReasons, d, `${colHeaderDisplay} DoW Ank ${d} affinity`, (dowLift - 1) * 40);
+      }
     }
-    if (recOSum > 0) openSingleRaw[d] += (openSingleRecent[d] / recOSum) * 1.4;
-    if (recCSum > 0) closeSingleRaw[d] += (closeSingleRecent[d] / recCSum) * 1.4;
   }
 
-  // Vertical column step progression (R-1 vs R-2)
-  const v1 = getCellAt(targetRowIdx - 1, targetColIdx);
-  const v2 = getCellAt(targetRowIdx - 2, targetColIdx);
-  if (v1 && v2 && v1.open !== null && v2.open !== null) {
-    const dO = (v1.open - v2.open + 10) % 10;
-    const pO = (v1.open + dO) % 10;
-    openSingleRaw[pO] += 0.72 * profile.weights.cycle;
-    openSingleRaw[cutDigit(pO)] += 0.42 * profile.weights.cycle;
-    addReason(openSingleReasons, pO, `Col step ${v2.open}→${v1.open} (Δ+${dO})`, 7.2);
-    auditNotes.push(`Vertical Open Step: ${colHeaderDisplay} ${v2.open}→${v1.open} projects ${pO} / cut ${cutDigit(pO)}`);
-  }
-  if (v1 && v2 && v1.close !== null && v2.close !== null) {
-    const dC = (v1.close - v2.close + 10) % 10;
-    const pC = (v1.close + dC) % 10;
-    closeSingleRaw[pC] += 0.72 * profile.weights.cycle;
-    closeSingleRaw[cutDigit(pC)] += 0.42 * profile.weights.cycle;
-    addReason(closeSingleReasons, pC, `Col step ${v2.close}→${v1.close} (Δ+${dC})`, 7.2);
-  }
-
-  // Same-week horizontal step progression
-  const h1 = getCellAt(targetRowIdx, targetColIdx - 1);
-  const h2 = getCellAt(targetRowIdx, targetColIdx - 2);
-  if (h1 && h2 && h1.open !== null && h2.open !== null) {
-    const dO = (h1.open - h2.open + 10) % 10;
-    const pO = (h1.open + dO) % 10;
-    openSingleRaw[pO] += 0.52 * profile.weights.single;
-    openSingleRaw[cutDigit(pO)] += 0.28 * profile.weights.single;
-    addReason(openSingleReasons, pO, `Week row step ${h2.open}→${h1.open}`, 5.2);
-  }
-  if (h1 && h2 && h1.close !== null && h2.close !== null) {
-    const dC = (h1.close - h2.close + 10) % 10;
-    const pC = (h1.close + dC) % 10;
-    closeSingleRaw[pC] += 0.52 * profile.weights.single;
-    closeSingleRaw[cutDigit(pC)] += 0.28 * profile.weights.single;
-    addReason(closeSingleReasons, pC, `Week row step ${h2.close}→${h1.close}`, 5.2);
-  }
-
-  // Periodic cycle echoes for singles
-  profile.cycleGaps.forEach((gap) => {
-    const pc = getCellAt(targetRowIdx - gap, targetColIdx);
-    if (!pc) return;
-    const gw = (gap <= 10 ? 0.55 : 0.36) * profile.weights.cycle;
-    if (pc.open !== null) {
-      openSingleRaw[pc.open] += gw;
-      openSingleRaw[cutDigit(pc.open)] += gw * 0.55;
-      addReason(openSingleReasons, pc.open, `${gap}-wk cycle Open echo`, gw * 10);
-    }
-    if (pc.close !== null) {
-      closeSingleRaw[pc.close] += gw;
-      closeSingleRaw[cutDigit(pc.close)] += gw * 0.55;
-      addReason(closeSingleReasons, pc.close, `${gap}-wk cycle Close echo`, gw * 10);
-    }
-  });
-
-  // Live Open Lock sharpening for Close Singles
   let openSingleProb = normalizeProbs(Array.from(openSingleRaw));
   if (usedLiveOpen && detectedLiveOpen) {
     const lockedO = detectedLiveOpen.openSingle;
     openSingleProb = Array.from({ length: 10 }, (_, d) => (d === lockedO ? 1.0 : 0.0));
     for (let c = 0; c < 10; c++) {
-      closeSingleRaw[c] *= Math.pow(pairCoupling[lockedO][c], 1.15);
-      if (pairCoupling[lockedO][c] > 1.1) {
-        addReason(closeSingleReasons, c, `Live Open ${lockedO}→Close ${c} lift ×${pairCoupling[lockedO][c].toFixed(2)}`, (pairCoupling[lockedO][c] - 1) * 20);
+      closeSingleRaw[c] *= pairCoupling[lockedO][c];
+      if (pairCoupling[lockedO][c] > 1.04) {
+        addReason(closeSingleReasons, c, `Live Open ${lockedO}→Close ${c} lift ×${pairCoupling[lockedO][c].toFixed(2)}`, (pairCoupling[lockedO][c] - 1) * 25);
       }
     }
     auditNotes.push(`Live Open Lock ACTIVE: ${detectedLiveOpen.openPana} (Single ${lockedO}, ${detectedLiveOpen.openType})`);
   }
   const closeSingleProb = normalizeProbs(Array.from(closeSingleRaw));
 
-  // --- LAYER 2: 35 Pana-Family Scoring ---
-  const openFamRaw = {};
-  const closeFamRaw = {};
-  const openFamReasons = {};
-  const closeFamReasons = {};
-  famKeys.forEach((fk) => {
-    openFamRaw[fk] = 1.0;
-    closeFamRaw[fk] = 1.0;
-  });
-
-  // Family Markov transitions
-  const addFamTrans = (rowMap, targetObj, reasonObj, label, mult) => {
-    if (!rowMap) return;
-    let s = 0;
-    for (let i = 0; i < famCount; i++) s += rowMap[famKeys[i]] || 0;
-    if (s <= 0) return;
-    for (let i = 0; i < famCount; i++) {
-      const fk = famKeys[i];
-      const p = ((rowMap[fk] || 0) + 0.35) / (s + famCount * 0.35);
-      const lift = Math.max(0, p * famCount - 1);
-      if (lift > 0) {
-        targetObj[fk] += lift * 0.32 * mult;
-        if (lift > 0.35) addReason(reasonObj, fk, label, lift * 3.5);
-      }
-    }
-  };
-
-  if (lastCell.openFam) addFamTrans(ooFamTrans[lastCell.openFam], openFamRaw, openFamReasons, `Family Markov (${lastCell.openFam}→O)`, profile.weights.family);
-  if (lastCell.closeFam) {
-    addFamTrans(coFamTrans[lastCell.closeFam], openFamRaw, openFamReasons, `Family Cross (${lastCell.closeFam}→O)`, profile.weights.family * 0.9);
-    addFamTrans(ccFamTrans[lastCell.closeFam], closeFamRaw, closeFamReasons, `Family Markov (${lastCell.closeFam}→C)`, profile.weights.family);
+  // --- Combine into 220-Pana Empirical Bayes Posterior ---
+  const singleStructSum = new Float64Array(10);
+  for (let idx = 0; idx < 220; idx++) {
+    singleStructSum[PANA_META[ALL_220_PANAS[idx]].total] += structPrior[idx];
   }
 
-  // Day-of-week & hot 40-cell family momentum
-  let fDowOS = 0, fDowCS = 0, fRecOS = 0, fRecCS = 0;
-  famKeys.forEach((fk) => {
-    fDowOS += openFamDow[fk];
-    fDowCS += closeFamDow[fk];
-    fRecOS += openFamRecent[fk];
-    fRecCS += closeFamRecent[fk];
-  });
-  famKeys.forEach((fk) => {
-    if (fDowOS > 0) openFamRaw[fk] += ((openFamDow[fk] + 0.25) / (fDowOS + famCount * 0.25)) * famCount * 0.45 * profile.weights.dow;
-    if (fDowCS > 0) closeFamRaw[fk] += ((closeFamDow[fk] + 0.25) / (fDowCS + famCount * 0.25)) * famCount * 0.45 * profile.weights.dow;
-    if (fRecOS > 0) openFamRaw[fk] += (openFamRecent[fk] / fRecOS) * famCount * 0.35;
-    if (fRecCS > 0) closeFamRaw[fk] += (closeFamRecent[fk] / fRecCS) * famCount * 0.35;
-  });
-
-  // Periodic same-column + cross-column family echoes
-  const echoGaps = Array.from(new Set([1, 2, 3, 4, ...profile.cycleGaps])).sort((a, b) => a - b);
-  echoGaps.forEach((gap) => {
-    const center = getCellAt(targetRowIdx - gap, targetColIdx);
-    const left = getCellAt(targetRowIdx - gap, targetColIdx - 1);
-    const right = getCellAt(targetRowIdx - gap, targetColIdx + 1);
-    const wCenter = (gap <= 4 ? 0.85 : gap <= 10 ? 0.65 : 0.45) * profile.weights.cycle;
-    const wDiag = wCenter * 0.45;
-
-    if (center) {
-      if (center.openFam) {
-        openFamRaw[center.openFam] += wCenter;
-        closeFamRaw[center.openFam] += wCenter * 0.35;
-        addReason(openFamReasons, center.openFam, `${gap}-wk col family (${center.openPana})`, wCenter * 10);
-      }
-      if (center.closeFam) {
-        closeFamRaw[center.closeFam] += wCenter;
-        openFamRaw[center.closeFam] += wCenter * 0.35;
-        addReason(closeFamReasons, center.closeFam, `${gap}-wk col family (${center.closePana})`, wCenter * 10);
-      }
-    }
-    [left, right].forEach((diag) => {
-      if (!diag) return;
-      if (diag.openFam) openFamRaw[diag.openFam] += wDiag;
-      if (diag.closeFam) closeFamRaw[diag.closeFam] += wDiag;
-    });
-  });
-
-  // Same-week adjacent carry-over (prev 1-2 days)
-  [h1, h2].forEach((adj, idx) => {
-    if (!adj) return;
-    const aw = (idx === 0 ? 0.68 : 0.42) * profile.weights.family;
-    if (adj.openFam) {
-      openFamRaw[adj.openFam] += aw;
-      closeFamRaw[adj.openFam] += aw * 0.35;
-      addReason(openFamReasons, adj.openFam, `Same-wk -${idx + 1}d family (${adj.openPana})`, aw * 8);
-    }
-    if (adj.closeFam) {
-      closeFamRaw[adj.closeFam] += aw;
-      openFamRaw[adj.closeFam] += aw * 0.35;
-      addReason(closeFamReasons, adj.closeFam, `Same-wk -${idx + 1}d family (${adj.closePana})`, aw * 8);
-    }
-  });
-
-  // Live unbroken column family streaks (2+ consecutive recent weeks)
-  const checkFamilyStreak = (sideKey, targetObj, reasonObj, label) => {
-    const first = getCellAt(targetRowIdx - 1, targetColIdx);
-    const fk = first?.[sideKey];
-    if (!fk) return;
-    let streak = 1;
-    for (let r = targetRowIdx - 2; r >= Math.max(0, targetRowIdx - 6); r--) {
-      const c = getCellAt(r, targetColIdx);
-      if (c?.[sideKey] === fk) streak++;
-      else break;
-    }
-    if (streak >= 2) {
-      const bonus = (0.55 + streak * 0.25) * profile.weights.family;
-      targetObj[fk] += bonus;
-      addReason(reasonObj, fk, `${streak}x Live ${label} family streak`, bonus * 10);
-      auditNotes.push(`Live ${streak}-week ${label} Family Streak detected: ${fk}`);
-    }
-  };
-  checkFamilyStreak('openFam', openFamRaw, openFamReasons, 'Open');
-  checkFamilyStreak('closeFam', closeFamRaw, closeFamReasons, 'Close');
-
-  // If live Open is locked, boost Close families coupled with Open's family
-  if (usedLiveOpen && detectedLiveOpen) {
-    famKeys.forEach((cfk) => {
-      closeFamRaw[cfk] *= getFamCoupling(detectedLiveOpen.openFamilyKey, cfk);
-    });
-  }
-
-  const openFamProb = normalizeMap(openFamRaw, famKeys);
-  const closeFamProb = normalizeMap(closeFamRaw, famKeys);
-
-  // --- LAYER 3: Exact 220-Pana Scoring ---
   const openPanaRaw = new Float64Array(220);
   const closePanaRaw = new Float64Array(220);
   const openPanaReasons = {};
   const closePanaReasons = {};
 
-  // Anchor Panas for 2-digit overlap & cut-shift harmonics
-  const anchorOpenPanas = [];
-  const anchorClosePanas = [];
-  if (lastCell.openPana) anchorOpenPanas.push({ pana: lastCell.openPana, label: `Last Open ${lastCell.openPana}`, w: 1.0 });
-  if (lastCell.closePana) anchorClosePanas.push({ pana: lastCell.closePana, label: `Last Close ${lastCell.closePana}`, w: 1.0 });
-  if (v1?.openPana) anchorOpenPanas.push({ pana: v1.openPana, label: `Prev wk ${v1.openPana}`, w: 0.9 });
-  if (v1?.closePana) anchorClosePanas.push({ pana: v1.closePana, label: `Prev wk ${v1.closePana}`, w: 0.9 });
-
-  let totOpenPFreq = 0, totClosePFreq = 0, totOpenPDow = 0, totClosePDow = 0, totOpenPRec = 0, totClosePRec = 0;
-  for (let idx = 0; idx < 220; idx++) {
-    totOpenPFreq += openPanaFreq[idx];
-    totClosePFreq += closePanaFreq[idx];
-    totOpenPDow += openPanaDow[idx];
-    totClosePDow += closePanaDow[idx];
-    totOpenPRec += openPanaRecent[idx];
-    totClosePRec += closePanaRecent[idx];
-  }
-
   for (let idx = 0; idx < 220; idx++) {
     const pana = ALL_220_PANAS[idx];
     const meta = PANA_META[pana];
-    const basePrior = TYPE_PRIOR[meta.type];
 
-    // Backbone probability from Single Ank + Pana Family
-    const openBackbone = openSingleProb[meta.total] * Math.pow(openFamProb[meta.familyKey] * famCount, 0.72);
-    const closeBackbone = closeSingleProb[meta.total] * Math.pow(closeFamProb[meta.familyKey] * famCount, 0.72);
+    const empCombined = sumPanaAllW > 0
+      ? (panaAllFreq[idx] + alphaExact * structPrior[idx]) / (sumPanaAllW + alphaExact)
+      : structPrior[idx];
+    const empOpen = totalOpenPanaW > 0
+      ? (openPanaFreq[idx] + alphaExact * 1.4 * empCombined) / (totalOpenPanaW + alphaExact * 1.4)
+      : empCombined;
+    const empClose = totalClosePanaW > 0
+      ? (closePanaFreq[idx] + alphaExact * 1.4 * empCombined) / (totalClosePanaW + alphaExact * 1.4)
+      : empCombined;
 
-    let oMult = 1.0;
+    const oAnkScale = openSingleProb[meta.total] / Math.max(0.01, singleStructSum[meta.total]);
+    const cAnkScale = closeSingleProb[meta.total] / Math.max(0.01, singleStructSum[meta.total]);
+
     let cMult = 1.0;
+    if (hit13.has(pana)) cMult = cool13Mult;
+    else if (hit47.has(pana)) cMult = cool47Mult;
+    else if (hit814.has(pana)) cMult = cool814Mult;
 
-    // Historical exact frequency & Day-of-Week affinity
-    const oFreqLift = totOpenPFreq > 0 ? ((openPanaFreq[idx] + 0.15) / (totOpenPFreq + 33)) * 220 : 1;
-    const cFreqLift = totClosePFreq > 0 ? ((closePanaFreq[idx] + 0.15) / (totClosePFreq + 33)) * 220 : 1;
-    oMult += (oFreqLift - 1) * 0.16 * profile.weights.exact;
-    cMult += (cFreqLift - 1) * 0.16 * profile.weights.exact;
+    openPanaRaw[idx] = Math.max(1e-9, empOpen * Math.pow(oAnkScale, 0.45) * cMult);
+    closePanaRaw[idx] = Math.max(1e-9, empClose * Math.pow(cAnkScale, 0.45) * cMult);
 
-    if (totOpenPDow > 0 && openPanaDow[idx] > 0) {
-      const lift = (openPanaDow[idx] / totOpenPDow) * 220;
-      oMult += Math.min(0.65, lift * 0.12) * profile.weights.dow;
-      if (lift > 2.2) addReason(openPanaReasons, pana, `${colHeaderDisplay} DoW Pana hit`, lift * 2.5);
-    }
-    if (totClosePDow > 0 && closePanaDow[idx] > 0) {
-      const lift = (closePanaDow[idx] / totClosePDow) * 220;
-      cMult += Math.min(0.65, lift * 0.12) * profile.weights.dow;
-      if (lift > 2.2) addReason(closePanaReasons, pana, `${colHeaderDisplay} DoW Pana hit`, lift * 2.5);
-    }
-
-    // Hot 40-cell momentum
-    if (totOpenPRec > 0 && openPanaRecent[idx] > 0) {
-      const hb = Math.min(0.5, openPanaRecent[idx] * 0.22);
-      oMult += hb;
-      addReason(openPanaReasons, pana, `Hot ${openPanaRecent[idx]}x recent Open`, hb * 15);
-    }
-    if (totClosePRec > 0 && closePanaRecent[idx] > 0) {
-      const hb = Math.min(0.5, closePanaRecent[idx] * 0.22);
-      cMult += hb;
-      addReason(closePanaReasons, pana, `Hot ${closePanaRecent[idx]}x recent Close`, hb * 15);
-    }
-
-    // 2-digit overlap & cut-shift harmonics vs recent anchor Panas
-    for (let a = 0; a < anchorOpenPanas.length; a++) {
-      const anc = anchorOpenPanas[a];
-      const sh = countSharedDigits(pana, anc.pana);
-      const co = countCutOverlap(pana, anc.pana);
-      if (sh >= 2) {
-        const b = (sh === 3 ? 0.36 : 0.18) * anc.w * profile.weights.exact;
-        oMult += b;
-        addReason(openPanaReasons, pana, `${sh}-digit overlap w/ ${anc.label}`, b * 14);
-      }
-      if (co >= 2) {
-        oMult += 0.14 * anc.w;
-      }
-    }
-    for (let a = 0; a < anchorClosePanas.length; a++) {
-      const anc = anchorClosePanas[a];
-      const sh = countSharedDigits(pana, anc.pana);
-      const co = countCutOverlap(pana, anc.pana);
-      if (sh >= 2) {
-        const b = (sh === 3 ? 0.36 : 0.18) * anc.w * profile.weights.exact;
-        cMult += b;
-        addReason(closePanaReasons, pana, `${sh}-digit overlap w/ ${anc.label}`, b * 14);
-      }
-      if (co >= 2) {
-        cMult += 0.14 * anc.w;
+    // Pattern 2 (Next-Day): Prev Open DP -> Today Open DP boost
+    if (lastCell.openType === 'DP' && meta.type === 'DP') {
+      openPanaRaw[idx] *= dpNextLift;
+      if (dpNextLift > 1.08) {
+        addReason(openPanaReasons, pana, `Prev DP Open → DP boost (×${dpNextLift.toFixed(2)})`, (dpNextLift - 1) * 35);
       }
     }
 
-    // Flip echo: previous cell's Close Pana appearing as next Open (or vice versa)
-    if (lastCell.closePana && lastCell.closePana === pana) {
-      oMult += 0.28 * profile.weights.exact;
-      addReason(openPanaReasons, pana, `Flip echo from prev Close ${lastCell.closePana}`, 4.2);
-    }
-    if (lastCell.openPana && lastCell.openPana === pana) {
-      cMult += 0.28 * profile.weights.exact;
-      addReason(closePanaReasons, pana, `Flip echo from prev Open ${lastCell.openPana}`, 4.2);
+    // Clear audit reasons for top candidates
+    const rawCount = panaRawCnt[idx];
+    const expectedCount = sumPanaAllW > 0 ? (structPrior[idx] * (totalOpenPanaW + totalClosePanaW)) : 0;
+    if (rawCount > 0 && rawCount >= expectedCount * 1.1) {
+      const pts = Math.min(24, (rawCount / Math.max(1, expectedCount) - 0.9) * 20);
+      addReason(openPanaReasons, pana, `Full-history hit ${Math.round(rawCount)}×`, pts);
+      addReason(closePanaReasons, pana, `Full-history hit ${Math.round(rawCount)}×`, pts);
     }
 
-    openPanaRaw[idx] = Math.max(1e-6, basePrior * openBackbone * Math.max(0.25, oMult));
-    closePanaRaw[idx] = Math.max(1e-6, basePrior * closeBackbone * Math.max(0.25, cMult));
+    const dLiftProd = digitLift[meta.digits[0]] * digitLift[meta.digits[1]] * digitLift[meta.digits[2]];
+    if (dLiftProd > 1.03) {
+      const pts = Math.min(18, (dLiftProd - 1) * 45);
+      addReason(openPanaReasons, pana, `Hot digit-in-Pana lift (+${((dLiftProd - 1) * 100).toFixed(1)}%)`, pts);
+      addReason(closePanaReasons, pana, `Hot digit-in-Pana lift (+${((dLiftProd - 1) * 100).toFixed(1)}%)`, pts);
+    }
+
+    if (cool13Mult < 0.85 && !hit13.has(pana) && !hit47.has(pana)) {
+      addReason(openPanaReasons, pana, 'Cleared 7d cooldown', 8);
+      addReason(closePanaReasons, pana, 'Cleared 7d cooldown', 8);
+    } else if (hit13.has(pana) && cool13Mult < 0.85) {
+      addReason(openPanaReasons, pana, `1-3d cooldown (${cool13Mult.toFixed(2)}×)`, 1);
+    }
+
+    const oAnkLift = openSingleProb[meta.total] / 0.1;
+    if (oAnkLift > 1.04) {
+      addReason(openPanaReasons, pana, `Open Ank ${meta.total} affinity (${(openSingleProb[meta.total] * 100).toFixed(1)}%)`, (oAnkLift - 1) * 35);
+    }
+    const cAnkLift = closeSingleProb[meta.total] / 0.1;
+    if (cAnkLift > 1.04) {
+      addReason(closePanaReasons, pana, `Close Ank ${meta.total} affinity (${(closeSingleProb[meta.total] * 100).toFixed(1)}%)`, (cAnkLift - 1) * 35);
+    }
   }
 
-  // Exact periodic Pana repeat boosts (direct & cross-side)
-  echoGaps.forEach((gap) => {
-    const center = getCellAt(targetRowIdx - gap, targetColIdx);
-    const left = getCellAt(targetRowIdx - gap, targetColIdx - 1);
-    const right = getCellAt(targetRowIdx - gap, targetColIdx + 1);
-    const wExact = (gap <= 5 ? 0.55 : gap <= 12 ? 0.42 : 0.3) * profile.weights.cycle;
-
-    if (center) {
-      if (center.openPana) {
-        const idx = PANA_INDEX[center.openPana];
-        openPanaRaw[idx] *= 1 + wExact;
-        closePanaRaw[idx] *= 1 + wExact * 0.3;
-        addReason(openPanaReasons, center.openPana, `${gap}-wk exact Open repeat`, wExact * 18);
-      }
-      if (center.closePana) {
-        const idx = PANA_INDEX[center.closePana];
-        closePanaRaw[idx] *= 1 + wExact;
-        openPanaRaw[idx] *= 1 + wExact * 0.3;
-        addReason(closePanaReasons, center.closePana, `${gap}-wk exact Close repeat`, wExact * 18);
-      }
-    }
-    [left, right].forEach((diag) => {
-      if (!diag) return;
-      if (diag.openPana) openPanaRaw[PANA_INDEX[diag.openPana]] *= 1 + wExact * 0.35;
-      if (diag.closePana) closePanaRaw[PANA_INDEX[diag.closePana]] *= 1 + wExact * 0.35;
-    });
-  });
-
-  // Apply Live Open Lock onto exact Open Panas
+  // Apply Live Open Lock onto exact Open Panas & Same-Day guards onto Close Pana
   let openPanaProbs;
   if (usedLiveOpen && detectedLiveOpen) {
+    const lockedIdx = PANA_INDEX[detectedLiveOpen.openPana];
     openPanaProbs = new Float64Array(220);
-    openPanaProbs[PANA_INDEX[detectedLiveOpen.openPana]] = 1.0;
+    openPanaProbs[lockedIdx] = 1.0;
+    closePanaRaw[lockedIdx] *= sameDayMult;
+    for (let idx = 0; idx < 220; idx++) {
+      const pana = ALL_220_PANAS[idx];
+      const meta = PANA_META[pana];
+      // Pattern 2 (Same-Day): Live Open DP -> Close DP boost
+      if (detectedLiveOpen.openType === 'DP' && meta.type === 'DP') {
+        closePanaRaw[idx] *= dpSameLift;
+        if (dpSameLift > 1.08) {
+          addReason(closePanaReasons, pana, `Live DP Open → DP Close (×${dpSameLift.toFixed(2)})`, (dpSameLift - 1) * 40);
+        }
+      }
+      // Pattern 3 (Same-Day): Fresh-digits guard (avoid 2+ shared digits with Open Pana)
+      if (idx !== lockedIdx && countSharedDigits(detectedLiveOpen.openPana, pana) >= 2) {
+        closePanaRaw[idx] *= sh2Lift;
+      }
+    }
     addReason(openPanaReasons, detectedLiveOpen.openPana, `LIVE OPEN LOCKED (${detectedLiveOpen.openPana})`, 100);
   } else {
     openPanaProbs = normalizeProbs(Array.from(openPanaRaw));
   }
   const closePanaProbs = normalizeProbs(Array.from(closePanaRaw));
 
-  // Merge reason traces from Single Ank + Family into top Panas
+  // Merge reason traces from Pana + Single Ank
   const collectCombinedReasons = (pana, side) => {
     const meta = PANA_META[pana];
     const combined = {};
     const pStore = side === 'open' ? openPanaReasons[pana] : closePanaReasons[pana];
-    const fStore = side === 'open' ? openFamReasons[meta.familyKey] : closeFamReasons[meta.familyKey];
     const sStore = side === 'open' ? openSingleReasons[meta.total] : closeSingleReasons[meta.total];
     if (pStore) Object.entries(pStore).forEach(([k, v]) => { combined[k] = (combined[k] || 0) + v; });
-    if (fStore) Object.entries(fStore).forEach(([k, v]) => { combined[`Fam ${meta.familyKey}: ${k}`] = (combined[`Fam ${meta.familyKey}: ${k}`] || 0) + v * 0.6; });
     if (sStore) Object.entries(sStore).forEach(([k, v]) => { combined[`Single ${meta.total}: ${k}`] = (combined[`Single ${meta.total}: ${k}`] || 0) + v * 0.45; });
     return computeTopReasonsList(combined);
   };
@@ -1064,11 +924,6 @@ export const computePanaPrediction = ({
   const rankedCloseIndices = Array.from({ length: 220 }, (_, i) => i).sort((a, b) => closePanaProbs[b] - closePanaProbs[a]);
   const topOpenMaxP = Math.max(openPanaProbs[rankedOpenIndices[0]] || 1e-6, 1e-6);
   const topCloseMaxP = Math.max(closePanaProbs[rankedCloseIndices[0]] || 1e-6, 1e-6);
-
-  const openRankMap = {};
-  const closeRankMap = {};
-  rankedOpenIndices.forEach((idx, r) => { openRankMap[idx] = r; });
-  rankedCloseIndices.forEach((idx, r) => { closeRankMap[idx] = r; });
 
   const formatPanaRow = (idx, side) => {
     const pana = ALL_220_PANAS[idx];
@@ -1127,23 +982,18 @@ export const computePanaPrediction = ({
         .slice(0, 3)
     }));
 
-  // --- 1. TOP 4 OTC PANAS (Open OR Close) ---
+  // --- 1. TOP 4 OTC PANAS (Open OR Close, with Same-Day Guard) ---
   const otcCandidates = [];
   for (let idx = 0; idx < 220; idx++) {
-    // When Live Open is locked, OTC ranks top playable Close Panas (plus keeps locked Open excluded from clutter)
     const pO = usedLiveOpen ? 0 : openPanaProbs[idx];
     const pC = closePanaProbs[idx];
-    const otcProb = pO + pC - pO * pC;
-    const oRankBonus = Math.max(0, 1 - openRankMap[idx] / 40);
-    const cRankBonus = Math.max(0, 1 - closeRankMap[idx] / 40);
-    const dualSynergy = usedLiveOpen ? 1 : (1 + 0.14 * Math.min(oRankBonus, cRankBonus));
-    const otcScore = otcProb * dualSynergy;
+    const otcProb = pO + pC - pO * pC * sameDayMult;
 
     let side = 'BOTH';
-    if (usedLiveOpen || pC > pO * 1.28) side = 'CLOSE';
-    else if (pO > pC * 1.28) side = 'OPEN';
+    if (usedLiveOpen || pC > pO * 1.15) side = 'CLOSE';
+    else if (pO > pC * 1.15) side = 'OPEN';
 
-    otcCandidates.push({ idx, pO, pC, otcProb, otcScore, side });
+    otcCandidates.push({ idx, pO, pC, otcProb, otcScore: otcProb, side });
   }
   otcCandidates.sort((a, b) => b.otcScore - a.otcScore);
   const topOtcMax = Math.max(otcCandidates[0]?.otcScore || 1e-6, 1e-6);
@@ -1173,43 +1023,19 @@ export const computePanaPrediction = ({
     };
   });
 
-  // --- 4. TOP 6 BRACKETS (Jodis 00..99) ---
+  // --- 4. TOP 6 BRACKETS (Jodis 00..99, shrunk Empirical Bayes joint OC) ---
   const bracketRaw = new Float64Array(100);
-  let totJodiFreq = 0, totJodiDow = 0;
-  for (let i = 0; i < 100; i++) {
-    totJodiFreq += jointJodiFreq[i];
-    totJodiDow += jointJodiDow[targetColIdx][i];
-  }
-
   for (let o = 0; o < 10; o++) {
     for (let c = 0; c < 10; c++) {
       const idx = o * 10 + c;
-      let sc = openSingleProb[o] * closeSingleProb[c] * pairCoupling[o][c];
-      if (totJodiFreq > 0) {
-        const jLift = ((jointJodiFreq[idx] + 0.3) / (totJodiFreq + 30)) * 100;
-        sc *= 0.8 + 0.2 * clamp(jLift, 0.5, 2.2);
+      if (usedLiveOpen && detectedLiveOpen && o !== detectedLiveOpen.openSingle) {
+        bracketRaw[idx] = 0;
+      } else {
+        const indep = openSingleProb[o] * closeSingleProb[c];
+        bracketRaw[idx] = (jointOC[o][c] + 150 * indep) / (totalJointOC + 150);
       }
-      if (totJodiDow > 0 && jointJodiDow[targetColIdx][idx] > 0) {
-        const dLift = (jointJodiDow[targetColIdx][idx] / totJodiDow) * 100;
-        sc *= 1 + Math.min(0.28, dLift * 0.06);
-      }
-      bracketRaw[idx] = sc;
     }
   }
-
-  // Periodic exact Bracket/Jodi & dead-family echoes
-  profile.cycleGaps.forEach((gap) => {
-    const pc = getCellAt(targetRowIdx - gap, targetColIdx);
-    if (!pc || !pc.jodi) return;
-    const o = parseInt(pc.jodi[0], 10);
-    const c = parseInt(pc.jodi[1], 10);
-    if (usedLiveOpen && detectedLiveOpen && o !== detectedLiveOpen.openSingle) return;
-    const bw = gap <= 10 ? 0.22 : 0.14;
-    bracketRaw[o * 10 + c] *= 1 + bw;
-    bracketRaw[cutDigit(o) * 10 + c] *= 1 + bw * 0.45;
-    bracketRaw[o * 10 + cutDigit(c)] *= 1 + bw * 0.45;
-    bracketRaw[cutDigit(o) * 10 + cutDigit(c)] *= 1 + bw * 0.35;
-  });
 
   const bracketProbs = normalizeProbs(Array.from(bracketRaw));
   const rankedBrackets = Array.from({ length: 100 }, (_, i) => i).sort((a, b) => bracketProbs[b] - bracketProbs[a]);
@@ -1308,7 +1134,7 @@ export const computePanaPrediction = ({
     matchPct: Math.round(clamp((item.score / hsbMax) * 98, 20, 98))
   }));
 
-  // --- 7. FULL SANGAM (Open Pana - Bracket - Close Pana) ---
+  // --- 7. FULL SANGAM (Open Pana - Bracket - Close Pana, with Same-Day Guard) ---
   const fsOpenPool = usedLiveOpen && detectedLiveOpen
     ? [PANA_INDEX[detectedLiveOpen.openPana]]
     : rankedOpenIndices.slice(0, 12);
@@ -1321,11 +1147,16 @@ export const computePanaPrediction = ({
     fsClosePool.forEach((cIdx) => {
       const closePana = ALL_220_PANAS[cIdx];
       const cMeta = PANA_META[closePana];
+      const sameDayGuard = openPana === closePana ? sameDayMult : 1.0;
+      const dpBoost = oMeta.type === 'DP' && cMeta.type === 'DP' ? dpSameLift : 1.0;
+      const sharedGuard = openPana !== closePana && countSharedDigits(openPana, closePana) >= 2 ? sh2Lift : 1.0;
       const score =
         openPanaProbs[oIdx] *
         closePanaProbs[cIdx] *
         pairCoupling[oMeta.total][cMeta.total] *
-        getFamCoupling(oMeta.familyKey, cMeta.familyKey);
+        sameDayGuard *
+        dpBoost *
+        sharedGuard;
       const jodi = `${oMeta.total}${cMeta.total}`;
       fsCandidates.push({
         openPana,

@@ -190,6 +190,7 @@ const cloneChartObject = (chart, cleanName) => {
     rows: chart.rows || (chart.data ? chart.data.length : 500),
     cols: chart.cols || (chart.data && chart.data[0] ? chart.data[0].length : 7),
     chartType: resolvedType,
+    ...(chart && chart.presetVersion ? { presetVersion: chart.presetVersion } : {}),
     updatedAt: chart.updatedAt || new Date().toISOString(),
     data: clonedData,
     dates: Array.isArray(chart.dates) ? [...chart.dates] : []
@@ -228,6 +229,14 @@ const getInitialCharts = () => {
             customCharts[panaKey] = migratedPana;
             customDirty = true;
           }
+          delete modifiedPresets[cleanName];
+          modifiedDirty = true;
+          idbDeleteChart(cleanName);
+          return;
+        }
+        // Invalidate stale cached copy when built-in presetVersion was bumped
+        if ((baseChart.presetVersion || 0) > (modChart.presetVersion || 0)) {
+          finalCharts[cleanName] = cloneChartObject(baseChart, cleanName);
           delete modifiedPresets[cleanName];
           modifiedDirty = true;
           idbDeleteChart(cleanName);
@@ -379,6 +388,10 @@ export const ChartProvider = ({ children }) => {
                   return;
                 }
                 const baseChart = BASE_CHARTS[clean];
+                if ((baseChart.presetVersion || 0) > (idbChart?.presetVersion || 0)) {
+                  idbDeleteChart(clean);
+                  return;
+                }
                 const idbLen = (idbChart && idbChart.data && idbChart.data.length) || 0;
                 const baseLen = (baseChart && baseChart.data && baseChart.data.length) || 0;
                 const idbFilled = countFilledCells(idbChart?.data);
@@ -489,12 +502,14 @@ export const ChartProvider = ({ children }) => {
       }
     } catch (e) { }
 
+    const presetVer = BASE_CHARTS[storageKey]?.presetVersion;
     const newChartObj = {
       name: storageKey,
       displayName,
       rows: finalRows,
       cols: finalCols,
       chartType: resolvedType,
+      ...(presetVer ? { presetVersion: presetVer } : {}),
       updatedAt: new Date().toISOString(),
       data: data || [],
       dates: (dates && dates.length > 0) ? dates : []

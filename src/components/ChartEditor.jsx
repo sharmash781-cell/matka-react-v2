@@ -253,6 +253,12 @@ export const ChartEditor = () => {
       row.map((cell, c) => {
         if (r !== rIdx || c !== cIdx) return cell;
         const next = { ...cell, [field]: cleaned };
+        if (
+          (field === 'val' && (cleaned === '**' || cleaned === 'XX')) ||
+          ((field === 'openPana' || field === 'closePana') && cleaned === '***')
+        ) {
+          return { openPana: '', val: '**', closePana: '' };
+        }
         // Auto-fill Open or Close digit of center Jodi when 3 valid digits are entered in OpenPana / ClosePana
         if (field === 'openPana' && /^\d{3}$/.test(cleaned)) {
           const openD = calcPanaTotal(cleaned);
