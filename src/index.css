@@ -109,6 +109,17 @@
   font-weight: 900 !important;
 }
 
+/* Brighter red on dark predictor cards; classic red stays inside light chart tables */
+.glass-panel .red-pair-text {
+  color: #fb7185 !important;
+}
+.glass-panel td .red-pair-text,
+.glass-panel table .red-pair-text,
+.white-chart-table .red-pair-text,
+.beige-chart-table .red-pair-text {
+  color: #dc2626 !important;
+}
+
 .normal-jodi-text {
   color: #000000 !important;
   font-weight: 900 !important;
@@ -136,4 +147,12 @@
 ::-webkit-scrollbar-thumb {
   background: rgba(99, 102, 241, 0.5);
   border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(139, 92, 246, 0.75);
+}
+
+html {
+  scroll-behavior: smooth;
 }

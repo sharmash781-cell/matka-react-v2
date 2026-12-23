@@ -504,7 +504,7 @@ export const ChartEditor = () => {
   const visibleRows = useMemo(() => displayGrid.slice(startRow, endRow), [displayGrid, startRow, endRow]);
 
   return (
-    <div className="min-h-screen bg-[#f7e3c4] text-slate-950 font-poppins selection:bg-pink-500 selection:text-white pb-20">
+    <div className="min-h-screen bg-transparent text-slate-100 font-poppins selection:bg-pink-500 selection:text-white pb-24">
 
       {/* CENTERED DESKTOP VIEW WITH SIDE MARGINS (Wider for DPBoss Pana Grid) */}
       <div className={`${isPanaChart ? 'max-w-6xl' : 'max-w-3xl'} mx-auto px-1 sm:px-3`}>
@@ -769,7 +769,7 @@ export const ChartEditor = () => {
         {/* 3. CHART TABLE GRID (Ultra-Smooth DPBoss Scrolling Engine) */}
         <div 
           ref={containerRef} 
-          className={`w-full ${isPanaChart ? 'max-w-6xl bg-[#ffe4c4] border-[#b45309]' : 'max-w-3xl bg-[#fef3c7] border-slate-400'} mx-auto overflow-x-auto shadow-2xl rounded-lg border`}
+          className={`w-full ${isPanaChart ? 'max-w-6xl bg-[#ffe4c4] border-[#b45309]' : 'max-w-3xl bg-[#fef3c7] border-slate-400'} mx-auto overflow-x-auto shadow-2xl shadow-black/50 rounded-xl border text-slate-950`}
           style={{
             WebkitOverflowScrolling: 'touch',
             willChange: 'scroll-position',

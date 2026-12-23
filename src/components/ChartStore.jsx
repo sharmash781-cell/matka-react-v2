@@ -21,6 +21,7 @@ export const ChartStore = () => {
   const [newRows, setNewRows] = useState(500);
   const [newCols, setNewCols] = useState(7);
   const [chartFilter, setChartFilter] = useState('all'); // 'all' | 'jodi' | 'pana'
+  const [searchTerm, setSearchTerm] = useState('');
   const [chartToDelete, setChartToDelete] = useState(null);
   const [showClearAllConfirm, setShowClearAllConfirm] = useState(false);
 
@@ -29,6 +30,8 @@ export const ChartStore = () => {
   const jodiCount = allChartKeys.filter((k) => safeCharts[k]?.chartType !== 'pana').length;
   const panaCount = allChartKeys.filter((k) => safeCharts[k]?.chartType === 'pana').length;
   const chartKeys = allChartKeys.filter((k) => {
+    const term = searchTerm.trim().toUpperCase();
+    if (term && !getChartDisplayName(k, safeCharts[k]).toUpperCase().includes(term)) return false;
     if (chartFilter === 'pana') return safeCharts[k]?.chartType === 'pana';
     if (chartFilter === 'jodi') return safeCharts[k]?.chartType !== 'pana';
     return true;
@@ -217,6 +220,13 @@ export const ChartStore = () => {
             {tab.label}
           </button>
         ))}
+        <input
+          type="text"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          placeholder="🔍 Search market..."
+          className="ml-auto w-full sm:w-52 bg-slate-900 border border-slate-800 focus:border-purple-400 text-white placeholder-slate-500 rounded-xl px-3 py-1.5 text-xs font-bold outline-none"
+        />
       </div>
 
       {/* New Chart Form */}
@@ -345,7 +355,9 @@ export const ChartStore = () => {
 
             return (
               <div key={name}
-                className="bg-slate-900 border border-slate-800 hover:border-amber-500/60 rounded-2xl p-4 flex flex-col justify-between gap-3 shadow-xl transition-all duration-200"
+                className={`bg-slate-900 border border-slate-800 border-l-4 ${
+                  isPana ? 'border-l-purple-500 hover:border-purple-400/70' : 'border-l-blue-500 hover:border-blue-400/70'
+                } rounded-2xl p-4 flex flex-col justify-between gap-3 shadow-xl transition-all duration-200 hover:-translate-y-0.5`}
               >
                 {/* Chart Name & Delete Button */}
                 <div className="flex items-start justify-between gap-2">

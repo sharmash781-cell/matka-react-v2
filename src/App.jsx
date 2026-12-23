@@ -66,7 +66,8 @@ const BottomNav = () => {
     { id: 'finder', label: 'Find', icon: Search },
   ];
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 flex justify-around items-center bg-slate-950/95 border-t border-slate-800 backdrop-blur-md py-2 px-2 shadow-2xl">
+    <div className="fixed bottom-0 left-0 right-0 z-40 flex justify-center px-2 pb-2 pointer-events-none">
+    <div className="pointer-events-auto flex justify-around items-center w-full max-w-xl bg-slate-950/90 border border-slate-800 rounded-2xl backdrop-blur-xl py-1.5 px-2 shadow-2xl shadow-black/60">
       {navItems.map(({ id, label, icon: Icon }) => {
         const active = activeTab === id || (id === 'ai' && activeTab === 'ai-trainer') || (id === 'predict' && activeTab === 'predictor') || (id === 'finder' && activeTab === 'chart-finder');
         return (
@@ -86,6 +87,7 @@ const BottomNav = () => {
         );
       })}
     </div>
+    </div>
   );
 };
 
@@ -99,7 +101,7 @@ const MainContent = () => {
   const isFinder = activeTab === 'finder' || activeTab === 'chart-finder';
 
   return (
-    <main className="pb-16 min-h-[85vh]">
+    <main className="pb-24 min-h-[85vh]">
       <div className={isEditor ? 'block animate-fadeIn' : 'hidden'}>
         <ChartEditor />
       </div>

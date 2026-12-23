@@ -186,6 +186,73 @@ export const parsePanaTokens = (chunkText) => {
 };
 
 /**
+ * Strict tab-structured week parser (used by DPBoss copy-paste where each cell is
+ * `open pana <TAB> jodi <TAB> close pana`). Returns null when the week body is not
+ * cleanly structured so the caller can fall back to the token parser.
+ * Repairs a pana that lost one digit (e.g. "29" with open digit 2 -> "129") using the
+ * jodi digit, because a pana's total always equals its open/close digit.
+ */
+const PANA_MATKA_RANK = (d) => (d === 0 ? 10 : d);
+
+const repairShortPana = (pana, singleDigit) => {
+  if (!/^\d{2}$/.test(pana) || !/^\d$/.test(String(singleDigit))) return '';
+  const a = parseInt(pana[0], 10);
+  const b = parseInt(pana[1], 10);
+  const missing = (((parseInt(singleDigit, 10) - a - b) % 10) + 10) % 10;
+  const digits = [a, b, missing].sort((x, y) => PANA_MATKA_RANK(x) - PANA_MATKA_RANK(y));
+  return `${digits[0]}${digits[1]}${digits[2]}`;
+};
+
+export const parsePanaTabbedBody = (bodyText) => {
+  if (!bodyText || typeof bodyText !== 'string' || !bodyText.includes('\t')) return null;
+  const fields = bodyText.replace(/\r/g, '').split('\t').map((f) => f.trim());
+  while (fields.length && fields[0] === '') fields.shift();
+  while (fields.length && fields[fields.length - 1] === '') fields.pop();
+  if (fields.length === 0 || fields.length % 3 !== 0) return null;
+
+  const cells = [];
+  for (let i = 0; i < fields.length; i += 3) {
+    const openRaw = fields[i].replace(/\s+/g, '');
+    const jodiRaw = fields[i + 1].replace(/\s+/g, '').toUpperCase();
+    const closeRaw = fields[i + 2].replace(/\s+/g, '');
+    if (!/^[\d*]{1,3}$/.test(openRaw)) return null;
+    if (closeRaw !== '' && !/^[\d*]{1,3}$/.test(closeRaw)) return null;
+
+    let val = '';
+    let openOnly = false;
+    if (/^\d{2}$/.test(jodiRaw) || /^\*{2}$/.test(jodiRaw) || jodiRaw === 'XX') {
+      val = jodiRaw;
+    } else if (/^\d\*$/.test(jodiRaw)) {
+      val = jodiRaw[0];
+      openOnly = true;
+    } else if (/^\d$/.test(jodiRaw)) {
+      val = jodiRaw;
+      openOnly = true;
+    } else {
+      return null;
+    }
+
+    const isHoliday = /^\*{2}$|^XX$/.test(val);
+    let openPana = openRaw;
+    let closePana = openOnly ? '' : closeRaw;
+
+    if (isHoliday) {
+      openPana = '***';
+      closePana = '***';
+    } else {
+      if (/^\d{2}$/.test(openPana)) openPana = repairShortPana(openPana, val[0]);
+      else if (!/^\d{3}$/.test(openPana)) openPana = '';
+      if (closePana !== '') {
+        if (/^\d{2}$/.test(closePana)) closePana = val.length === 2 ? repairShortPana(closePana, val[1]) : '';
+        else if (!/^\d{3}$/.test(closePana)) closePana = '';
+      }
+    }
+    cells.push({ openPana, val, closePana });
+  }
+  return cells;
+};
+
+/**
  * Parses full pasted Pana Chart text (with or without DD-MM-YYYY To DD-MM-YYYY week headers).
  * Returns { rows, cols, data, dates }.
  */
@@ -208,7 +275,7 @@ export const parsePanaChartText = (rawText, defaultCols = 7) => {
       const bodyStart = match.index + match[0].length;
       const bodyEnd = m + 1 < matches.length ? matches[m + 1].index : rawText.length;
       const body = rawText.slice(bodyStart, bodyEnd);
-      const dayCells = parsePanaTokens(body);
+      const dayCells = parsePanaTabbedBody(body) || parsePanaTokens(body);
 
       if (dayCells.length > maxDays) maxDays = dayCells.length;
       weekRows.push(dayCells);

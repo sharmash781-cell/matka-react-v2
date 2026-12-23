@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useChart, sortChartsByMarketTime, getChartDisplayName } from '../context/ChartContext';
 import { computePanaPrediction, getPanaMarketProfile } from '../ai/panaPredictorEngine';
-import { Zap, Trophy, Brain, Sparkles, Play, Flame, Lock, Unlock, Layers, Target, ChevronDown, ChevronUp } from 'lucide-react';
+import { Zap, Trophy, Brain, Sparkles, Play, Flame, Lock, Unlock, Layers, Target, ChevronDown, ChevronUp, Copy, Check } from 'lucide-react';
 
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 
@@ -61,6 +61,29 @@ export const PanaPredictor = () => {
   const [auditFilter, setAuditFilter] = useState('ALL');
   const [showAudit, setShowAudit] = useState(false);
   const [openFamilyCard, setOpenFamilyCard] = useState({});
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyPredictions = async () => {
+    const r = predictionResult;
+    if (!r || r.empty) return;
+    const lines = [
+      `${r.profile.title.toUpperCase()}`,
+      `Week #${r.targetRowDisplay} • ${r.colHeaderDisplay}`,
+      '',
+      `TOP 4 PANAS: ${r.top4OTCPanas.map((x) => x.pana).join(', ')}`,
+      `OPEN PANAS: ${r.topOpenPanas.slice(0, 4).map((x) => x.pana).join(', ')}`,
+      `CLOSE PANAS: ${r.topClosePanas.slice(0, 4).map((x) => x.pana).join(', ')}`,
+      `BRACKETS: ${r.topBrackets.map((x) => x.jodi).join(', ')}`,
+      `HALF SANGAM A: ${r.halfSangamA.map((x) => x.display).join(', ')}`,
+      `HALF SANGAM B: ${r.halfSangamB.map((x) => x.display).join(', ')}`,
+      `FULL SANGAM: ${r.fullSangam.map((x) => `${x.openPana}-${x.jodi}-${x.closePana}`).join(', ')}`
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch (e) { }
+  };
 
   const toggleFamily = (key) => {
     setOpenFamilyCard((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -334,6 +357,18 @@ export const PanaPredictor = () => {
                     {topFS.matchPct}%
                   </p>
                   <p className="text-[10px] text-slate-400 font-mono mt-1">{predictionResult.cellCountScanned} draws scanned</p>
+                  <button
+                    type="button"
+                    onClick={handleCopyPredictions}
+                    className={`mt-2.5 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-black border transition active:scale-95 ${
+                      copied
+                        ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
+                        : 'bg-slate-900 border-slate-700 text-slate-200 hover:border-purple-400/60 hover:text-white'
+                    }`}
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copied ? 'Copied!' : 'Copy All'}
+                  </button>
                 </div>
               </div>
             </div>

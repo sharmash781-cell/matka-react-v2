@@ -12,6 +12,7 @@ import rajaDhaniNightPreset from '../data/raja_dhani_night_preset.json';
 import kalyanNightPreset from '../data/kalyan_night_preset.json';
 import srideviPanaPreset from '../data/sridevi_pana_preset.json';
 import timeBazarPanaPreset from '../data/time_bazar_pana_preset.json';
+import kalyanPanaPreset from '../data/kalyan_pana_preset.json';
 import { fetchLiveChartData } from '../utils/dpbossSync';
 import { parsePanaChartText, createEmptyPanaCell } from '../utils/panaParser';
 import {
@@ -123,6 +124,7 @@ export const BASE_CHARTS = {
   "TIME BAZAR (PANA)": timeBazarPanaPreset,
   "MILAN DAYY": milanDayyPreset,
   "KALYAN": kalyanPreset,
+  "KALYAN (PANA)": kalyanPanaPreset,
   "SRIDEVI NIGHT": srideviNightPreset,
   "SITA NIGHT": sitaNightPreset,
   "MILAN NIGHTT": milanNighttPreset,
