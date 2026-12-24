@@ -550,7 +550,7 @@ export const JodiPredictor = () => {
                 <p className="text-[11px] text-slate-400 font-mono">
                   {pendingLiveOpen && useLiveOpen
                     ? `Live Open ${pendingLiveOpen.openDigit} locked — scanning strict Close transitions`
-                    : 'Calibrating 6 smooth EWMA + DoW + Markov sub-models (Log-Linear Pool)...'}
+                    : 'Calibrating 5 position-strict sub-models (Full, Med150, Short35, DoW, Markov)...'}
                 </p>
               </div>
             </div>
@@ -569,7 +569,7 @@ export const JodiPredictor = () => {
           <div className="space-y-2 pt-1 font-mono text-xs">
             {[
               `Isolating Open vs Close history across ${activeChart?.data?.length || 0} weeks...`,
-              'Updating Online Anti-Reversal Hedge, 20 signed lags & cold-drought guard...',
+              'Updating Online Anti-Reversal Hedge & 12 signed lag/cross/cut lifts...',
               'Ranking Top 5 Jodis, Open/Close Singles, +T/-T & Condition pairs...'
             ].map((label, idx) => {
               const done = scanStep > idx;

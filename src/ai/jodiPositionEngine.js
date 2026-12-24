@@ -5,15 +5,14 @@
 //   duplicate AnyPairDown/OCPairSum noise, copy-pasted Main Bazar equivalence, and
 //   hardcoded "Same Close" bonuses even on markets where Close actually anti-repeats.
 //   This engine keeps Open and Close strictly separated, runs a strictly causal
-//   Online Anti-Reversal Hedge over 6 smooth sub-models (Full, SlowEWMA, MedEWMA,
-//   FastEWMA, DayOfWeek, Markov) combined via Log-Linear Geometric Pooling, and
-//   applies 20 shrunk signed lag/cross/cut/weekly/diagonal lifts + 2 cold-drought lifts.
+//   Online Anti-Reversal Hedge over 5 position-strict sub-models (Full, Med150,
+//   Short35, DayOfWeek, Markov), and applies 12 shrunk signed lag/cross/cut/weekly lifts.
 
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 const RED_PAIR_CUT = { 0: 5, 1: 6, 2: 7, 3: 8, 4: 9, 5: 0, 6: 1, 7: 2, 8: 3, 9: 4 };
 
-export const HEDGE_SUBMODEL_LABELS = ['Full', 'SlowEWMA', 'MedEWMA', 'FastEWMA', 'DayOfWeek', 'Markov'];
-const HEDGE_BASE_WEIGHTS = [0.34, 0.16, 0.12, 0.06, 0.14, 0.18];
+export const HEDGE_SUBMODEL_LABELS = ['Full', 'Med150', 'Short35', 'DayOfWeek', 'Markov'];
+const HEDGE_BASE_WEIGHTS = [0.44, 0.16, 0.08, 0.14, 0.18];
 
 export const cutDigit = (d) => (d + 5) % 10;
 
@@ -186,20 +185,15 @@ export const computePositionStrictSingleProbs = ({
   let nOFull = 0;
   let nCFull = 0;
 
-  const ew1O = new Float64Array(10);
-  const ew1C = new Float64Array(10);
-  let nE1O = 0;
-  let nE1C = 0;
+  const oMed = new Float64Array(10);
+  const cMed = new Float64Array(10);
+  let nOMed = 0;
+  let nCMed = 0;
 
-  const ew2O = new Float64Array(10);
-  const ew2C = new Float64Array(10);
-  let nE2O = 0;
-  let nE2C = 0;
-
-  const ew3O = new Float64Array(10);
-  const ew3C = new Float64Array(10);
-  let nE3O = 0;
-  let nE3C = 0;
+  const oShort = new Float64Array(10);
+  const cShort = new Float64Array(10);
+  let nOShort = 0;
+  let nCShort = 0;
 
   const oDow = Array.from({ length: cols }, () => new Float64Array(10));
   const cDow = Array.from({ length: cols }, () => new Float64Array(10));
@@ -212,7 +206,7 @@ export const computePositionStrictSingleProbs = ({
   const jointOC = Array.from({ length: 10 }, () => new Float64Array(10));
   const oTot = new Float64Array(10);
 
-  // 20 scalar signed lag/cross/cut/weekly/diagonal counters + 2 cold-drought + sameDayEq
+  // 12 scalar signed lag/cross/cut/weekly counters + sameDayEq
   let oo1H = 0, oo1N = 0;
   let oo2H = 0, oo2N = 0;
   let cc1H = 0, cc1N = 0;
@@ -225,22 +219,10 @@ export const computePositionStrictSingleProbs = ({
   let wkCCH = 0, wkCCN = 0;
   let wkCOH = 0, wkCON = 0;
   let wkOCH = 0, wkOCN = 0;
-  let oo6H = 0, oo6N = 0;
-  let co6H = 0, co6N = 0;
-  let cc6H = 0, cc6N = 0;
-  let oc6H = 0, oc6N = 0;
-  let wk2OOH = 0, wk2OON = 0;
-  let wk2CCH = 0, wk2CCN = 0;
-  let diagLCC_H = 0, diagLCC_N = 0;
-  let diagRCC_H = 0, diagRCC_N = 0;
-  const lastSeenO = new Int32Array(10).fill(-1);
-  const lastSeenC = new Int32Array(10).fill(-1);
-  let coldOH = 0, coldON = 0;
-  let coldCH = 0, coldCN = 0;
   let sameDayEqH = 0, sameDayEqN = 0;
 
-  const wO = [1, 1, 1, 1, 1, 1];
-  const wC = [1, 1, 1, 1, 1, 1];
+  const wO = [1, 1, 1, 1, 1];
+  const wC = [1, 1, 1, 1, 1];
 
   const recentAudit = {
     n: 0,
@@ -253,15 +235,13 @@ export const computePositionStrictSingleProbs = ({
     lastDrawMissedBoth: false
   };
 
-  const buildSubModels = (colIdx, p1) => {
+  const buildSubModels = (colIdx, p1, p2) => {
     const oF = new Array(10);
     const cF = new Array(10);
-    const o1 = new Array(10);
-    const c1 = new Array(10);
-    const o2 = new Array(10);
-    const c2 = new Array(10);
-    const o3 = new Array(10);
-    const c3 = new Array(10);
+    const oM = new Array(10);
+    const cM = new Array(10);
+    const oS = new Array(10);
+    const cS = new Array(10);
     const oD = new Array(10);
     const cD = new Array(10);
     const oMk = new Array(10);
@@ -293,12 +273,10 @@ export const computePositionStrictSingleProbs = ({
     for (let d = 0; d < 10; d++) {
       oF[d] = (oFull[d] + 15) / (nOFull + 150);
       cF[d] = (cFull[d] + 15) / (nCFull + 150);
-      o1[d] = (ew1O[d] + 16) / (nE1O + 160);
-      c1[d] = (ew1C[d] + 16) / (nE1C + 160);
-      o2[d] = (ew2O[d] + 18) / (nE2O + 180);
-      c2[d] = (ew2C[d] + 18) / (nE2C + 180);
-      o3[d] = (ew3O[d] + 15) / (nE3O + 150);
-      c3[d] = (ew3C[d] + 15) / (nE3C + 150);
+      oM[d] = (oMed[d] + 18) / (nOMed + 180);
+      cM[d] = (cMed[d] + 18) / (nCMed + 180);
+      oS[d] = (oShort[d] + 15) / (nOShort + 150);
+      cS[d] = (cShort[d] + 15) / (nCShort + 150);
       oD[d] = (oDow[safeC][d] + 20) / (dOs + 200);
       cD[d] = (cDow[safeC][d] + 20) / (dCs + 200);
 
@@ -312,32 +290,26 @@ export const computePositionStrictSingleProbs = ({
     }
 
     return {
-      subsO: [oF, o1, o2, o3, oD, oMk],
-      subsC: [cF, c1, c2, c3, cD, cMk]
+      subsO: [oF, oM, oS, oD, oMk],
+      subsC: [cF, cM, cS, cD, cMk]
     };
   };
 
-  const applyLiftsAndCombine = (subsO, subsC, p1, p2, upCell, p6, up2, dl, dr, curIdx, recordReasons = false) => {
-    const sumWO = wO[0] + wO[1] + wO[2] + wO[3] + wO[4] + wO[5] || 1;
-    const sumWC = wC[0] + wC[1] + wC[2] + wC[3] + wC[4] + wC[5] || 1;
-    const effWO = new Array(6);
-    const effWC = new Array(6);
-    for (let m = 0; m < 6; m++) {
+  const applyLiftsAndCombine = (subsO, subsC, p1, p2, upCell, recordReasons = false) => {
+    const sumWO = wO[0] + wO[1] + wO[2] + wO[3] + wO[4] || 1;
+    const sumWC = wC[0] + wC[1] + wC[2] + wC[3] + wC[4] || 1;
+    const effWO = new Array(5);
+    const effWC = new Array(5);
+    const pO = new Array(10).fill(0);
+    const pC = new Array(10).fill(0);
+
+    for (let m = 0; m < 5; m++) {
       effWO[m] = 0.55 * HEDGE_BASE_WEIGHTS[m] + 0.45 * (wO[m] / sumWO);
       effWC[m] = 0.55 * HEDGE_BASE_WEIGHTS[m] + 0.45 * (wC[m] / sumWC);
-    }
-
-    const pO = new Array(10);
-    const pC = new Array(10);
-    for (let d = 0; d < 10; d++) {
-      let logO = 0;
-      let logC = 0;
-      for (let m = 0; m < 6; m++) {
-        logO += effWO[m] * Math.log(Math.max(1e-6, subsO[m][d]));
-        logC += effWC[m] * Math.log(Math.max(1e-6, subsC[m][d]));
+      for (let d = 0; d < 10; d++) {
+        pO[d] += effWO[m] * subsO[m][d];
+        pC[d] += effWC[m] * subsC[m][d];
       }
-      pO[d] = Math.exp(logO);
-      pC[d] = Math.exp(logC);
     }
 
     const oo1Lift = shrinkLift(oo1H, oo1N, 22, 0.72, 1.45);
@@ -354,17 +326,6 @@ export const computePositionStrictSingleProbs = ({
     const wkCOLift = shrinkLift(wkCOH, wkCON, 28, 0.80, 1.25);
     const wkCCLift = shrinkLift(wkCCH, wkCCN, 28, 0.80, 1.30);
     const wkOCLift = shrinkLift(wkOCH, wkOCN, 28, 0.80, 1.25);
-
-    const oo6Lift = shrinkLift(oo6H, oo6N, 75, 0.86, 1.16);
-    const co6Lift = shrinkLift(co6H, co6N, 75, 0.86, 1.16);
-    const cc6Lift = shrinkLift(cc6H, cc6N, 75, 0.86, 1.16);
-    const oc6Lift = shrinkLift(oc6H, oc6N, 75, 0.86, 1.16);
-    const wk2OOLift = shrinkLift(wk2OOH, wk2OON, 75, 0.86, 1.18);
-    const wk2CCLift = shrinkLift(wk2CCH, wk2CCN, 75, 0.86, 1.18);
-    const diagLCCLift = shrinkLift(diagLCC_H, diagLCC_N, 75, 0.86, 1.16);
-    const diagRCCLift = shrinkLift(diagRCC_H, diagRCC_N, 75, 0.86, 1.16);
-    const coldOLift = shrinkLift(coldOH, coldON, 100, 0.86, 1.15);
-    const coldCLift = shrinkLift(coldCH, coldCN, 100, 0.86, 1.15);
 
     const openReasons = Array.from({ length: 10 }, () => ({}));
     const closeReasons = Array.from({ length: 10 }, () => ({}));
@@ -419,68 +380,6 @@ export const computePositionStrictSingleProbs = ({
         }
       }
     }
-    if (p6) {
-      if (p6.o !== null && p6.o !== undefined) {
-        pO[p6.o] *= oo6Lift;
-        pC[p6.o] *= oc6Lift;
-        if (recordReasons) {
-          if (oo6Lift > 1.03) addReason(openReasons, p6.o, `Lag-6 Open ${p6.o}→O (×${oo6Lift.toFixed(2)})`, (oo6Lift - 1) * 25);
-          if (oc6Lift > 1.03) addReason(closeReasons, p6.o, `Lag-6 Open ${p6.o}→C (×${oc6Lift.toFixed(2)})`, (oc6Lift - 1) * 25);
-        }
-      }
-      if (p6.cl !== null && p6.cl !== undefined) {
-        pO[p6.cl] *= co6Lift;
-        pC[p6.cl] *= cc6Lift;
-        if (recordReasons) {
-          if (co6Lift > 1.03) addReason(openReasons, p6.cl, `Lag-6 Close ${p6.cl}→O (×${co6Lift.toFixed(2)})`, (co6Lift - 1) * 25);
-          if (cc6Lift > 1.03) addReason(closeReasons, p6.cl, `Lag-6 Close ${p6.cl}→C (×${cc6Lift.toFixed(2)})`, (cc6Lift - 1) * 25);
-        }
-      }
-    }
-    if (up2) {
-      if (up2.o !== null && up2.o !== undefined) {
-        pO[up2.o] *= wk2OOLift;
-        if (recordReasons && wk2OOLift > 1.03) {
-          addReason(openReasons, up2.o, `2-Wk Open ${up2.o}→O (×${wk2OOLift.toFixed(2)})`, (wk2OOLift - 1) * 25);
-        }
-      }
-      if (up2.cl !== null && up2.cl !== undefined) {
-        pC[up2.cl] *= wk2CCLift;
-        if (recordReasons && wk2CCLift > 1.03) {
-          addReason(closeReasons, up2.cl, `2-Wk Close ${up2.cl}→C (×${wk2CCLift.toFixed(2)})`, (wk2CCLift - 1) * 25);
-        }
-      }
-    }
-    if (dl && dl.cl !== null && dl.cl !== undefined) {
-      pC[dl.cl] *= diagLCCLift;
-      if (recordReasons && diagLCCLift > 1.03) {
-        addReason(closeReasons, dl.cl, `Diag-L Close ${dl.cl}→C (×${diagLCCLift.toFixed(2)})`, (diagLCCLift - 1) * 22);
-      }
-    }
-    if (dr && dr.cl !== null && dr.cl !== undefined) {
-      pC[dr.cl] *= diagRCCLift;
-      if (recordReasons && diagRCCLift > 1.03) {
-        addReason(closeReasons, dr.cl, `Diag-R Close ${dr.cl}→C (×${diagRCCLift.toFixed(2)})`, (diagRCCLift - 1) * 22);
-      }
-    }
-    if (curIdx >= 60) {
-      for (let d = 0; d < 10; d++) {
-        const gO = lastSeenO[d] >= 0 ? curIdx - lastSeenO[d] : 20;
-        if (gO >= 17) {
-          pO[d] *= coldOLift;
-          if (recordReasons && coldOLift > 1.02) {
-            addReason(openReasons, d, `17d+ Cold Drought (${gO}d, ×${coldOLift.toFixed(2)})`, (coldOLift - 1) * 25);
-          }
-        }
-        const gC = lastSeenC[d] >= 0 ? curIdx - lastSeenC[d] : 20;
-        if (gC >= 17) {
-          pC[d] *= coldCLift;
-          if (recordReasons && coldCLift > 1.02) {
-            addReason(closeReasons, d, `17d+ Cold Drought (${gC}d, ×${coldCLift.toFixed(2)})`, (coldCLift - 1) * 25);
-          }
-        }
-      }
-    }
 
     return {
       probO: normalize10(pO),
@@ -490,10 +389,7 @@ export const computePositionStrictSingleProbs = ({
       lifts: {
         oo1Lift, oo2Lift, co1Lift, cutOOLift,
         cc1Lift, cc2Lift, oc1Lift, cutCCLift,
-        wkOOLift, wkCOLift, wkCCLift, wkOCLift,
-        oo6Lift, co6Lift, cc6Lift, oc6Lift,
-        wk2OOLift, wk2CCLift, diagLCCLift, diagRCCLift,
-        coldOLift, coldCLift
+        wkOOLift, wkCOLift, wkCCLift, wkOCLift
       },
       openReasons,
       closeReasons
@@ -506,24 +402,17 @@ export const computePositionStrictSingleProbs = ({
 
   for (let i = 0; i < nHist; i++) {
     const cur = history[i];
-    const p1 = i >= 1 ? history[i - 1] : null;
-    const p2 = i >= 2 ? history[i - 2] : null;
-    const p6 = i >= 6 ? history[i - 6] : null;
-    const upIdx = byRC.get(`${cur.r - 1},${cur.c}`);
-    const up = upIdx !== undefined ? history[upIdx] : null;
-    const up2Idx = byRC.get(`${cur.r - 2},${cur.c}`);
-    const up2 = up2Idx !== undefined ? history[up2Idx] : null;
-    const dlIdx = byRC.get(`${cur.r - 1},${cur.c - 1}`);
-    const dl = dlIdx !== undefined ? history[dlIdx] : null;
-    const drIdx = byRC.get(`${cur.r - 1},${cur.c + 1}`);
-    const dr = drIdx !== undefined ? history[drIdx] : null;
 
     // Strictly causal Online Anti-Reversal Hedge step BEFORE updating accumulators with cur
     if (i >= hedgeStart && cur.o !== null && cur.cl !== null) {
-      const { subsO, subsC } = buildSubModels(cur.c, p1);
+      const p1 = history[i - 1];
+      const p2 = history[i - 2];
+      const { subsO, subsC } = buildSubModels(cur.c, p1, p2);
 
       if (i >= auditStart) {
-        const { probO: aO, probC: aC } = applyLiftsAndCombine(subsO, subsC, p1, p2, up, p6, up2, dl, dr, i, false);
+        const upIdxA = byRC.get(`${cur.r - 1},${cur.c}`);
+        const upA = upIdxA !== undefined ? history[upIdxA] : null;
+        const { probO: aO, probC: aC } = applyLiftsAndCombine(subsO, subsC, p1, p2, upA, false);
         const topO3 = top3Indices(aO);
         const topC3 = top3Indices(aC);
         const oh = topO3.includes(cur.o);
@@ -538,77 +427,51 @@ export const computePositionStrictSingleProbs = ({
         if (i === nHist - 1) recentAudit.lastDrawMissedBoth = !oh && !ch;
       }
 
-      let sumWO = 0;
-      let sumWC = 0;
-      for (let m = 0; m < 6; m++) {
+      for (let m = 0; m < 5; m++) {
         const dirO = Math.log(Math.max(0.02, subsO[m][cur.o]));
         const revO = Math.log(Math.max(0.02, subsO[m][cur.cl]));
         const dirC = Math.log(Math.max(0.02, subsC[m][cur.cl]));
         const revC = Math.log(Math.max(0.02, subsC[m][cur.o]));
         wO[m] = Math.pow(wO[m], 0.985) * Math.exp(eta * (dirO + 0.15 * (dirO - revO)));
         wC[m] = Math.pow(wC[m], 0.985) * Math.exp(eta * (dirC + 0.15 * (dirC - revC)));
-        sumWO += wO[m];
-        sumWC += wC[m];
       }
-      const meanO = sumWO / 6 || 1;
-      const meanC = sumWC / 6 || 1;
-      for (let m = 0; m < 6; m++) {
+      const meanO = (wO[0] + wO[1] + wO[2] + wO[3] + wO[4]) / 5 || 1;
+      const meanC = (wC[0] + wC[1] + wC[2] + wC[3] + wC[4]) / 5 || 1;
+      for (let m = 0; m < 5; m++) {
         wO[m] /= meanO;
         wC[m] /= meanC;
       }
     }
-
-    // Update long-drought cold digit counters BEFORE updating lastSeen with cur
-    if (i >= 20) {
-      for (let d = 0; d < 10; d++) {
-        const gO = lastSeenO[d] >= 0 ? i - lastSeenO[d] : 20;
-        if (gO >= 17 && cur.o !== null) {
-          coldON++;
-          if (cur.o === d) coldOH++;
-        }
-        const gC = lastSeenC[d] >= 0 ? i - lastSeenC[d] : 20;
-        if (gC >= 17 && cur.cl !== null) {
-          coldCN++;
-          if (cur.cl === d) coldCH++;
-        }
-      }
-    }
-    if (cur.o !== null) lastSeenO[cur.o] = i;
-    if (cur.cl !== null) lastSeenC[cur.cl] = i;
 
     // Update strictly causal running accumulators with cur
     const safeC = Math.max(0, Math.min(cols - 1, cur.c));
     if (cur.o !== null) {
       oFull[cur.o]++;
       nOFull++;
-      for (let d = 0; d < 10; d++) {
-        ew1O[d] *= 0.996;
-        ew2O[d] *= 0.988;
-        ew3O[d] *= 0.955;
-      }
-      nE1O = nE1O * 0.996 + 1;
-      nE2O = nE2O * 0.988 + 1;
-      nE3O = nE3O * 0.955 + 1;
-      ew1O[cur.o] += 1;
-      ew2O[cur.o] += 1;
-      ew3O[cur.o] += 1;
+      oMed[cur.o]++;
+      nOMed++;
+      oShort[cur.o]++;
+      nOShort++;
       oDow[safeC][cur.o]++;
     }
     if (cur.cl !== null) {
       cFull[cur.cl]++;
       nCFull++;
-      for (let d = 0; d < 10; d++) {
-        ew1C[d] *= 0.996;
-        ew2C[d] *= 0.988;
-        ew3C[d] *= 0.955;
-      }
-      nE1C = nE1C * 0.996 + 1;
-      nE2C = nE2C * 0.988 + 1;
-      nE3C = nE3C * 0.955 + 1;
-      ew1C[cur.cl] += 1;
-      ew2C[cur.cl] += 1;
-      ew3C[cur.cl] += 1;
+      cMed[cur.cl]++;
+      nCMed++;
+      cShort[cur.cl]++;
+      nCShort++;
       cDow[safeC][cur.cl]++;
+    }
+    if (i >= 150) {
+      const old150 = history[i - 150];
+      if (old150.o !== null) { oMed[old150.o]--; nOMed--; }
+      if (old150.cl !== null) { cMed[old150.cl]--; nCMed--; }
+    }
+    if (i >= 35) {
+      const old35 = history[i - 35];
+      if (old35.o !== null) { oShort[old35.o]--; nOShort--; }
+      if (old35.cl !== null) { cShort[old35.cl]--; nCShort--; }
     }
     if (cur.o !== null && cur.cl !== null) {
       jointOC[cur.o][cur.cl]++;
@@ -616,7 +479,8 @@ export const computePositionStrictSingleProbs = ({
       sameDayEqN++;
       if (cur.o === cur.cl) sameDayEqH++;
     }
-    if (p1) {
+    if (i >= 1) {
+      const p1 = history[i - 1];
       if (p1.o !== null && cur.o !== null) {
         ooM[p1.o][cur.o]++;
         oo1N++; if (cur.o === p1.o) oo1H++;
@@ -636,7 +500,8 @@ export const computePositionStrictSingleProbs = ({
         oc1N++; if (cur.cl === p1.o) oc1H++;
       }
     }
-    if (p2) {
+    if (i >= 2) {
+      const p2 = history[i - 2];
       if (p2.o !== null && cur.o !== null) {
         oo2N++; if (cur.o === p2.o) oo2H++;
       }
@@ -644,51 +509,22 @@ export const computePositionStrictSingleProbs = ({
         cc2N++; if (cur.cl === p2.cl) cc2H++;
       }
     }
-    if (p6) {
-      if (p6.o !== null && cur.o !== null) {
-        oo6N++; if (cur.o === p6.o) oo6H++;
-      }
-      if (p6.cl !== null && cur.o !== null) {
-        co6N++; if (cur.o === p6.cl) co6H++;
-      }
-      if (p6.cl !== null && cur.cl !== null) {
-        cc6N++; if (cur.cl === p6.cl) cc6H++;
-      }
-      if (p6.o !== null && cur.cl !== null) {
-        oc6N++; if (cur.cl === p6.o) oc6H++;
-      }
-    }
-    if (up) {
+    const upIdx = byRC.get(`${cur.r - 1},${cur.c}`);
+    if (upIdx !== undefined) {
+      const up = history[upIdx];
       if (up.o !== null && cur.o !== null) { wkOON++; if (cur.o === up.o) wkOOH++; }
       if (up.cl !== null && cur.cl !== null) { wkCCN++; if (cur.cl === up.cl) wkCCH++; }
       if (up.cl !== null && cur.o !== null) { wkCON++; if (cur.o === up.cl) wkCOH++; }
       if (up.o !== null && cur.cl !== null) { wkOCN++; if (cur.cl === up.o) wkOCH++; }
     }
-    if (up2) {
-      if (up2.o !== null && cur.o !== null) { wk2OON++; if (cur.o === up2.o) wk2OOH++; }
-      if (up2.cl !== null && cur.cl !== null) { wk2CCN++; if (cur.cl === up2.cl) wk2CCH++; }
-    }
-    if (dl && dl.cl !== null && cur.cl !== null) {
-      diagLCC_N++; if (cur.cl === dl.cl) diagLCC_H++;
-    }
-    if (dr && dr.cl !== null && cur.cl !== null) {
-      diagRCC_N++; if (cur.cl === dr.cl) diagRCC_H++;
-    }
   }
 
   const lastCell = nHist > 0 ? history[nHist - 1] : null;
   const prev2Cell = nHist > 1 ? history[nHist - 2] : null;
-  const prev6Cell = nHist > 5 ? history[nHist - 6] : null;
   const upTargetIdx = byRC.get(`${targetRowIdx - 1},${clampedTargetCol}`);
   const upCell = upTargetIdx !== undefined ? history[upTargetIdx] : null;
-  const up2TargetIdx = byRC.get(`${targetRowIdx - 2},${clampedTargetCol}`);
-  const up2Cell = up2TargetIdx !== undefined ? history[up2TargetIdx] : null;
-  const dlTargetIdx = byRC.get(`${targetRowIdx - 1},${clampedTargetCol - 1}`);
-  const dlCell = dlTargetIdx !== undefined ? history[dlTargetIdx] : null;
-  const drTargetIdx = byRC.get(`${targetRowIdx - 1},${clampedTargetCol + 1}`);
-  const drCell = drTargetIdx !== undefined ? history[drTargetIdx] : null;
 
-  const { subsO, subsC } = buildSubModels(clampedTargetCol, lastCell);
+  const { subsO, subsC } = buildSubModels(clampedTargetCol, lastCell, prev2Cell);
   const baseOpenP = subsO[0];
   const baseCloseP = subsC[0];
   const {
@@ -699,7 +535,7 @@ export const computePositionStrictSingleProbs = ({
     lifts,
     openReasons,
     closeReasons
-  } = applyLiftsAndCombine(subsO, subsC, lastCell, prev2Cell, upCell, prev6Cell, up2Cell, dlCell, drCell, nHist, true);
+  } = applyLiftsAndCombine(subsO, subsC, lastCell, prev2Cell, upCell, true);
 
   // Add DoW affinity notes for top reason traces
   let dOsTarget = 0, dCsTarget = 0;
@@ -731,7 +567,7 @@ export const computePositionStrictSingleProbs = ({
 
   let topOpenIdx = 0;
   let topCloseIdx = 0;
-  for (let m = 1; m < 6; m++) {
+  for (let m = 1; m < 5; m++) {
     if (effWO[m] > effWO[topOpenIdx]) topOpenIdx = m;
     if (effWC[m] > effWC[topCloseIdx]) topCloseIdx = m;
   }
@@ -1023,9 +859,8 @@ export const computePositionStrictJodiPrediction = ({
 
   const auditNotes = [
     `Auto-Learned Last Draw: ${lastCell?.v || '--'} (${COL_HEADERS[lastCell?.c] || `Col ${(lastCell?.c || 0) + 1}`}) → Predicting Week #${targetRowIdx + 1}, ${colHeaderDisplay}`,
-    `6-Model Log-Pool Hedge: Leading Open=${hedgeWeights.topOpenModel} | Close=${hedgeWeights.topCloseModel} (strictly isolated Open vs Close)`,
+    `Anti-Reversal Hedge Leading Models: Open=${hedgeWeights.topOpenModel} | Close=${hedgeWeights.topCloseModel} (strictly isolated Open vs Close)`,
     `Position Lifts: O→O ${lifts.oo1Lift.toFixed(2)}x (2d ${lifts.oo2Lift.toFixed(2)}x) | C→O ${lifts.co1Lift.toFixed(2)}x | C→C ${lifts.cc1Lift.toFixed(2)}x (2d ${lifts.cc2Lift.toFixed(2)}x) | O→C ${lifts.oc1Lift.toFixed(2)}x | EqDouble ${sameDayEqLift.toFixed(2)}x`,
-    `Extended Lifts: Lag6 (${lifts.oo6Lift.toFixed(2)}/${lifts.co6Lift.toFixed(2)}/${lifts.cc6Lift.toFixed(2)}/${lifts.oc6Lift.toFixed(2)}) | Wk2 (${lifts.wk2OOLift.toFixed(2)}/${lifts.wk2CCLift.toFixed(2)}) | DiagC (${lifts.diagLCCLift.toFixed(2)}/${lifts.diagRCCLift.toFixed(2)}) | Cold17+ (O ${lifts.coldOLift.toFixed(2)}x / C ${lifts.coldCLift.toFixed(2)}x)`,
     `Last 20 Draws Position Health: Any3=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}% | O→O ${recentAudit.openDirect} vs O→C ${recentAudit.openRev} | C→C ${recentAudit.closeDirect} vs C→O ${recentAudit.closeRev}`,
     `Condition & Totals: Top Cond ${topConditionPairs[0]?.condPair} (${topConditionPairs[0]?.jodis.join('/')}) | +Total ${topPlusTotals[0]?.digit} (${topPlusTotals[0]?.prob}%) | -Total ${topMinusTotals[0]?.digit} (${topMinusTotals[0]?.prob}%)`
   ];
