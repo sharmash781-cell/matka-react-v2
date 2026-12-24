@@ -273,9 +273,9 @@ export const JodiPredictor = () => {
       '',
       `TOP #1 JODI: ${r.top1.jodi} (O:${r.top1.open} C:${r.top1.close} | +T:${r.top1.plusTotal} -T:${r.top1.minusTotal} CN:${r.top1.condPair})`,
       `TOP 5 JODIS: ${r.top5.map((x) => x.jodi).join(', ')}`,
-      `OPEN (TOP 3): ${r.topOpens.map((x) => x.digit).join(', ')}`,
-      `CLOSE (TOP 3): ${r.topCloses.map((x) => x.digit).join(', ')}`,
-      `OTC (4-DIGIT): ${r.otc4PoolDigits.join(', ')}`,
+      `OPEN (TOP 3 • 2 Mains + 1 Cut): ${r.topOpens.map((x) => x.role === 'CUT' ? `${x.digit}[cut ${x.pairWith}]` : x.digit).join(', ')}`,
+      `CLOSE (TOP 3 • 2 Mains + 1 Cut): ${r.topCloses.map((x) => x.role === 'CUT' ? `${x.digit}[cut ${x.pairWith}]` : x.digit).join(', ')}`,
+      `TOP TOTALS (+T): ${(r.topPlusTotals || []).slice(0, 3).map((x) => x.digit).join(', ')}`,
       `CONDITION (CN-C): ${(r.topConditionPairs || []).slice(0, 2).map((x) => `${x.condPair} (${x.jodis.join('/')})`).join(', ')}`,
       `PLUS TOTAL (+T): ${(r.topPlusTotals || []).slice(0, 2).map((x) => x.digit).join(', ')} | MINUS TOTAL (-T): ${(r.topMinusTotals || []).slice(0, 2).map((x) => x.digit).join(', ')}`
     ];
@@ -290,7 +290,9 @@ export const JodiPredictor = () => {
   const maxCols = activeChart?.cols || 7;
   const colLabel = COL_HEADERS[Math.max(0, Math.min(COL_HEADERS.length - 1, (parseInt(targetCol, 10) || 1) - 1))];
   const audit = predictionResult?.recentAudit || null;
-  const directAnyPct = audit?.n ? Math.round((100 * audit.anyDirect) / audit.n) : 0;
+  const directAnyPass = audit?.anyDirect || 0;
+  const directAnyFail = Math.max(0, (audit?.n || 0) - directAnyPass);
+  const directAnyPct = audit?.n ? Math.round((100 * directAnyPass) / audit.n) : 0;
 
   return (
     <div className="space-y-4 max-w-6xl mx-auto pb-8 font-poppins">
@@ -757,7 +759,7 @@ export const JodiPredictor = () => {
               </div>
             </div>
 
-            {/* Position Health (Last 20 Draws) */}
+            {/* Position Health (Last 100 Draws) */}
             <div className="glass-panel p-3.5 rounded-2xl border border-sky-500/35 bg-slate-950/60 space-y-2">
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[10px] font-black uppercase tracking-wider text-sky-300">Position Health</span>
@@ -765,8 +767,10 @@ export const JodiPredictor = () => {
               </div>
               <div className="space-y-1 font-mono text-[10px]">
                 <div className="bg-slate-900/85 border border-slate-800 rounded-lg px-2 py-1 flex items-center justify-between">
-                  <span className="text-slate-400">Direct Any-3:</span>
-                  <span className={`font-black ${directAnyPct >= 50 ? 'text-emerald-300' : 'text-amber-300'}`}>{directAnyPct}%</span>
+                  <span className="text-slate-400">Strict-3:</span>
+                  <span className={`font-black ${directAnyPct >= 55 ? 'text-emerald-300' : directAnyPct >= 50 ? 'text-amber-300' : 'text-rose-300'}`}>
+                    {directAnyPct}% ({directAnyPass}P/{directAnyFail}F)
+                  </span>
                 </div>
                 <div className="bg-slate-900/85 border border-slate-800 rounded-lg px-2 py-1 flex items-center justify-between gap-1">
                   <span className="text-emerald-300">O→O {audit?.openDirect || 0}/{audit?.openRev || 0}</span>
@@ -779,18 +783,38 @@ export const JodiPredictor = () => {
             </div>
           </div>
 
-          {/* OPEN (TOP 3), CLOSE (TOP 3), AND 4-DIGIT OTC */}
+          {/* OPEN (TOP 3), CLOSE (TOP 3), AND CUT-PAIR OTC POOL */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="glass-panel p-4 rounded-2xl border border-emerald-500/30 space-y-2.5">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-black uppercase tracking-wider text-emerald-400">Open (Top 3)</h3>
-                <span className="text-[9px] font-mono text-slate-400">Position-locked</span>
+                <span className="text-[9px] font-mono text-emerald-300/90">2 Mains + 1 Cut</span>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {predictionResult.topOpens.map((item) => (
-                  <div key={`o_${item.digit}`} className="bg-emerald-950/35 border border-emerald-500/30 rounded-xl py-2.5 text-center font-mono">
-                    <span className="block text-2xl font-black text-emerald-300 leading-tight">{item.digit}</span>
+                  <div
+                    key={`o_${item.digit}`}
+                    className={`rounded-xl py-2.5 text-center font-mono border ${
+                      item.role === 'CUT'
+                        ? 'bg-amber-950/35 border-amber-500/40'
+                        : 'bg-emerald-950/35 border-emerald-500/30'
+                    }`}
+                  >
+                    <span className={`block text-2xl font-black leading-tight ${item.role === 'CUT' ? 'text-amber-200' : 'text-emerald-300'}`}>{item.digit}</span>
                     <span className="block text-[9px] text-slate-400 mt-0.5">{item.prob}%</span>
+                    <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[8px] font-black tracking-wide ${
+                      item.role === 'CUT'
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                        : item.pairWith !== null && item.pairWith !== undefined
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        : 'bg-slate-900 text-slate-400 border border-slate-700'
+                    }`}>
+                      {item.role === 'CUT'
+                        ? `CUT ${item.pairWith}`
+                        : item.pairWith !== null && item.pairWith !== undefined
+                        ? `PAIR ${item.pairWith}`
+                        : 'MAIN'}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -799,13 +823,33 @@ export const JodiPredictor = () => {
             <div className="glass-panel p-4 rounded-2xl border border-blue-500/30 space-y-2.5">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-black uppercase tracking-wider text-blue-400">Close (Top 3)</h3>
-                <span className="text-[9px] font-mono text-slate-400">Position-locked</span>
+                <span className="text-[9px] font-mono text-blue-300/90">2 Mains + 1 Cut</span>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {predictionResult.topCloses.map((item) => (
-                  <div key={`c_${item.digit}`} className="bg-blue-950/35 border border-blue-500/30 rounded-xl py-2.5 text-center font-mono">
-                    <span className="block text-2xl font-black text-blue-300 leading-tight">{item.digit}</span>
+                  <div
+                    key={`c_${item.digit}`}
+                    className={`rounded-xl py-2.5 text-center font-mono border ${
+                      item.role === 'CUT'
+                        ? 'bg-amber-950/35 border-amber-500/40'
+                        : 'bg-blue-950/35 border-blue-500/30'
+                    }`}
+                  >
+                    <span className={`block text-2xl font-black leading-tight ${item.role === 'CUT' ? 'text-amber-200' : 'text-blue-300'}`}>{item.digit}</span>
                     <span className="block text-[9px] text-slate-400 mt-0.5">{item.prob}%</span>
+                    <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[8px] font-black tracking-wide ${
+                      item.role === 'CUT'
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                        : item.pairWith !== null && item.pairWith !== undefined
+                        ? 'bg-blue-500/15 text-blue-300 border border-blue-500/30'
+                        : 'bg-slate-900 text-slate-400 border border-slate-700'
+                    }`}>
+                      {item.role === 'CUT'
+                        ? `CUT ${item.pairWith}`
+                        : item.pairWith !== null && item.pairWith !== undefined
+                        ? `PAIR ${item.pairWith}`
+                        : 'MAIN'}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -813,14 +857,28 @@ export const JodiPredictor = () => {
 
             <div className="glass-panel p-4 rounded-2xl border border-amber-500/30 space-y-2.5">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">4-Digit OTC Pool</h3>
-                <span className="text-[9px] font-mono text-slate-400">Open or Close</span>
+                <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">Top Totals (Top 3)</h3>
+                <span className="text-[9px] font-mono text-amber-300/90">(O+C)%10</span>
               </div>
-              <div className="grid grid-cols-4 gap-2">
-                {predictionResult.otc4PoolDigits.map((d) => (
-                  <div key={`otc_${d}`} className="bg-amber-950/35 border border-amber-500/35 rounded-xl py-2.5 text-center font-mono">
-                    <span className="block text-2xl font-black text-amber-200 leading-tight">{d}</span>
-                    <span className="block text-[9px] text-slate-400 mt-0.5">OTC</span>
+              <div className="grid grid-cols-3 gap-2">
+                {(predictionResult.topPlusTotals || []).slice(0, 3).map((item, idx) => (
+                  <div
+                    key={`tt_${item.digit}`}
+                    className={`rounded-xl py-2.5 text-center font-mono border ${
+                      idx === 0
+                        ? 'bg-amber-900/45 border-amber-400/60 shadow-md shadow-amber-950/40'
+                        : 'bg-amber-950/35 border-amber-500/30'
+                    }`}
+                  >
+                    <span className={`block text-2xl font-black leading-tight ${idx === 0 ? 'text-amber-200' : 'text-amber-300'}`}>{item.digit}</span>
+                    <span className="block text-[9px] text-slate-400 mt-0.5">{item.prob}%</span>
+                    <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[8px] font-black tracking-wide ${
+                      idx === 0
+                        ? 'bg-amber-500/20 text-amber-200 border border-amber-400/45'
+                        : 'bg-slate-900/90 text-amber-300/80 border border-amber-500/25'
+                    }`}>
+                      CUT {(item.digit + 5) % 10}
+                    </span>
                   </div>
                 ))}
               </div>

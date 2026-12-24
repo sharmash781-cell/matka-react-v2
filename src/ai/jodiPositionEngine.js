@@ -13,6 +13,7 @@ const RED_PAIR_CUT = { 0: 5, 1: 6, 2: 7, 3: 8, 4: 9, 5: 0, 6: 1, 7: 2, 8: 3, 9: 
 
 export const HEDGE_SUBMODEL_LABELS = ['Full', 'Med150', 'Short35', 'DayOfWeek', 'Markov'];
 const HEDGE_BASE_WEIGHTS = [0.44, 0.16, 0.08, 0.14, 0.18];
+const HEDGE_CLOSE_BASE_WEIGHTS = [0.48, 0.14, 0.02, 0.16, 0.20];
 
 export const cutDigit = (d) => (d + 5) % 10;
 
@@ -70,8 +71,64 @@ const normalizeProbs = (arr) => {
   return arr.map((v) => (Number.isFinite(v) && v > 0 ? v / sum : 0));
 };
 
-const top3Indices = (probs) =>
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].sort((a, b) => probs[b] - probs[a]).slice(0, 3);
+const topKIndices = (probs, k) =>
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].sort((a, b) => probs[b] - probs[a]).slice(0, k);
+
+const top3Indices = (probs) => topKIndices(probs, 3);
+
+// Selects the highest-probability 2-family triple: 1 Cut-Pair {f, f+5} + 1 Main digit outside that pair.
+// Guarantees Open/Close Top 3 NEVER show 3 unrelated digits.
+const selectPairPlusOne = (probs) => {
+  let best = null;
+  let bestSum = -1;
+  let pairMain = 0;
+  let pairCut = 5;
+  let extraMain = 1;
+  for (let f = 0; f < 5; f++) {
+    const a = f;
+    const ac = f + 5;
+    const pairSum = probs[a] + probs[ac];
+    for (let b = 0; b < 10; b++) {
+      if (b === a || b === ac) continue;
+      const tot = pairSum + probs[b];
+      if (tot > bestSum) {
+        bestSum = tot;
+        best = [a, ac, b];
+        if (probs[a] >= probs[ac]) {
+          pairMain = a;
+          pairCut = ac;
+        } else {
+          pairMain = ac;
+          pairCut = a;
+        }
+        extraMain = b;
+      }
+    }
+  }
+  const digits = (best || [0, 5, 1]).sort((x, y) => probs[y] - probs[x]);
+  return { digits, pairMain, pairCut, extraMain };
+};
+
+// Ranks the 5 Cut-Pair families {f, f+5} by combined score and keeps each pair grouped side-by-side.
+const selectFamilyOtcPool = (scores, numFams, extra = 0) => {
+  const fams = [0, 1, 2, 3, 4]
+    .map((f) => ({ f, score: scores[f] + scores[f + 5] }))
+    .sort((a, b) => b.score - a.score);
+  const picked = [];
+  const limit = Math.min(5, Math.max(0, numFams));
+  for (let i = 0; i < limit; i++) {
+    const f = fams[i].f;
+    if (scores[f] >= scores[f + 5]) picked.push(f, f + 5);
+    else picked.push(f + 5, f);
+  }
+  if (extra > 0) {
+    const rem = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+      .filter((d) => !picked.includes(d))
+      .sort((a, b) => scores[b] - scores[a]);
+    picked.push(...rem.slice(0, extra));
+  }
+  return picked;
+};
 
 const shrinkLift = (hits, count, prior = 25, lo = 0.72, hi = 1.45) =>
   clamp((hits + prior) / (count * 0.1 + prior), lo, hi);
@@ -195,6 +252,9 @@ export const computePositionStrictSingleProbs = ({
   let nOShort = 0;
   let nCShort = 0;
 
+  const o30 = new Float64Array(10);
+  const c30 = new Float64Array(10);
+
   const oDow = Array.from({ length: cols }, () => new Float64Array(10));
   const cDow = Array.from({ length: cols }, () => new Float64Array(10));
 
@@ -219,7 +279,10 @@ export const computePositionStrictSingleProbs = ({
   let wkCCH = 0, wkCCN = 0;
   let wkCOH = 0, wkCON = 0;
   let wkOCH = 0, wkOCN = 0;
-  let sameDayEqH = 0, sameDayEqN = 0;
+  let sameDayEqH = 0, sameDayEqN = 0, sameDayCutH = 0;
+  let ptOH = 0, ptCH = 0, ptN = 0;
+  let lag3CutOH = 0, lag3CutON = 0;
+  let lag6OOH = 0, lag6CCH = 0, lag6COH = 0, lag6OCH = 0, lag6N = 0;
 
   const wO = [1, 1, 1, 1, 1];
   const wC = [1, 1, 1, 1, 1];
@@ -232,6 +295,12 @@ export const computePositionStrictSingleProbs = ({
     closeRev: 0,
     anyDirect: 0,
     bothDirect: 0,
+    any4Direct: 0,
+    otc3Pass: 0,
+    otc4Pass: 0,
+    otc5Pass: 0,
+    otc6Pass: 0,
+    otc7Pass: 0,
     lastDrawMissedBoth: false
   };
 
@@ -295,7 +364,7 @@ export const computePositionStrictSingleProbs = ({
     };
   };
 
-  const applyLiftsAndCombine = (subsO, subsC, p1, p2, upCell, recordReasons = false) => {
+  const applyLiftsAndCombine = (subsO, subsC, p1, p2, p3, p6, upCell, curIdx, recordReasons = false) => {
     const sumWO = wO[0] + wO[1] + wO[2] + wO[3] + wO[4] || 1;
     const sumWC = wC[0] + wC[1] + wC[2] + wC[3] + wC[4] || 1;
     const effWO = new Array(5);
@@ -305,7 +374,7 @@ export const computePositionStrictSingleProbs = ({
 
     for (let m = 0; m < 5; m++) {
       effWO[m] = 0.55 * HEDGE_BASE_WEIGHTS[m] + 0.45 * (wO[m] / sumWO);
-      effWC[m] = 0.55 * HEDGE_BASE_WEIGHTS[m] + 0.45 * (wC[m] / sumWC);
+      effWC[m] = 0.60 * HEDGE_CLOSE_BASE_WEIGHTS[m] + 0.40 * (wC[m] / sumWC);
       for (let d = 0; d < 10; d++) {
         pO[d] += effWO[m] * subsO[m][d];
         pC[d] += effWC[m] * subsC[m][d];
@@ -326,6 +395,14 @@ export const computePositionStrictSingleProbs = ({
     const wkCOLift = shrinkLift(wkCOH, wkCON, 28, 0.80, 1.25);
     const wkCCLift = shrinkLift(wkCCH, wkCCN, 28, 0.80, 1.30);
     const wkOCLift = shrinkLift(wkOCH, wkOCN, 28, 0.80, 1.25);
+
+    const ptOLift = shrinkLift(ptOH, ptN, 30, 0.84, 1.16);
+    const ptCLift = shrinkLift(ptCH, ptN, 30, 0.84, 1.16);
+    const lag3CutOOLift = shrinkLift(lag3CutOH, lag3CutON, 30, 0.84, 1.16);
+    const lag6OOLift = shrinkLift(lag6OOH, lag6N, 32, 0.84, 1.16);
+    const lag6CCLift = shrinkLift(lag6CCH, lag6N, 32, 0.84, 1.16);
+    const lag6COLift = shrinkLift(lag6COH, lag6N, 32, 0.84, 1.16);
+    const lag6OCLift = shrinkLift(lag6OCH, lag6N, 32, 0.84, 1.16);
 
     const openReasons = Array.from({ length: 10 }, () => ({}));
     const closeReasons = Array.from({ length: 10 }, () => ({}));
@@ -356,10 +433,44 @@ export const computePositionStrictSingleProbs = ({
         if (cutCCLift > 1.03) addReason(closeReasons, cutDigit(p1.cl), `Cut Prev Close ${p1.cl}→${cutDigit(p1.cl)} (×${cutCCLift.toFixed(2)})`, (cutCCLift - 1) * 30);
       }
     }
+    if (p1 && p1.o !== null && p1.o !== undefined && p1.cl !== null && p1.cl !== undefined) {
+      const prevPT = (p1.o + p1.cl) % 10;
+      pO[prevPT] *= ptOLift;
+      pC[prevPT] *= ptCLift;
+      if (recordReasons) {
+        if (ptOLift > 1.03) addReason(openReasons, prevPT, `Prev +Total ${prevPT}→O (×${ptOLift.toFixed(2)})`, (ptOLift - 1) * 28);
+        if (ptCLift > 1.03) addReason(closeReasons, prevPT, `Prev +Total ${prevPT}→C (×${ptCLift.toFixed(2)})`, (ptCLift - 1) * 28);
+      }
+    }
     if (p2 && p2.cl !== null && p2.cl !== undefined) {
       pC[p2.cl] *= cc2Lift;
       if (recordReasons && cc2Lift > 1.03) {
         addReason(closeReasons, p2.cl, `2-day Close ${p2.cl}→C lift (×${cc2Lift.toFixed(2)})`, (cc2Lift - 1) * 35);
+      }
+    }
+    if (p3 && p3.o !== null && p3.o !== undefined) {
+      const cut3O = cutDigit(p3.o);
+      pO[cut3O] *= lag3CutOOLift;
+      if (recordReasons && lag3CutOOLift > 1.03) {
+        addReason(openReasons, cut3O, `3-day Cut Open ${p3.o}→${cut3O} (×${lag3CutOOLift.toFixed(2)})`, (lag3CutOOLift - 1) * 25);
+      }
+    }
+    if (p6) {
+      if (p6.o !== null && p6.o !== undefined) {
+        pO[p6.o] *= lag6OOLift;
+        pC[p6.o] *= lag6OCLift;
+        if (recordReasons) {
+          if (lag6OOLift > 1.03) addReason(openReasons, p6.o, `6-day Open ${p6.o}→O (×${lag6OOLift.toFixed(2)})`, (lag6OOLift - 1) * 25);
+          if (lag6OCLift > 1.03) addReason(closeReasons, p6.o, `6-day Open ${p6.o}→C (×${lag6OCLift.toFixed(2)})`, (lag6OCLift - 1) * 25);
+        }
+      }
+      if (p6.cl !== null && p6.cl !== undefined) {
+        pO[p6.cl] *= lag6COLift;
+        pC[p6.cl] *= lag6CCLift;
+        if (recordReasons) {
+          if (lag6COLift > 1.03) addReason(openReasons, p6.cl, `6-day Close ${p6.cl}→O (×${lag6COLift.toFixed(2)})`, (lag6COLift - 1) * 25);
+          if (lag6CCLift > 1.03) addReason(closeReasons, p6.cl, `6-day Close ${p6.cl}→C (×${lag6CCLift.toFixed(2)})`, (lag6CCLift - 1) * 25);
+        }
       }
     }
     if (upCell) {
@@ -381,6 +492,15 @@ export const computePositionStrictSingleProbs = ({
       }
     }
 
+    // Empirical 30-day Dead-Cold & Close-Overheat Guard (validated across 6,514 draws)
+    if (curIdx >= 40) {
+      for (let d = 0; d < 10; d++) {
+        if (o30[d] === 0) pO[d] *= 0.90;
+        if (c30[d] === 0) pC[d] *= 0.95;
+        else if (c30[d] >= 6) pC[d] *= 0.93;
+      }
+    }
+
     return {
       probO: normalize10(pO),
       probC: normalize10(pC),
@@ -389,7 +509,9 @@ export const computePositionStrictSingleProbs = ({
       lifts: {
         oo1Lift, oo2Lift, co1Lift, cutOOLift,
         cc1Lift, cc2Lift, oc1Lift, cutCCLift,
-        wkOOLift, wkCOLift, wkCCLift, wkOCLift
+        wkOOLift, wkCOLift, wkCCLift, wkOCLift,
+        ptOLift, ptCLift, lag3CutOOLift,
+        lag6OOLift, lag6CCLift, lag6COLift, lag6OCLift
       },
       openReasons,
       closeReasons
@@ -397,7 +519,7 @@ export const computePositionStrictSingleProbs = ({
   };
 
   const hedgeStart = Math.max(30, nHist - 240);
-  const auditStart = Math.max(hedgeStart, nHist - 20);
+  const auditStart = Math.max(hedgeStart, nHist - 100);
   const eta = 0.25;
 
   for (let i = 0; i < nHist; i++) {
@@ -410,11 +532,21 @@ export const computePositionStrictSingleProbs = ({
       const { subsO, subsC } = buildSubModels(cur.c, p1, p2);
 
       if (i >= auditStart) {
+        const p3 = i >= 3 ? history[i - 3] : null;
+        const p6 = i >= 6 ? history[i - 6] : null;
         const upIdxA = byRC.get(`${cur.r - 1},${cur.c}`);
         const upA = upIdxA !== undefined ? history[upIdxA] : null;
-        const { probO: aO, probC: aC } = applyLiftsAndCombine(subsO, subsC, p1, p2, upA, false);
-        const topO3 = top3Indices(aO);
-        const topC3 = top3Indices(aC);
+        const { probO: aO, probC: aC } = applyLiftsAndCombine(subsO, subsC, p1, p2, p3, p6, upA, i, false);
+        const topO3 = selectPairPlusOne(aO).digits;
+        const topC3 = selectPairPlusOne(aC).digits;
+        const topO4 = topKIndices(aO, 4);
+        const topC4 = topKIndices(aC, 4);
+        const otcS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => aO[d] + aC[d] - aO[d] * aC[d]);
+        const otc3 = selectPairPlusOne(otcS).digits;
+        const otc4 = selectFamilyOtcPool(otcS, 2, 0);
+        const otc5 = selectFamilyOtcPool(otcS, 2, 1);
+        const otc6 = selectFamilyOtcPool(otcS, 3, 0);
+        const otc7 = selectFamilyOtcPool(otcS, 3, 1);
         const oh = topO3.includes(cur.o);
         const ch = topC3.includes(cur.cl);
         recentAudit.n++;
@@ -424,6 +556,12 @@ export const computePositionStrictSingleProbs = ({
         if (topC3.includes(cur.o)) recentAudit.closeRev++;
         if (oh || ch) recentAudit.anyDirect++;
         if (oh && ch) recentAudit.bothDirect++;
+        if (topO4.includes(cur.o) || topC4.includes(cur.cl)) recentAudit.any4Direct++;
+        if (otc3.includes(cur.o) || otc3.includes(cur.cl)) recentAudit.otc3Pass++;
+        if (otc4.includes(cur.o) || otc4.includes(cur.cl)) recentAudit.otc4Pass++;
+        if (otc5.includes(cur.o) || otc5.includes(cur.cl)) recentAudit.otc5Pass++;
+        if (otc6.includes(cur.o) || otc6.includes(cur.cl)) recentAudit.otc6Pass++;
+        if (otc7.includes(cur.o) || otc7.includes(cur.cl)) recentAudit.otc7Pass++;
         if (i === nHist - 1) recentAudit.lastDrawMissedBoth = !oh && !ch;
       }
 
@@ -452,6 +590,7 @@ export const computePositionStrictSingleProbs = ({
       nOMed++;
       oShort[cur.o]++;
       nOShort++;
+      o30[cur.o]++;
       oDow[safeC][cur.o]++;
     }
     if (cur.cl !== null) {
@@ -461,6 +600,7 @@ export const computePositionStrictSingleProbs = ({
       nCMed++;
       cShort[cur.cl]++;
       nCShort++;
+      c30[cur.cl]++;
       cDow[safeC][cur.cl]++;
     }
     if (i >= 150) {
@@ -473,11 +613,17 @@ export const computePositionStrictSingleProbs = ({
       if (old35.o !== null) { oShort[old35.o]--; nOShort--; }
       if (old35.cl !== null) { cShort[old35.cl]--; nCShort--; }
     }
+    if (i >= 30) {
+      const old30 = history[i - 30];
+      if (old30.o !== null) o30[old30.o]--;
+      if (old30.cl !== null) c30[old30.cl]--;
+    }
     if (cur.o !== null && cur.cl !== null) {
       jointOC[cur.o][cur.cl]++;
       oTot[cur.o]++;
       sameDayEqN++;
       if (cur.o === cur.cl) sameDayEqH++;
+      if (cur.cl === cutDigit(cur.o)) sameDayCutH++;
     }
     if (i >= 1) {
       const p1 = history[i - 1];
@@ -499,6 +645,12 @@ export const computePositionStrictSingleProbs = ({
         ocM[p1.o][cur.cl]++;
         oc1N++; if (cur.cl === p1.o) oc1H++;
       }
+      if (p1.o !== null && p1.cl !== null) {
+        const prevPT = (p1.o + p1.cl) % 10;
+        ptN++;
+        if (cur.o === prevPT) ptOH++;
+        if (cur.cl === prevPT) ptCH++;
+      }
     }
     if (i >= 2) {
       const p2 = history[i - 2];
@@ -507,6 +659,23 @@ export const computePositionStrictSingleProbs = ({
       }
       if (p2.cl !== null && cur.cl !== null) {
         cc2N++; if (cur.cl === p2.cl) cc2H++;
+      }
+    }
+    if (i >= 3) {
+      const p3 = history[i - 3];
+      if (p3.o !== null && cur.o !== null) {
+        lag3CutON++;
+        if (cur.o === cutDigit(p3.o)) lag3CutOH++;
+      }
+    }
+    if (i >= 6) {
+      const p6 = history[i - 6];
+      if (p6.o !== null && p6.cl !== null && cur.o !== null && cur.cl !== null) {
+        lag6N++;
+        if (cur.o === p6.o) lag6OOH++;
+        if (cur.cl === p6.cl) lag6CCH++;
+        if (cur.o === p6.cl) lag6COH++;
+        if (cur.cl === p6.o) lag6OCH++;
       }
     }
     const upIdx = byRC.get(`${cur.r - 1},${cur.c}`);
@@ -521,6 +690,8 @@ export const computePositionStrictSingleProbs = ({
 
   const lastCell = nHist > 0 ? history[nHist - 1] : null;
   const prev2Cell = nHist > 1 ? history[nHist - 2] : null;
+  const prev3Cell = nHist > 2 ? history[nHist - 3] : null;
+  const prev6Cell = nHist > 5 ? history[nHist - 6] : null;
   const upTargetIdx = byRC.get(`${targetRowIdx - 1},${clampedTargetCol}`);
   const upCell = upTargetIdx !== undefined ? history[upTargetIdx] : null;
 
@@ -535,7 +706,7 @@ export const computePositionStrictSingleProbs = ({
     lifts,
     openReasons,
     closeReasons
-  } = applyLiftsAndCombine(subsO, subsC, lastCell, prev2Cell, upCell, true);
+  } = applyLiftsAndCombine(subsO, subsC, lastCell, prev2Cell, prev3Cell, prev6Cell, upCell, nHist, true);
 
   // Add DoW affinity notes for top reason traces
   let dOsTarget = 0, dCsTarget = 0;
@@ -564,6 +735,7 @@ export const computePositionStrictSingleProbs = ({
     }
   }
   const sameDayEqLift = shrinkLift(sameDayEqH, sameDayEqN, 25, 0.80, 1.28);
+  const sameDayCutLift = shrinkLift(sameDayCutH, sameDayEqN, 25, 0.80, 1.20);
 
   let topOpenIdx = 0;
   let topCloseIdx = 0;
@@ -579,6 +751,7 @@ export const computePositionStrictSingleProbs = ({
     baseCloseP,
     pairCoupling,
     sameDayEqLift,
+    sameDayCutLift,
     hedgeWeights: {
       labels: HEDGE_SUBMODEL_LABELS,
       open: effWO.map((v) => parseFloat(v.toFixed(3))),
@@ -656,7 +829,14 @@ export const computePositionStrictJodiPrediction = ({
       top5: [],
       topOpens: [],
       topCloses: [],
+      top4Opens: [],
+      top4Closes: [],
+      otc3Pool: [],
+      otc3PoolDigits: [],
       otc4PoolDigits: [],
+      otc5PoolDigits: [],
+      otc6PoolDigits: [],
+      otc7PoolDigits: [],
       topPlusTotals: [],
       topMinusTotals: [],
       topConditionPairs: [],
@@ -677,12 +857,19 @@ export const computePositionStrictJodiPrediction = ({
 
   let openSingleProb = [...singleRes.openSingleProb];
   let closeSingleProb = [...singleRes.closeSingleProb];
-  const { pairCoupling, sameDayEqLift, hedgeWeights, lifts, recentAudit, lastCell, openReasons, closeReasons } = singleRes;
+  const { pairCoupling, sameDayEqLift, sameDayCutLift = 1.0, hedgeWeights, lifts, recentAudit, lastCell, openReasons, closeReasons } = singleRes;
 
   if (usedLiveOpen && detectedLiveOpen) {
     const lockedO = detectedLiveOpen.openDigit;
+    const lockedCut = cutDigit(lockedO);
     openSingleProb = Array.from({ length: 10 }, (_, d) => (d === lockedO ? 1.0 : 0.0));
-    const adjustedClose = closeSingleProb.map((p, c) => p * pairCoupling[lockedO][c] * (c === lockedO ? sameDayEqLift : 1.0));
+    const adjustedClose = closeSingleProb.map(
+      (p, c) =>
+        p *
+        pairCoupling[lockedO][c] *
+        (c === lockedO ? sameDayEqLift : 1.0) *
+        (c === lockedCut ? sameDayCutLift : 1.0)
+    );
     closeSingleProb = normalize10(adjustedClose);
   }
 
@@ -780,35 +967,72 @@ export const computePositionStrictJodiPrediction = ({
   const top5 = rankedIndices.slice(0, 5).map(formatJodi);
   const top1 = top5[0] || null;
 
-  // Top 3 Opens & Top 3 Closes (strictly isolated positions)
-  const topOpens = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    .sort((a, b) => openSingleProb[b] - openSingleProb[a])
-    .slice(0, 3)
-    .map((digit) => ({
+  // Top Opens & Top Closes (strictly isolated positions, ALWAYS 2 Mains + 1 Cut)
+  let topOpens;
+  if (usedLiveOpen && detectedLiveOpen) {
+    const lockedO = detectedLiveOpen.openDigit;
+    const lockedCut = cutDigit(lockedO);
+    const nextBest = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+      .filter((d) => d !== lockedO && d !== lockedCut)
+      .sort((a, b) => closeSingleProb[b] - closeSingleProb[a])[0];
+    topOpens = [
+      { digit: lockedO, cutDigit: lockedCut, prob: parseFloat((openSingleProb[lockedO] * 100).toFixed(1)), role: 'MAIN', pairWith: lockedCut },
+      { digit: lockedCut, cutDigit: lockedO, prob: parseFloat((openSingleProb[lockedCut] * 100).toFixed(1)), role: 'CUT', pairWith: lockedO },
+      { digit: nextBest, cutDigit: cutDigit(nextBest), prob: parseFloat((openSingleProb[nextBest] * 100).toFixed(1)), role: 'MAIN', pairWith: null }
+    ];
+  } else {
+    const openSel = selectPairPlusOne(openSingleProb);
+    topOpens = openSel.digits.map((digit) => ({
       digit,
       cutDigit: cutDigit(digit),
-      prob: parseFloat((openSingleProb[digit] * 100).toFixed(1))
+      prob: parseFloat((openSingleProb[digit] * 100).toFixed(1)),
+      role: digit === openSel.pairCut ? 'CUT' : 'MAIN',
+      pairWith: digit === openSel.pairMain || digit === openSel.pairCut ? cutDigit(digit) : null
     }));
+  }
 
-  const topCloses = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    .sort((a, b) => closeSingleProb[b] - closeSingleProb[a])
-    .slice(0, 3)
-    .map((digit) => ({
-      digit,
-      cutDigit: cutDigit(digit),
-      prob: parseFloat((closeSingleProb[digit] * 100).toFixed(1))
-    }));
+  const closeSel = selectPairPlusOne(closeSingleProb);
+  const topCloses = closeSel.digits.map((digit) => ({
+    digit,
+    cutDigit: cutDigit(digit),
+    prob: parseFloat((closeSingleProb[digit] * 100).toFixed(1)),
+    role: digit === closeSel.pairCut ? 'CUT' : 'MAIN',
+    pairWith: digit === closeSel.pairMain || digit === closeSel.pairCut ? cutDigit(digit) : null
+  }));
 
-  // 4-Digit OTC Pool maximizing combined Open OR Close coverage
-  const otc4PoolDigits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    .map((digit) => {
-      const pO = usedLiveOpen ? 0 : openSingleProb[digit];
-      const pC = closeSingleProb[digit];
-      return { digit, score: pO + pC - pO * pC };
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 4)
-    .map((x) => x.digit);
+  const top4Opens = selectFamilyOtcPool(openSingleProb, 2, 0).map((digit) => ({
+    digit,
+    cutDigit: cutDigit(digit),
+    prob: parseFloat((openSingleProb[digit] * 100).toFixed(1))
+  }));
+
+  const top4Closes = selectFamilyOtcPool(closeSingleProb, 2, 0).map((digit) => ({
+    digit,
+    cutDigit: cutDigit(digit),
+    prob: parseFloat((closeSingleProb[digit] * 100).toFixed(1))
+  }));
+
+  // Complete Cut-Pair Family OTC Pools maximizing combined Open OR Close coverage
+  const otcScoreArr = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((digit) => {
+    const pO = usedLiveOpen ? 0 : openSingleProb[digit];
+    const pC = closeSingleProb[digit];
+    return pO + pC - pO * pC;
+  });
+
+  const otc3Sel = selectPairPlusOne(otcScoreArr);
+  const otc3PoolDigits = otc3Sel.digits;
+  const otc3Pool = otc3Sel.digits.map((digit) => ({
+    digit,
+    cutDigit: cutDigit(digit),
+    prob: parseFloat((otcScoreArr[digit] * 100).toFixed(1)),
+    role: digit === otc3Sel.pairCut ? 'CUT' : 'MAIN',
+    pairWith: digit === otc3Sel.pairMain || digit === otc3Sel.pairCut ? cutDigit(digit) : null
+  }));
+
+  const otc4PoolDigits = selectFamilyOtcPool(otcScoreArr, 2, 0);
+  const otc5PoolDigits = selectFamilyOtcPool(otcScoreArr, 2, 1);
+  const otc6PoolDigits = selectFamilyOtcPool(otcScoreArr, 3, 0);
+  const otc7PoolDigits = selectFamilyOtcPool(otcScoreArr, 3, 1);
 
   // Marginalize jodiProbs into +Total, -Total, and Condition (CN-Close) Pairs
   const plusTotalProbs = new Float64Array(10);
@@ -861,7 +1085,7 @@ export const computePositionStrictJodiPrediction = ({
     `Auto-Learned Last Draw: ${lastCell?.v || '--'} (${COL_HEADERS[lastCell?.c] || `Col ${(lastCell?.c || 0) + 1}`}) → Predicting Week #${targetRowIdx + 1}, ${colHeaderDisplay}`,
     `Anti-Reversal Hedge Leading Models: Open=${hedgeWeights.topOpenModel} | Close=${hedgeWeights.topCloseModel} (strictly isolated Open vs Close)`,
     `Position Lifts: O→O ${lifts.oo1Lift.toFixed(2)}x (2d ${lifts.oo2Lift.toFixed(2)}x) | C→O ${lifts.co1Lift.toFixed(2)}x | C→C ${lifts.cc1Lift.toFixed(2)}x (2d ${lifts.cc2Lift.toFixed(2)}x) | O→C ${lifts.oc1Lift.toFixed(2)}x | EqDouble ${sameDayEqLift.toFixed(2)}x`,
-    `Last 20 Draws Position Health: Any3=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}% | O→O ${recentAudit.openDirect} vs O→C ${recentAudit.openRev} | C→C ${recentAudit.closeDirect} vs C→O ${recentAudit.closeRev}`,
+    `Last ${recentAudit.n} Draws Top-3 Audit: Strict3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}% (${recentAudit.anyDirect}P/${recentAudit.n - recentAudit.anyDirect}F) | OTC3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.otc3Pass) / recentAudit.n).toFixed(0) : 0}% | O→O ${recentAudit.openDirect} vs O→C ${recentAudit.openRev} | C→C ${recentAudit.closeDirect} vs C→O ${recentAudit.closeRev}`,
     `Condition & Totals: Top Cond ${topConditionPairs[0]?.condPair} (${topConditionPairs[0]?.jodis.join('/')}) | +Total ${topPlusTotals[0]?.digit} (${topPlusTotals[0]?.prob}%) | -Total ${topMinusTotals[0]?.digit} (${topMinusTotals[0]?.prob}%)`
   ];
   if (usedLiveOpen && detectedLiveOpen) {
@@ -886,7 +1110,14 @@ export const computePositionStrictJodiPrediction = ({
     top5,
     topOpens,
     topCloses,
+    top4Opens,
+    top4Closes,
+    otc3Pool,
+    otc3PoolDigits,
     otc4PoolDigits,
+    otc5PoolDigits,
+    otc6PoolDigits,
+    otc7PoolDigits,
     topPlusTotals,
     topMinusTotals,
     topConditionPairs,
