@@ -9,6 +9,7 @@
 //              Top 6 Brackets (Jodis), Half Sangam A (6), Half Sangam B (6), Full Sangam (5)
 
 import { normalizePanaCell } from '../utils/panaParser.js';
+import { computePositionStrictSingleProbs } from './jodiPositionEngine.js';
 
 export const MATKA_DIGIT_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 
@@ -42,6 +43,11 @@ export const getReverseJodi = (jodi) => {
   if (!jodi || !/^\d{2}$/.test(jodi)) return '';
   return `${jodi[1]}${jodi[0]}`;
 };
+
+export const calculatePlusTotal = (o, c) => (o + c) % 10;
+export const calculateMinusTotal = (o, c) => ((10 - c) + o) % 10;
+export const calculateCN = (o, c) => (3 * o + c) % 10;
+export const calculateCloseCond = (o, c) => (o + 3 * c) % 10;
 
 /**
  * Normalizes a 3-digit Pana string into canonical Matka order (1..9, 0).
@@ -472,40 +478,64 @@ export const computePanaPrediction = ({
       halfSangamA: [],
       halfSangamB: [],
       fullSangam: [],
+      topPlusTotals: [],
+      topMinusTotals: [],
+      topCN: [],
+      topCloseCond: [],
+      topConditionPairs: [],
+      typeForecast: null,
+      recentAudit: null,
+      hedgeWeights: null,
       auditNotes: []
     };
   }
 
-  // --- Full-History Empirical Bayes Accumulators ---
+  // --- Multi-Scale Empirical Bayes Accumulators (Full + 120d Regime + DoW + Markov) ---
   const openSingleFreq = new Float64Array(10);
   const closeSingleFreq = new Float64Array(10);
+  const openSingleMed = new Float64Array(10);
+  const closeSingleMed = new Float64Array(10);
   const openSingleDow = Array.from({ length: safeCols }, () => new Float64Array(10));
   const closeSingleDow = Array.from({ length: safeCols }, () => new Float64Array(10));
+  const ooTrans = Array.from({ length: 10 }, () => new Float64Array(10));
+  const coTrans = Array.from({ length: 10 }, () => new Float64Array(10));
+  const ocPrevTrans = Array.from({ length: 10 }, () => new Float64Array(10));
+  const ccTrans = Array.from({ length: 10 }, () => new Float64Array(10));
   const jointOC = Array.from({ length: 10 }, () => new Float64Array(10));
 
   const openPanaFreq = new Float64Array(220);
   const closePanaFreq = new Float64Array(220);
   const panaAllFreq = new Float64Array(220);
+  const openPanaMed = new Float64Array(220);
+  const closePanaMed = new Float64Array(220);
   const panaRawCnt = new Float64Array(220);
   const digitInPanaCnt = new Float64Array(10);
+  const famLongFreq = {};
   const typeCounts = { SP: 0, DP: 0, TP: 0 };
 
   let totalOpenSingleW = 0;
   let totalCloseSingleW = 0;
+  let totalOpenMed = 0;
+  let totalCloseMed = 0;
+  let totalOpenPanaMed = 0;
+  let totalClosePanaMed = 0;
   let totalJointOC = 0;
   let totalOpenPanaW = 0;
   let totalClosePanaW = 0;
   let sumPanaAllW = 0;
   let totDigits = 0;
-  let oRepHits = 0, oRepPairs = 0, cRepHits = 0, cRepPairs = 0;
+  let oRepHits = 0, oRepPairs = 0, oRep2Hits = 0, oRep2Pairs = 0, cRepHits = 0, cRepPairs = 0, cRep2Hits = 0, cRep2Pairs = 0;
   let dpOpenCnt = 0, dpOpenN = 0, dpCloseCnt = 0, dpCloseN = 0;
-  let dpSameCnt = 0, dpSameN = 0, dpNextCnt = 0, dpNextN = 0;
+  let dpSameCnt = 0, dpSameN = 0, dpNextCnt = 0, dpNextN = 0, dpNextCCnt = 0, dpNextCN = 0;
+  let dpPrevCloseToOpenCnt = 0, dpPrevCloseToOpenN = 0;
   let sh2Hits = 0, sh2N = 0;
+  let cInOpHits = 0, cInOpN = 0, sameDayFamHits = 0, sameDayFamN = 0;
   const nHist = history.length;
 
   for (let i = 0; i < nHist; i++) {
     const cur = history[i];
     const ageFromEnd = nHist - 1 - i;
+    const isMed120 = ageFromEnd < 120;
     // Gentle long-term recency weighting: keeps full 8-14 year statistical power
     const w = 0.55 + 0.45 * Math.pow(0.9992, ageFromEnd);
 
@@ -513,11 +543,19 @@ export const computePanaPrediction = ({
       openSingleFreq[cur.open] += w;
       openSingleDow[cur.c][cur.open] += w;
       totalOpenSingleW += w;
+      if (isMed120) {
+        openSingleMed[cur.open] += 1;
+        totalOpenMed += 1;
+      }
     }
     if (cur.close !== null) {
       closeSingleFreq[cur.close] += w;
       closeSingleDow[cur.c][cur.close] += w;
       totalCloseSingleW += w;
+      if (isMed120) {
+        closeSingleMed[cur.close] += 1;
+        totalCloseMed += 1;
+      }
     }
     if (cur.open !== null && cur.close !== null) {
       jointOC[cur.open][cur.close] += w;
@@ -532,6 +570,14 @@ export const computePanaPrediction = ({
       dpCloseN++;
       if (cur.closeType === 'DP') dpCloseCnt++;
     }
+    if (cur.openPana && cur.close !== null) {
+      cInOpN++;
+      if (cur.openPana.includes(String(cur.close))) cInOpHits++;
+    }
+    if (cur.openFam && cur.closeFam) {
+      sameDayFamN++;
+      if (cur.openFam === cur.closeFam) sameDayFamHits++;
+    }
     if (cur.openPana && cur.closePana) {
       dpSameN++;
       if (cur.openType === 'DP' && cur.closeType === 'DP') dpSameCnt++;
@@ -541,16 +587,43 @@ export const computePanaPrediction = ({
     if (i > 0) {
       const prev = history[i - 1];
       if (prev.open !== null && cur.open !== null) {
+        ooTrans[prev.open][cur.open] += w;
         oRepPairs++;
         if (prev.open === cur.open) oRepHits++;
       }
+      if (prev.close !== null && cur.open !== null) {
+        coTrans[prev.close][cur.open] += w;
+      }
+      if (prev.open !== null && cur.close !== null) {
+        ocPrevTrans[prev.open][cur.close] += w;
+      }
       if (prev.close !== null && cur.close !== null) {
+        ccTrans[prev.close][cur.close] += w;
         cRepPairs++;
         if (prev.close === cur.close) cRepHits++;
       }
       if (prev.openType && cur.openType) {
         dpNextN++;
         if (prev.openType === 'DP' && cur.openType === 'DP') dpNextCnt++;
+      }
+      if (prev.closeType && cur.closeType) {
+        dpNextCN++;
+        if (prev.closeType === 'DP' && cur.closeType === 'DP') dpNextCCnt++;
+      }
+      if (prev.closeType && cur.openType) {
+        dpPrevCloseToOpenN++;
+        if (prev.closeType === 'DP' && cur.openType === 'DP') dpPrevCloseToOpenCnt++;
+      }
+    }
+    if (i > 1) {
+      const prev2 = history[i - 2];
+      if (prev2.open !== null && cur.open !== null) {
+        oRep2Pairs++;
+        if (prev2.open === cur.open) oRep2Hits++;
+      }
+      if (prev2.close !== null && cur.close !== null) {
+        cRep2Pairs++;
+        if (prev2.close === cur.close) cRep2Hits++;
       }
     }
 
@@ -559,6 +632,11 @@ export const computePanaPrediction = ({
       openPanaFreq[idx] += w;
       panaAllFreq[idx] += w;
       panaRawCnt[idx] += 1;
+      famLongFreq[cur.openFam] = (famLongFreq[cur.openFam] || 0) + w;
+      if (isMed120) {
+        openPanaMed[idx] += 1;
+        totalOpenPanaMed += 1;
+      }
       totalOpenPanaW += w;
       sumPanaAllW += w;
       typeCounts[cur.openType]++;
@@ -573,6 +651,11 @@ export const computePanaPrediction = ({
       closePanaFreq[idx] += w;
       panaAllFreq[idx] += w;
       panaRawCnt[idx] += 1;
+      famLongFreq[cur.closeFam] = (famLongFreq[cur.closeFam] || 0) + w;
+      if (isMed120) {
+        closePanaMed[idx] += 1;
+        totalClosePanaMed += 1;
+      }
       totalClosePanaW += w;
       sumPanaAllW += w;
       typeCounts[cur.closeType]++;
@@ -584,21 +667,28 @@ export const computePanaPrediction = ({
     }
   }
 
-  // --- Empirical Baseline Repeat Rate (Sum of p^2) ---
+  // --- Empirical Baseline Repeat Rate (Sum of p^2 for Panas & 35 Families) ---
   let empBaseRepeat = 0;
+  let famBaseRepeat = 0;
   if (sumPanaAllW > 0) {
     for (let i = 0; i < 220; i++) {
       const p = panaAllFreq[i] / sumPanaAllW;
       empBaseRepeat += p * p;
     }
+    Object.values(famLongFreq).forEach((v) => {
+      const p = v / sumPanaAllW;
+      famBaseRepeat += p * p;
+    });
   }
   empBaseRepeat = Math.max(0.0045, empBaseRepeat);
+  famBaseRepeat = Math.max(0.025, famBaseRepeat);
 
   // --- Adaptive Anti-Repeat Cooldown & Same-Day O===C Guard (strictly causal) ---
   let sameDayEq = 0, sameDayN = 0;
   let lag13Hits = 0, lag13Pairs = 0;
   let lag47Hits = 0, lag47Pairs = 0;
   let lag814Hits = 0, lag814Pairs = 0;
+  let fam13Hits = 0, fam13Pairs = 0;
 
   const coolStart = Math.max(15, nHist - 1200);
   for (let i = coolStart; i < nHist; i++) {
@@ -609,10 +699,17 @@ export const computePanaPrediction = ({
     }
     if (cur.openPana) {
       const curO = cur.openPana;
+      const curOF = cur.openFam;
       for (let lag = 1; lag <= 3; lag++) {
         const prev = history[i - lag];
-        if (prev.openPana) { lag13Pairs++; if (prev.openPana === curO) lag13Hits++; }
-        if (prev.closePana) { lag13Pairs++; if (prev.closePana === curO) lag13Hits++; }
+        if (prev.openPana) {
+          lag13Pairs++; if (prev.openPana === curO) lag13Hits++;
+          fam13Pairs++; if (prev.openFam === curOF) fam13Hits++;
+        }
+        if (prev.closePana) {
+          lag13Pairs++; if (prev.closePana === curO) lag13Hits++;
+          fam13Pairs++; if (prev.closeFam === curOF) fam13Hits++;
+        }
       }
       for (let lag = 4; lag <= 7; lag++) {
         const prev = history[i - lag];
@@ -635,27 +732,42 @@ export const computePanaPrediction = ({
   const cool13Mult = shrinkRatio(lag13Hits, lag13Pairs, 8.0);
   const cool47Mult = shrinkRatio(lag47Hits, lag47Pairs, 10.0);
   const cool814Mult = shrinkRatio(lag814Hits, lag814Pairs, 12.0);
+  const famCool13Mult = clamp((fam13Hits + 25) / (fam13Pairs * famBaseRepeat + 25), 0.78, 1.15);
 
-  // --- 3 Proven Internal Chart Pattern Multipliers (strictly causal & shrunk) ---
+  // --- Proven Internal Chart Pattern Multipliers (strictly causal & shrunk) ---
   const oRepMult = clamp((oRepHits + 20) / (oRepPairs * 0.1 + 20), 0.75, 1.45);
+  const oRep2Mult = clamp((oRep2Hits + 20) / (oRep2Pairs * 0.1 + 20), 0.80, 1.35);
   const cRepMult = clamp((cRepHits + 20) / (cRepPairs * 0.1 + 20), 0.70, 1.40);
+  const cRep2Mult = clamp((cRep2Hits + 20) / (cRep2Pairs * 0.1 + 20), 0.80, 1.35);
   const pDpO = dpOpenN > 0 ? dpOpenCnt / dpOpenN : 0.25;
   const pDpC = dpCloseN > 0 ? dpCloseCnt / dpCloseN : 0.25;
   const dpSameLift = clamp((dpSameCnt + 15) / (dpSameN * pDpO * pDpC + 15), 0.80, 1.45);
   const dpNextLift = clamp((dpNextCnt + 15) / (dpNextN * pDpO * pDpO + 15), 0.85, 1.40);
+  const dpNextCLift = clamp((dpNextCCnt + 15) / (dpNextCN * pDpC * pDpC + 15), 0.85, 1.40);
+  const dpPrevCloseToOpenLift = clamp((dpPrevCloseToOpenCnt + 15) / (dpPrevCloseToOpenN * pDpC * pDpO + 15), 0.85, 1.40);
   const sh2Lift = clamp((sh2Hits + 20) / (sh2N * 0.128 + 20), 0.65, 1.15);
+  const closeInOpLift = clamp((cInOpHits + 30) / (cInOpN * 0.278 + 30), 0.72, 1.15);
+  const sameDayFamMult = clamp((sameDayFamHits + 18) / (sameDayFamN * famBaseRepeat + 18), 0.55, 1.15);
   const lastCell = history[nHist - 1];
+  const prev2Cell = nHist > 1 ? history[nHist - 2] : null;
 
   // Recent hit sets from the last 1..14 historical draws before target
   const hit13 = new Set();
   const hit47 = new Set();
   const hit814 = new Set();
+  const famHit13 = new Set();
+  const recentJodiSet = new Set();
   const maxLagCheck = Math.min(14, nHist);
   for (let lag = 1; lag <= maxLagCheck; lag++) {
     const prev = history[nHist - lag];
     const targetSet = lag <= 3 ? hit13 : lag <= 7 ? hit47 : hit814;
     if (prev.openPana) targetSet.add(prev.openPana);
     if (prev.closePana) targetSet.add(prev.closePana);
+    if (lag <= 3) {
+      if (prev.openFam) famHit13.add(prev.openFam);
+      if (prev.closeFam) famHit13.add(prev.closeFam);
+      if (prev.jodi) recentJodiSet.add(prev.jodi);
+    }
   }
 
   // --- Calibrated SP / DP / TP Type Prior ---
@@ -714,39 +826,32 @@ export const computePanaPrediction = ({
   const excessRatio = spMean > 0 ? Math.max(0.05, (obsVar - spMean) / Math.max(1, spMean)) : 0.05;
   const alphaExact = clamp(1200 / (0.35 + excessRatio), 450, 2600);
 
-  // --- Shrunk Full-History Single Ank Probabilities & Pair Coupling ---
-  let dowOSum = 0;
-  let dowCSum = 0;
-  for (let d = 0; d < 10; d++) {
-    dowOSum += openSingleDow[targetColIdx][d];
-    dowCSum += closeSingleDow[targetColIdx][d];
-  }
+  // --- Position-Strict Online Anti-Reversal Hedge Single Probabilities & Pair Coupling ---
+  const singleHistory = history.map((cur) => ({
+    r: cur.r,
+    c: cur.c,
+    o: cur.open,
+    cl: cur.close,
+    v: cur.jodi
+  }));
+  const hedgeRes = computePositionStrictSingleProbs({
+    history: singleHistory,
+    targetColIdx,
+    safeCols,
+    targetRowIdx
+  });
+  let openSingleProb = [...hedgeRes.openSingleProb];
+  let closeSingleProb = [...hedgeRes.closeSingleProb];
+  const {
+    pairCoupling,
+    sameDayEqLift,
+    hedgeWeights,
+    lifts: singleLifts,
+    recentAudit,
+    openReasons: openSingleReasons,
+    closeReasons: closeSingleReasons
+  } = hedgeRes;
 
-  const openSingleRaw = new Float64Array(10);
-  const closeSingleRaw = new Float64Array(10);
-  const baseCloseP = new Float64Array(10);
-  for (let d = 0; d < 10; d++) {
-    const oFull = totalOpenSingleW > 0 ? (openSingleFreq[d] + 12) / (totalOpenSingleW + 120) : 0.1;
-    const cFull = totalCloseSingleW > 0 ? (closeSingleFreq[d] + 12) / (totalCloseSingleW + 120) : 0.1;
-    const oDow = dowOSum > 0 ? (openSingleDow[targetColIdx][d] + 15) / (dowOSum + 150) : oFull;
-    const cDow = dowCSum > 0 ? (closeSingleDow[targetColIdx][d] + 15) / (dowCSum + 150) : cFull;
-    openSingleRaw[d] = 0.85 * oFull + 0.15 * oDow;
-    closeSingleRaw[d] = 0.85 * cFull + 0.15 * cDow;
-    baseCloseP[d] = cFull;
-  }
-
-  const pairCoupling = Array.from({ length: 10 }, () => new Float64Array(10));
-  for (let o = 0; o < 10; o++) {
-    let rowSum = 0;
-    for (let c = 0; c < 10; c++) rowSum += jointOC[o][c];
-    for (let c = 0; c < 10; c++) {
-      const condP = (jointOC[o][c] + 15 * baseCloseP[c]) / (rowSum + 15);
-      pairCoupling[o][c] = clamp(condP / Math.max(0.01, baseCloseP[c]), 0.72, 1.38);
-    }
-  }
-
-  const openSingleReasons = Array.from({ length: 10 }, () => ({}));
-  const closeSingleReasons = Array.from({ length: 10 }, () => ({}));
   const auditNotes = [];
 
   const top3Digits = Array.from({ length: 10 }, (_, d) => d)
@@ -755,55 +860,36 @@ export const computePanaPrediction = ({
     .map((d) => `${d} (${((digitLift[d] - 1) * 100 >= 0 ? '+' : '')}${((digitLift[d] - 1) * 100).toFixed(1)}%)`)
     .join(', ');
 
-  auditNotes.push(`Adaptive Cooldown: Same-Day ${sameDayMult.toFixed(2)}x | 1-3d ${cool13Mult.toFixed(2)}x | 4-7d ${cool47Mult.toFixed(2)}x`);
+  const lastDrawLabel = lastCell.openPana || lastCell.closePana
+    ? `${lastCell.openPana || '---'}-${lastCell.jodi || '--'}-${lastCell.closePana || '---'}`
+    : (lastCell.jodi || '--');
+  auditNotes.push(`Auto-Learned Last Draw: ${lastDrawLabel} (${COL_HEADERS[lastCell.c] || `Col ${lastCell.c + 1}`}) → Predicting Week #${targetRowIdx + 1}, ${colHeaderDisplay}`);
+  auditNotes.push(`Anti-Reversal Hedge: Leading Open=${hedgeWeights.topOpenModel} | Close=${hedgeWeights.topCloseModel} | Last 20 Direct Any3=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}% (O→O ${recentAudit.openDirect} vs O→C ${recentAudit.openRev}, C→C ${recentAudit.closeDirect} vs C→O ${recentAudit.closeRev})`);
+  auditNotes.push(`Position Lifts: O→O ${singleLifts.oo1Lift.toFixed(2)}x (2d ${singleLifts.oo2Lift.toFixed(2)}x) | C→O ${singleLifts.co1Lift.toFixed(2)}x | C→C ${singleLifts.cc1Lift.toFixed(2)}x (2d ${singleLifts.cc2Lift.toFixed(2)}x) | O→C ${singleLifts.oc1Lift.toFixed(2)}x | EqDouble ${sameDayEqLift.toFixed(2)}x`);
+  auditNotes.push(`Adaptive Cooldown: Same-Day ${sameDayMult.toFixed(2)}x | 1-3d ${cool13Mult.toFixed(2)}x | 4-7d ${cool47Mult.toFixed(2)}x | Fam 1-3d ${famCool13Mult.toFixed(2)}x`);
   auditNotes.push(`Empirical Bayes Prior: SP Dispersion ${excessRatio.toFixed(2)} (α=${Math.round(alphaExact)}) • SP ${(spShare * 100).toFixed(1)}% / DP ${(dpShare * 100).toFixed(1)}% / TP ${(tpShare * 100).toFixed(2)}%`);
   auditNotes.push(`Hot Pana Digits: ${top3Digits}`);
-  auditNotes.push(`Internal Patterns: O→O ${oRepMult.toFixed(2)}x | C→C ${cRepMult.toFixed(2)}x | DP→DP ${dpSameLift.toFixed(2)}x (next ${dpNextLift.toFixed(2)}x) | O-C 2+Digits ${sh2Lift.toFixed(2)}x`);
+  auditNotes.push(`Internal Patterns: DP→DP ${dpSameLift.toFixed(2)}x | PrevC-DP→O-DP ${dpPrevCloseToOpenLift.toFixed(2)}x | O-C 2+Digits ${sh2Lift.toFixed(2)}x | C-in-OP ${closeInOpLift.toFixed(2)}x | SD-Fam ${sameDayFamMult.toFixed(2)}x`);
 
-  // Pattern 1: Yesterday Open -> Today Open repeat & Yesterday Close -> Today Close anti-repeat
-  if (lastCell.open !== null) {
-    openSingleRaw[lastCell.open] *= oRepMult;
-    if (oRepMult > 1.05) {
-      addReason(openSingleReasons, lastCell.open, `Prev Open ${lastCell.open} repeat lift (×${oRepMult.toFixed(2)})`, (oRepMult - 1) * 45);
-    }
-  }
-  if (lastCell.close !== null) {
-    closeSingleRaw[lastCell.close] *= cRepMult;
-    if (cRepMult > 1.05) {
-      addReason(closeSingleReasons, lastCell.close, `Prev Close ${lastCell.close} repeat lift (×${cRepMult.toFixed(2)})`, (cRepMult - 1) * 45);
-    }
-  }
-
-  for (let d = 0; d < 10; d++) {
-    if (dowOSum > 0 && openSingleDow[targetColIdx][d] > 0) {
-      const dowLift = ((openSingleDow[targetColIdx][d] + 15) / (dowOSum + 150)) / 0.1;
-      if (dowLift > 1.06) {
-        addReason(openSingleReasons, d, `${colHeaderDisplay} DoW Ank ${d} affinity`, (dowLift - 1) * 40);
-      }
-    }
-    if (dowCSum > 0 && closeSingleDow[targetColIdx][d] > 0) {
-      const dowLift = ((closeSingleDow[targetColIdx][d] + 15) / (dowCSum + 150)) / 0.1;
-      if (dowLift > 1.06) {
-        addReason(closeSingleReasons, d, `${colHeaderDisplay} DoW Ank ${d} affinity`, (dowLift - 1) * 40);
-      }
-    }
-  }
-
-  let openSingleProb = normalizeProbs(Array.from(openSingleRaw));
   if (usedLiveOpen && detectedLiveOpen) {
     const lockedO = detectedLiveOpen.openSingle;
     openSingleProb = Array.from({ length: 10 }, (_, d) => (d === lockedO ? 1.0 : 0.0));
+    const liveCloseRaw = new Float64Array(10);
     for (let c = 0; c < 10; c++) {
-      closeSingleRaw[c] *= pairCoupling[lockedO][c];
+      let mult = pairCoupling[lockedO][c] * (c === lockedO ? sameDayEqLift : 1.0);
+      if (detectedLiveOpen.openPana.includes(String(c))) {
+        mult *= closeInOpLift;
+      }
+      liveCloseRaw[c] = closeSingleProb[c] * mult;
       if (pairCoupling[lockedO][c] > 1.04) {
         addReason(closeSingleReasons, c, `Live Open ${lockedO}→Close ${c} lift ×${pairCoupling[lockedO][c].toFixed(2)}`, (pairCoupling[lockedO][c] - 1) * 25);
       }
     }
+    closeSingleProb = normalizeProbs(Array.from(liveCloseRaw));
     auditNotes.push(`Live Open Lock ACTIVE: ${detectedLiveOpen.openPana} (Single ${lockedO}, ${detectedLiveOpen.openType})`);
   }
-  const closeSingleProb = normalizeProbs(Array.from(closeSingleRaw));
 
-  // --- Combine into 220-Pana Empirical Bayes Posterior ---
+  // --- Combine into 220-Pana Empirical Bayes Posterior (side-separated) ---
   const singleStructSum = new Float64Array(10);
   for (let idx = 0; idx < 220; idx++) {
     singleStructSum[PANA_META[ALL_220_PANAS[idx]].total] += structPrior[idx];
@@ -818,15 +904,15 @@ export const computePanaPrediction = ({
     const pana = ALL_220_PANAS[idx];
     const meta = PANA_META[pana];
 
-    const empCombined = sumPanaAllW > 0
+    const empLong = sumPanaAllW > 0
       ? (panaAllFreq[idx] + alphaExact * structPrior[idx]) / (sumPanaAllW + alphaExact)
       : structPrior[idx];
     const empOpen = totalOpenPanaW > 0
-      ? (openPanaFreq[idx] + alphaExact * 1.4 * empCombined) / (totalOpenPanaW + alphaExact * 1.4)
-      : empCombined;
+      ? (openPanaFreq[idx] + alphaExact * 0.65 * empLong) / (totalOpenPanaW + alphaExact * 0.65)
+      : empLong;
     const empClose = totalClosePanaW > 0
-      ? (closePanaFreq[idx] + alphaExact * 1.4 * empCombined) / (totalClosePanaW + alphaExact * 1.4)
-      : empCombined;
+      ? (closePanaFreq[idx] + alphaExact * 0.65 * empLong) / (totalClosePanaW + alphaExact * 0.65)
+      : empLong;
 
     const oAnkScale = openSingleProb[meta.total] / Math.max(0.01, singleStructSum[meta.total]);
     const cAnkScale = closeSingleProb[meta.total] / Math.max(0.01, singleStructSum[meta.total]);
@@ -835,15 +921,35 @@ export const computePanaPrediction = ({
     if (hit13.has(pana)) cMult = cool13Mult;
     else if (hit47.has(pana)) cMult = cool47Mult;
     else if (hit814.has(pana)) cMult = cool814Mult;
+    const fMult = famHit13.has(meta.familyKey) ? famCool13Mult : 1.0;
 
-    openPanaRaw[idx] = Math.max(1e-9, empOpen * Math.pow(oAnkScale, 0.45) * cMult);
-    closePanaRaw[idx] = Math.max(1e-9, empClose * Math.pow(cAnkScale, 0.45) * cMult);
+    openPanaRaw[idx] = Math.max(1e-9, empOpen * Math.pow(oAnkScale, 0.92) * cMult * fMult);
+    closePanaRaw[idx] = Math.max(1e-9, empClose * Math.pow(cAnkScale, 0.92) * cMult * fMult);
 
-    // Pattern 2 (Next-Day): Prev Open DP -> Today Open DP boost
-    if (lastCell.openType === 'DP' && meta.type === 'DP') {
-      openPanaRaw[idx] *= dpNextLift;
-      if (dpNextLift > 1.08) {
-        addReason(openPanaReasons, pana, `Prev DP Open → DP boost (×${dpNextLift.toFixed(2)})`, (dpNextLift - 1) * 35);
+    // Pattern 2 (Next-Day): Prev Open DP / Prev Close DP -> Today Open DP & Prev Close DP -> Today Close DP
+    if (meta.type === 'DP') {
+      if (lastCell.openType === 'DP' && lastCell.closeType === 'DP') {
+        const comboDpBoost = Math.min(1.45, Math.max(dpNextLift, dpPrevCloseToOpenLift) * 1.08);
+        openPanaRaw[idx] *= comboDpBoost;
+        if (comboDpBoost > 1.08) {
+          addReason(openPanaReasons, pana, `Prev Full-DP Day → DP boost (×${comboDpBoost.toFixed(2)})`, (comboDpBoost - 1) * 35);
+        }
+      } else if (lastCell.openType === 'DP') {
+        openPanaRaw[idx] *= dpNextLift;
+        if (dpNextLift > 1.08) {
+          addReason(openPanaReasons, pana, `Prev DP Open → DP boost (×${dpNextLift.toFixed(2)})`, (dpNextLift - 1) * 35);
+        }
+      } else if (lastCell.closeType === 'DP') {
+        openPanaRaw[idx] *= dpPrevCloseToOpenLift;
+        if (dpPrevCloseToOpenLift > 1.08) {
+          addReason(openPanaReasons, pana, `Prev Close DP → Open DP boost (×${dpPrevCloseToOpenLift.toFixed(2)})`, (dpPrevCloseToOpenLift - 1) * 35);
+        }
+      }
+      if (lastCell.closeType === 'DP') {
+        closePanaRaw[idx] *= dpNextCLift;
+        if (dpNextCLift > 1.08) {
+          addReason(closePanaReasons, pana, `Prev DP Close → DP boost (×${dpNextCLift.toFixed(2)})`, (dpNextCLift - 1) * 35);
+        }
       }
     }
 
@@ -900,6 +1006,10 @@ export const computePanaPrediction = ({
       // Pattern 3 (Same-Day): Fresh-digits guard (avoid 2+ shared digits with Open Pana)
       if (idx !== lockedIdx && countSharedDigits(detectedLiveOpen.openPana, pana) >= 2) {
         closePanaRaw[idx] *= sh2Lift;
+      }
+      // Pattern 4 (Same-Day): Same-day Open Family === Close Family guard
+      if (idx !== lockedIdx && meta.familyKey === detectedLiveOpen.openFamilyKey) {
+        closePanaRaw[idx] *= sameDayFamMult;
       }
     }
     addReason(openPanaReasons, detectedLiveOpen.openPana, `LIVE OPEN LOCKED (${detectedLiveOpen.openPana})`, 100);
@@ -1023,7 +1133,7 @@ export const computePanaPrediction = ({
     };
   });
 
-  // --- 4. TOP 6 BRACKETS (Jodis 00..99, shrunk Empirical Bayes joint OC) ---
+  // --- 4. TOP 6 BRACKETS (Jodis 00..99, driven dynamically by today's Open & Close Singles) ---
   const bracketRaw = new Float64Array(100);
   for (let o = 0; o < 10; o++) {
     for (let c = 0; c < 10; c++) {
@@ -1031,8 +1141,10 @@ export const computePanaPrediction = ({
       if (usedLiveOpen && detectedLiveOpen && o !== detectedLiveOpen.openSingle) {
         bracketRaw[idx] = 0;
       } else {
-        const indep = openSingleProb[o] * closeSingleProb[c];
-        bracketRaw[idx] = (jointOC[o][c] + 150 * indep) / (totalJointOC + 150);
+        const jodiKey = `${o}${c}`;
+        const recentCool = recentJodiSet.has(jodiKey) ? 0.88 : 1.0;
+        const eqLift = o === c ? sameDayEqLift : 1.0;
+        bracketRaw[idx] = openSingleProb[o] * closeSingleProb[c] * pairCoupling[o][c] * eqLift * recentCool;
       }
     }
   }
@@ -1046,12 +1158,21 @@ export const computePanaPrediction = ({
     const c = jIdx % 10;
     const jodi = `${o}${c}`;
     const p = bracketProbs[jIdx];
+    const plusTotal = calculatePlusTotal(o, c);
+    const minusTotal = calculateMinusTotal(o, c);
+    const cn = calculateCN(o, c);
+    const closeCond = calculateCloseCond(o, c);
     return {
       jodi,
       open: o,
       close: c,
-      total: (o + c) % 10,
-      diff: ((10 - c) + o) % 10,
+      total: plusTotal,
+      diff: minusTotal,
+      plusTotal,
+      minusTotal,
+      cn,
+      closeCond,
+      condPair: `${cn}-${closeCond}`,
       isRed: isRedJodi(jodi),
       dead: getDeadJodi(jodi),
       reverse: getReverseJodi(jodi),
@@ -1061,6 +1182,101 @@ export const computePanaPrediction = ({
       matchPct: Math.round(clamp((p / topBracketMax) * 98, 20, 98))
     };
   });
+
+  // --- Condition Chart (CN / CloseCond), Plus Total, Minus Total & Type Odds ---
+  const plusTotalProbs = new Float64Array(10);
+  const minusTotalProbs = new Float64Array(10);
+  const cnProbs = new Float64Array(10);
+  const closeCondProbs = new Float64Array(10);
+  const condPairMap = {};
+
+  for (let jIdx = 0; jIdx < 100; jIdx++) {
+    const p = bracketProbs[jIdx];
+    const o = Math.floor(jIdx / 10);
+    const c = jIdx % 10;
+    const plusT = calculatePlusTotal(o, c);
+    const minusT = calculateMinusTotal(o, c);
+    const cn = calculateCN(o, c);
+    const closeCond = calculateCloseCond(o, c);
+    const condPair = `${cn}-${closeCond}`;
+    plusTotalProbs[plusT] += p;
+    minusTotalProbs[minusT] += p;
+    cnProbs[cn] += p;
+    closeCondProbs[closeCond] += p;
+    if (!condPairMap[condPair]) {
+      condPairMap[condPair] = {
+        condPair,
+        cn,
+        closeCond,
+        plusTotal: plusT,
+        minusTotal: minusT,
+        rawProb: 0,
+        jodiList: []
+      };
+    }
+    condPairMap[condPair].rawProb += p;
+    condPairMap[condPair].jodiList.push({ jodi: `${o}${c}`, prob: p });
+  }
+
+  const pickTop3Digits = (probs) =>
+    Array.from({ length: 10 }, (_, digit) => digit)
+      .sort((a, b) => probs[b] - probs[a])
+      .slice(0, 3)
+      .map((digit) => ({
+        digit,
+        prob: parseFloat((probs[digit] * 100).toFixed(1))
+      }));
+
+  const topPlusTotals = pickTop3Digits(plusTotalProbs);
+  const topMinusTotals = pickTop3Digits(minusTotalProbs);
+  const topCN = pickTop3Digits(cnProbs);
+  const topCloseCond = pickTop3Digits(closeCondProbs);
+
+  const condEntries = Object.values(condPairMap).sort((a, b) => b.rawProb - a.rawProb);
+  const maxCondP = Math.max(condEntries[0]?.rawProb || 1e-6, 1e-6);
+  const topConditionPairs = condEntries.slice(0, 4).map((entry) => {
+    const sortedJodis = [...entry.jodiList].sort((a, b) => b.prob - a.prob);
+    return {
+      condPair: entry.condPair,
+      cn: entry.cn,
+      closeCond: entry.closeCond,
+      plusTotal: entry.plusTotal,
+      minusTotal: entry.minusTotal,
+      jodis: sortedJodis.map((x) => x.jodi),
+      topJodi: sortedJodis[0]?.jodi || '',
+      prob: parseFloat((entry.rawProb * 100).toFixed(2)),
+      matchPct: Math.round(clamp((entry.rawProb / maxCondP) * 98, 20, 98))
+    };
+  });
+
+  const oType = { SP: 0, DP: 0, TP: 0 };
+  const cType = { SP: 0, DP: 0, TP: 0 };
+  for (let idx = 0; idx < 220; idx++) {
+    const t = PANA_META[ALL_220_PANAS[idx]].type;
+    oType[t] += openPanaProbs[idx];
+    cType[t] += closePanaProbs[idx];
+  }
+  const typeForecast = {
+    open: {
+      SP: parseFloat((oType.SP * 100).toFixed(1)),
+      DP: parseFloat((oType.DP * 100).toFixed(1)),
+      TP: parseFloat((oType.TP * 100).toFixed(2))
+    },
+    close: {
+      SP: parseFloat((cType.SP * 100).toFixed(1)),
+      DP: parseFloat((cType.DP * 100).toFixed(1)),
+      TP: parseFloat((cType.TP * 100).toFixed(2))
+    },
+    dpSurgeActive: Boolean(
+      (usedLiveOpen && detectedLiveOpen?.openType === 'DP') ||
+      lastCell.openType === 'DP' ||
+      lastCell.closeType === 'DP'
+    )
+  };
+
+  auditNotes.push(
+    `Condition & Totals: Top Cond ${topConditionPairs[0]?.condPair} (${topConditionPairs[0]?.jodis.join('/')}) | +Total ${topPlusTotals[0]?.digit} (${topPlusTotals[0]?.prob}%) | -Total ${topMinusTotals[0]?.digit} (${topMinusTotals[0]?.prob}%)`
+  );
 
   // --- 5. HALF SANGAM A (Open Pana × Close Single) ---
   const openPoolA = usedLiveOpen && detectedLiveOpen
@@ -1078,12 +1294,21 @@ export const computePanaPrediction = ({
     closeSinglePoolA.forEach((closeSingle) => {
       const score = openPanaProbs[oIdx] * closeSingleProb[closeSingle] * pairCoupling[openSingle][closeSingle];
       const jodi = `${openSingle}${closeSingle}`;
+      const plusTotal = calculatePlusTotal(openSingle, closeSingle);
+      const minusTotal = calculateMinusTotal(openSingle, closeSingle);
+      const cn = calculateCN(openSingle, closeSingle);
+      const closeCond = calculateCloseCond(openSingle, closeSingle);
       hsaRaw.push({
         openPana,
         openSingle,
         openType,
         closeSingle,
         jodi,
+        plusTotal,
+        minusTotal,
+        cn,
+        closeCond,
+        condPair: `${cn}-${closeCond}`,
         isRed: isRedJodi(jodi),
         display: `${openPana} × ${closeSingle}`,
         score
@@ -1114,12 +1339,21 @@ export const computePanaPrediction = ({
       const closeType = PANA_META[closePana].type;
       const score = openSingleProb[openSingle] * closePanaProbs[cIdx] * pairCoupling[openSingle][closeSingle];
       const jodi = `${openSingle}${closeSingle}`;
+      const plusTotal = calculatePlusTotal(openSingle, closeSingle);
+      const minusTotal = calculateMinusTotal(openSingle, closeSingle);
+      const cn = calculateCN(openSingle, closeSingle);
+      const closeCond = calculateCloseCond(openSingle, closeSingle);
       hsbRaw.push({
         openSingle,
         closePana,
         closeSingle,
         closeType,
         jodi,
+        plusTotal,
+        minusTotal,
+        cn,
+        closeCond,
+        condPair: `${cn}-${closeCond}`,
         isRed: isRedJodi(jodi),
         display: `${openSingle} × ${closePana}`,
         score
@@ -1150,14 +1384,22 @@ export const computePanaPrediction = ({
       const sameDayGuard = openPana === closePana ? sameDayMult : 1.0;
       const dpBoost = oMeta.type === 'DP' && cMeta.type === 'DP' ? dpSameLift : 1.0;
       const sharedGuard = openPana !== closePana && countSharedDigits(openPana, closePana) >= 2 ? sh2Lift : 1.0;
+      const cInOpGuard = openPana.includes(String(cMeta.total)) ? closeInOpLift : 1.0;
+      const sdFamGuard = openPana !== closePana && oMeta.familyKey === cMeta.familyKey ? sameDayFamMult : 1.0;
       const score =
         openPanaProbs[oIdx] *
         closePanaProbs[cIdx] *
         pairCoupling[oMeta.total][cMeta.total] *
         sameDayGuard *
         dpBoost *
-        sharedGuard;
+        sharedGuard *
+        cInOpGuard *
+        sdFamGuard;
       const jodi = `${oMeta.total}${cMeta.total}`;
+      const plusTotal = calculatePlusTotal(oMeta.total, cMeta.total);
+      const minusTotal = calculateMinusTotal(oMeta.total, cMeta.total);
+      const cn = calculateCN(oMeta.total, cMeta.total);
+      const closeCond = calculateCloseCond(oMeta.total, cMeta.total);
       fsCandidates.push({
         openPana,
         jodi,
@@ -1166,8 +1408,13 @@ export const computePanaPrediction = ({
         closeSingle: cMeta.total,
         openType: oMeta.type,
         closeType: cMeta.type,
-        total: (oMeta.total + cMeta.total) % 10,
-        diff: ((10 - cMeta.total) + oMeta.total) % 10,
+        total: plusTotal,
+        diff: minusTotal,
+        plusTotal,
+        minusTotal,
+        cn,
+        closeCond,
+        condPair: `${cn}-${closeCond}`,
         isRed: isRedJodi(jodi),
         score
       });
@@ -1226,6 +1473,14 @@ export const computePanaPrediction = ({
     halfSangamA,
     halfSangamB,
     fullSangam,
+    topPlusTotals,
+    topMinusTotals,
+    topCN,
+    topCloseCond,
+    topConditionPairs,
+    typeForecast,
+    recentAudit,
+    hedgeWeights,
     auditNotes
   };
 };

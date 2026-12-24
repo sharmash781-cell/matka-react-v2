@@ -1,7 +1,17 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useChart, sortChartsByMarketTime, getChartDisplayName } from '../context/ChartContext';
-import { computePanaPrediction, getPanaMarketProfile, getPanaTotal } from '../ai/panaPredictorEngine';
-import { Zap, Trophy, Brain, Sparkles, Play, Flame, Lock, Unlock, Layers, Target, ChevronDown, ChevronUp, Copy, Check, Loader2, CheckCircle2, Search } from 'lucide-react';
+import {
+  computePanaPrediction,
+  getPanaMarketProfile,
+  getPanaTotal,
+  normalizeMatkaPana,
+  isValidPana,
+  calculatePlusTotal,
+  calculateMinusTotal,
+  calculateCN,
+  calculateCloseCond
+} from '../ai/panaPredictorEngine';
+import { Zap, Trophy, Brain, Sparkles, Play, Flame, Lock, Unlock, Layers, Target, ChevronDown, ChevronUp, Copy, Check, Loader2, CheckCircle2, Search, Edit3, Save, X, ArrowRight } from 'lucide-react';
 
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 
@@ -46,7 +56,7 @@ const FamilyChips = ({ family = [], activePana = '' }) => (
 );
 
 export const PanaPredictor = () => {
-  const { charts = {}, activeChartName, setActiveChartName, activeChart } = useChart();
+  const { charts = {}, activeChartName, setActiveChartName, activeChart, saveChart } = useChart();
 
   const profile = getPanaMarketProfile(activeChartName);
   const allSortedKeys = sortChartsByMarketTime(Object.keys(charts));
@@ -65,6 +75,12 @@ export const PanaPredictor = () => {
   const [isScanning, setIsScanning] = useState(false);
   const [scanStep, setScanStep] = useState(0);
   const scanTimersRef = useRef([]);
+  const pendingAutoRunRef = useRef(false);
+  const [showLogActual, setShowLogActual] = useState(false);
+  const [actualOpenInput, setActualOpenInput] = useState('');
+  const [actualCloseInput, setActualCloseInput] = useState('');
+  const [logError, setLogError] = useState('');
+  const [logNotice, setLogNotice] = useState('');
 
   const clearScanTimers = useCallback(() => {
     scanTimersRef.current.forEach((id) => clearTimeout(id));
@@ -97,6 +113,8 @@ export const PanaPredictor = () => {
       `OPEN PANAS: ${r.topOpenPanas.slice(0, 2).map((x) => x.pana).join(', ')}`,
       `CLOSE PANAS: ${r.topClosePanas.slice(0, 2).map((x) => x.pana).join(', ')}`,
       `BRACKETS: ${r.topBrackets.slice(0, 2).map((x) => x.jodi).join(', ')}`,
+      `CONDITION (CN-CLOSE): ${(r.topConditionPairs || []).slice(0, 2).map((x) => `${x.condPair} (${x.jodis.join('/')})`).join(', ')}`,
+      `PLUS TOTAL (+T): ${(r.topPlusTotals || []).slice(0, 2).map((x) => x.digit).join(', ')} | MINUS TOTAL (-T): ${(r.topMinusTotals || []).slice(0, 2).map((x) => x.digit).join(', ')}`,
       `HALF SANGAM A: ${r.halfSangamA.slice(0, 2).map((x) => x.display).join(', ')}`,
       `HALF SANGAM B: ${r.halfSangamB.slice(0, 2).map((x) => x.display).join(', ')}`,
       `FULL SANGAM: ${r.fullSangam.slice(0, 2).map((x) => `${x.openPana}-${x.jodi}-${x.closePana}`).join(', ')}`
@@ -182,10 +200,15 @@ export const PanaPredictor = () => {
     setTargetRow(nextRow);
     setTargetCol(nextCol);
     setOpenFamilyCard({});
-    clearScanTimers();
-    setIsScanning(false);
-    setScanStep(0);
-    setPredictionResult(null);
+    if (pendingAutoRunRef.current) {
+      pendingAutoRunRef.current = false;
+      runWithScan(nextRow, nextCol, true);
+    } else {
+      clearScanTimers();
+      setIsScanning(false);
+      setScanStep(0);
+      setPredictionResult(null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeChartName, activeChart?.data, activeChart?.updatedAt]);
 
@@ -215,6 +238,101 @@ export const PanaPredictor = () => {
     if (predictionResult || isScanning) {
       runWithScan(targetRow, targetCol, nextVal);
     }
+  };
+
+  const openLogActual = () => {
+    if (showLogActual) {
+      setShowLogActual(false);
+      setLogError('');
+      return;
+    }
+    setActualOpenInput(pendingLiveOpen?.openPana || '');
+    setActualCloseInput('');
+    setLogError('');
+    setShowLogActual(true);
+  };
+
+  const actualPreview = useMemo(() => {
+    const rawO = actualOpenInput.trim();
+    const rawC = actualCloseInput.trim();
+    const normO = isValidPana(rawO) ? normalizeMatkaPana(rawO) : '';
+    const normC = isValidPana(rawC) ? normalizeMatkaPana(rawC) : '';
+    if (!normO) return null;
+    const o = getPanaTotal(normO);
+    if (!normC) return { openPana: normO, openSingle: o, closePana: '', closeSingle: null, val: `${o}` };
+    const c = getPanaTotal(normC);
+    return {
+      openPana: normO,
+      openSingle: o,
+      closePana: normC,
+      closeSingle: c,
+      val: `${o}${c}`,
+      plusTotal: calculatePlusTotal(o, c),
+      minusTotal: calculateMinusTotal(o, c),
+      condPair: `${calculateCN(o, c)}-${calculateCloseCond(o, c)}`
+    };
+  }, [actualOpenInput, actualCloseInput]);
+
+  const handleSaveActualResult = (e) => {
+    e.preventDefault();
+    if (!activeChart || !Array.isArray(activeChart.data)) return;
+    const rawO = actualOpenInput.trim();
+    const rawC = actualCloseInput.trim();
+    if (!rawO) {
+      setLogError('Enter the actual 3-digit Open Pana.');
+      return;
+    }
+    if (!isValidPana(rawO)) {
+      setLogError(`"${rawO}" is not a valid 3-digit Open Pana.`);
+      return;
+    }
+    if (rawC && !isValidPana(rawC)) {
+      setLogError(`"${rawC}" is not a valid 3-digit Close Pana.`);
+      return;
+    }
+
+    const normO = normalizeMatkaPana(rawO);
+    const normC = rawC ? normalizeMatkaPana(rawC) : '';
+    const o = getPanaTotal(normO);
+    const c = normC ? getPanaTotal(normC) : null;
+    const val = c !== null ? `${o}${c}` : `${o}`;
+    const safeMaxCols = activeChart.cols || 7;
+    const rIdx = Math.max(0, targetRow - 1);
+    const cIdx = Math.max(0, Math.min(safeMaxCols - 1, targetCol - 1));
+
+    const updatedGrid = activeChart.data.map((row) =>
+      Array.isArray(row)
+        ? row.map((cell) => (cell && typeof cell === 'object' ? { ...cell } : { openPana: '', val: '', closePana: '' }))
+        : Array.from({ length: safeMaxCols }, () => ({ openPana: '', val: '', closePana: '' }))
+    );
+    while (updatedGrid.length <= rIdx) {
+      updatedGrid.push(Array.from({ length: safeMaxCols }, () => ({ openPana: '', val: '', closePana: '' })));
+    }
+    while (updatedGrid[rIdx].length < safeMaxCols) {
+      updatedGrid[rIdx].push({ openPana: '', val: '', closePana: '' });
+    }
+    updatedGrid[rIdx][cIdx] = { openPana: normO, val, closePana: normC };
+
+    setLogError('');
+    setShowLogActual(false);
+    setUseLiveOpen(true);
+    pendingAutoRunRef.current = true;
+    const dayLbl = COL_HEADERS[cIdx] || `Col ${cIdx + 1}`;
+    setLogNotice(
+      normC
+        ? `Saved Week #${rIdx + 1} ${dayLbl} (${normO}-${val}-${normC}) → Scanning Next Day...`
+        : `Saved Week #${rIdx + 1} ${dayLbl} Live Open ${normO} (${o}) → Scanning Close...`
+    );
+    setTimeout(() => setLogNotice(''), 4500);
+
+    saveChart(
+      activeChartName,
+      updatedGrid.length,
+      safeMaxCols,
+      updatedGrid,
+      'pana',
+      Array.isArray(activeChart.dates) ? [...activeChart.dates] : []
+    );
   };
 
   const topFS = predictionResult?.fullSangam?.[0] || null;
@@ -259,12 +377,122 @@ export const PanaPredictor = () => {
                 </span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={openLogActual}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-black border transition active:scale-95 ${
+                showLogActual
+                  ? 'bg-amber-500/25 border-amber-400/80 text-amber-200'
+                  : 'bg-slate-900 border-amber-500/40 text-amber-300 hover:bg-amber-500/15 hover:text-amber-200'
+              }`}
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Log Actual Result</span>
+            </button>
             <span className="inline-flex items-center gap-1.5 bg-slate-950/80 border border-slate-800 px-3 py-1.5 rounded-full text-[11px] font-mono text-purple-200">
               <Brain className="w-3.5 h-3.5 text-purple-400" />
               {predictionResult?.panaCellCount || 0} records • {predictionResult?.executionTime || '0.00'}ms
             </span>
           </div>
         </div>
+
+        {/* Inline Actual Result / Quick Correction Notice */}
+        {logNotice && (
+          <div className="flex items-center gap-2 bg-emerald-950/60 border border-emerald-500/50 text-emerald-200 px-3.5 py-2 rounded-xl text-[11px] font-mono font-bold">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{logNotice}</span>
+          </div>
+        )}
+
+        {/* Collapsible Inline "Correct / Log Actual Result -> Predict Next Day" Drawer */}
+        {showLogActual && (
+          <form
+            onSubmit={handleSaveActualResult}
+            className="bg-slate-950/85 border border-amber-500/45 rounded-2xl p-3.5 sm:p-4 space-y-3 animate-fadeIn"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                  <Edit3 className="w-3.5 h-3.5" /> Log Actual Result • Week #{targetRow}, {colLabel}
+                </h3>
+                <p className="text-[10px] text-slate-400 font-mono mt-0.5">
+                  Enter Open only to scan Live Close, or enter Open + Close to save &amp; auto-predict Next Day.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setShowLogActual(false); setLogError(''); }}
+                className="p-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 hover:text-white transition"
+                aria-label="Close actual result form"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-1">
+                  Actual Open Pana (3 digits)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={3}
+                  placeholder="e.g. 167"
+                  value={actualOpenInput}
+                  onChange={(e) => { setActualOpenInput(e.target.value.replace(/\D/g, '').slice(0, 3)); setLogError(''); }}
+                  className="w-full bg-slate-900 border border-emerald-500/40 text-white rounded-xl px-3 py-2 text-sm font-mono font-black outline-none focus:border-emerald-400 text-center tracking-widest"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-blue-400 mb-1">
+                  Actual Close Pana (optional)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={3}
+                  placeholder="Leave blank for Live Close"
+                  value={actualCloseInput}
+                  onChange={(e) => { setActualCloseInput(e.target.value.replace(/\D/g, '').slice(0, 3)); setLogError(''); }}
+                  className="w-full bg-slate-900 border border-blue-500/40 text-white rounded-xl px-3 py-2 text-sm font-mono font-black outline-none focus:border-blue-400 text-center tracking-widest"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 text-slate-950 font-black py-2 px-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-lg transition active:scale-95 h-[38px]"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{actualCloseInput.trim().length === 3 ? 'Save & Predict Next' : 'Save & Scan Close'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {actualPreview && (
+              <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-1.5 text-slate-300">
+                <span className="text-slate-400">Preview:</span>
+                <span className="text-emerald-300 font-black">{actualPreview.openPana}</span>
+                <span>→</span>
+                <span className="text-white font-black">{actualPreview.val}{actualPreview.closeSingle === null ? '*' : ''}</span>
+                {actualPreview.closePana && (
+                  <>
+                    <span>→</span>
+                    <span className="text-blue-300 font-black">{actualPreview.closePana}</span>
+                    <span className="text-amber-300 font-bold ml-1">+T {actualPreview.plusTotal}</span>
+                    <span className="text-rose-300 font-bold">-T {actualPreview.minusTotal}</span>
+                    <span className="text-indigo-300 font-bold">CN {actualPreview.condPair}</span>
+                  </>
+                )}
+              </div>
+            )}
+
+            {logError && (
+              <p className="text-[11px] font-mono font-bold text-rose-400">{logError}</p>
+            )}
+          </form>
+        )}
 
         {/* Pana Charts Quick-Switch Pill Strip */}
         {panaChartKeys.length > 0 && (
@@ -278,7 +506,7 @@ export const PanaPredictor = () => {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setActiveChartName(key)}
+                  onClick={() => { pendingAutoRunRef.current = false; setActiveChartName(key); }}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-black tracking-wide uppercase border transition active:scale-95 ${
                     isSelected
                       ? 'bg-gradient-to-r from-purple-600 to-pink-600 border-pink-400/70 text-white shadow-lg shadow-purple-900/50'
@@ -507,8 +735,9 @@ export const PanaPredictor = () => {
                   <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 text-[11px] text-slate-300 font-mono">
                     <span className="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800">Open: <strong className="text-emerald-300">{topFS.openSingle}</strong> ({topFS.openType})</span>
                     <span className="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800">Close: <strong className="text-blue-300">{topFS.closeSingle}</strong> ({topFS.closeType})</span>
-                    <span className="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800">Total: <strong className="text-amber-300">{topFS.total}</strong></span>
-                    <span className="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800">Diff: <strong className="text-rose-300">{topFS.diff}</strong></span>
+                    <span className="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800">+Total: <strong className="text-amber-300">{topFS.plusTotal ?? topFS.total}</strong></span>
+                    <span className="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800">-Total: <strong className="text-rose-300">{topFS.minusTotal ?? topFS.diff}</strong></span>
+                    <span className="bg-indigo-950/70 px-2.5 py-1 rounded-lg border border-indigo-500/45">Cond (CN-C): <strong className="text-indigo-200">{topFS.condPair}</strong></span>
                     {topFS.isRed && (
                       <span className="bg-rose-950/80 border border-rose-500/60 text-rose-300 text-[10px] font-black px-2.5 py-1 rounded-lg uppercase">
                         Red Pair
@@ -537,6 +766,111 @@ export const PanaPredictor = () => {
                   </button>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* CONDITION CHART, PLUS/MINUS TOTAL & SP/DP/TP TYPE ODDS */}
+          {(predictionResult.topConditionPairs?.length > 0 || predictionResult.typeForecast) && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* Condition (CN-Close Top 2) */}
+              <div className="glass-panel p-3.5 rounded-2xl border border-indigo-500/35 bg-slate-950/60 space-y-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-indigo-300">Condition (CN-C)</span>
+                  <span className="text-[9px] font-mono text-slate-400">Top 2</span>
+                </div>
+                <div className="space-y-1.5">
+                  {(predictionResult.topConditionPairs || []).slice(0, 2).map((cp, idx) => (
+                    <div
+                      key={cp.condPair}
+                      className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border font-mono ${
+                        idx === 0
+                          ? 'bg-indigo-950/55 border-indigo-400/55 text-indigo-100'
+                          : 'bg-slate-900/80 border-slate-800 text-slate-200'
+                      }`}
+                    >
+                      <span className="text-sm font-black tracking-wide">{cp.condPair}</span>
+                      <span className="text-[10px] text-amber-300 font-bold">{cp.jodis.join('/')}</span>
+                      <span className="text-[9px] text-slate-400">{cp.matchPct}%</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Plus Total (+Total Top 2) */}
+              <div className="glass-panel p-3.5 rounded-2xl border border-emerald-500/30 bg-slate-950/60 space-y-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300">Plus Total (+T)</span>
+                  <span className="text-[9px] font-mono text-slate-400">(O+C)%10</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(predictionResult.topPlusTotals || []).slice(0, 2).map((t, idx) => (
+                    <div
+                      key={`pt_${t.digit}`}
+                      className={`rounded-xl py-2 text-center border font-mono ${
+                        idx === 0
+                          ? 'bg-emerald-950/55 border-emerald-400/55'
+                          : 'bg-slate-900/80 border-slate-800'
+                      }`}
+                    >
+                      <span className="block text-2xl font-black text-emerald-300 leading-none">{t.digit}</span>
+                      <span className="block text-[9px] text-slate-400 mt-1">{t.prob}%</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Minus Total (-Total Top 2) */}
+              <div className="glass-panel p-3.5 rounded-2xl border border-rose-500/30 bg-slate-950/60 space-y-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-rose-300">Minus Total (-T)</span>
+                  <span className="text-[9px] font-mono text-slate-400">Diff</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(predictionResult.topMinusTotals || []).slice(0, 2).map((t, idx) => (
+                    <div
+                      key={`mt_${t.digit}`}
+                      className={`rounded-xl py-2 text-center border font-mono ${
+                        idx === 0
+                          ? 'bg-rose-950/55 border-rose-400/55'
+                          : 'bg-slate-900/80 border-slate-800'
+                      }`}
+                    >
+                      <span className="block text-2xl font-black text-rose-300 leading-none">{t.digit}</span>
+                      <span className="block text-[9px] text-slate-400 mt-1">{t.prob}%</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Pana Type Odds (SP/DP/TP) */}
+              {predictionResult.typeForecast && (
+                <div className="glass-panel p-3.5 rounded-2xl border border-amber-500/30 bg-slate-950/60 space-y-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">Type Odds</span>
+                    {predictionResult.typeForecast.dpSurgeActive ? (
+                      <span className="text-[8px] font-mono font-black uppercase px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-400/60 text-amber-200">
+                        DP Surge
+                      </span>
+                    ) : (
+                      <span className="text-[9px] font-mono text-slate-400">SP/DP/TP</span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5 font-mono text-[10px]">
+                    <div className="bg-slate-900/85 border border-slate-800 rounded-lg px-2 py-1 flex items-center justify-between gap-1">
+                      <span className="text-emerald-400 font-black">O:</span>
+                      <span className="text-emerald-200">SP {predictionResult.typeForecast.open.SP}%</span>
+                      <span className="text-amber-300">DP {predictionResult.typeForecast.open.DP}%</span>
+                      <span className="text-rose-300">TP {predictionResult.typeForecast.open.TP}%</span>
+                    </div>
+                    <div className="bg-slate-900/85 border border-slate-800 rounded-lg px-2 py-1 flex items-center justify-between gap-1">
+                      <span className="text-blue-400 font-black">C:</span>
+                      <span className="text-emerald-200">SP {predictionResult.typeForecast.close.SP}%</span>
+                      <span className="text-amber-300">DP {predictionResult.typeForecast.close.DP}%</span>
+                      <span className="text-rose-300">TP {predictionResult.typeForecast.close.TP}%</span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -723,7 +1057,10 @@ export const PanaPredictor = () => {
                     {b.jodi}
                   </div>
                   <div className="text-[9px] font-mono text-slate-400">
-                    Sum {b.total} • Dead <span className="text-rose-300">{b.dead}</span>
+                    +T {b.plusTotal ?? b.total} • -T {b.minusTotal ?? b.diff} • CN <span className="text-indigo-300 font-bold">{b.condPair}</span>
+                  </div>
+                  <div className="text-[9px] font-mono text-slate-400">
+                    Dead <span className="text-rose-300">{b.dead}</span>
                   </div>
                   <div className="text-[9px] font-mono text-slate-300 bg-slate-900/90 border border-slate-800 rounded-lg px-1 py-0.5">
                     <span className="text-emerald-300">{b.bestOpenPana}</span>-<span className="text-blue-300">{b.bestClosePana}</span>
@@ -755,6 +1092,9 @@ export const PanaPredictor = () => {
                     <div className="text-[10px] font-mono text-slate-400">
                       <strong className={item.isRed ? 'red-pair-text' : 'text-amber-300'}>{item.jodi}</strong> • {item.matchPct}%
                     </div>
+                    <div className="text-[9px] font-mono text-slate-400">
+                      +T {item.plusTotal} • -T {item.minusTotal} • CN <span className="text-indigo-300 font-bold">{item.condPair}</span>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -779,6 +1119,9 @@ export const PanaPredictor = () => {
                     </div>
                     <div className="text-[10px] font-mono text-slate-400">
                       <strong className={item.isRed ? 'red-pair-text' : 'text-amber-300'}>{item.jodi}</strong> • {item.matchPct}%
+                    </div>
+                    <div className="text-[9px] font-mono text-slate-400">
+                      +T {item.plusTotal} • -T {item.minusTotal} • CN <span className="text-indigo-300 font-bold">{item.condPair}</span>
                     </div>
                   </div>
                 ))}
@@ -820,11 +1163,11 @@ export const PanaPredictor = () => {
                     <span className="text-blue-300">{item.closePana}</span>
                   </div>
 
-                  <div className="flex items-center justify-center gap-1 text-[9px] font-mono">
+                  <div className="flex items-center justify-center flex-wrap gap-1 text-[9px] font-mono">
                     <span className={`px-1.5 py-0.5 rounded border font-bold ${getTypeBadgeClass(item.openType)}`}>{item.openType}</span>
                     <span className="text-slate-600">/</span>
                     <span className={`px-1.5 py-0.5 rounded border font-bold ${getTypeBadgeClass(item.closeType)}`}>{item.closeType}</span>
-                    <span className="text-slate-400 ml-1">Sum {item.total}</span>
+                    <span className="text-slate-400 ml-1">+T {item.plusTotal ?? item.total} • -T {item.minusTotal ?? item.diff} • CN <strong className="text-indigo-300">{item.condPair}</strong></span>
                   </div>
                 </div>
               ))}
@@ -838,11 +1181,16 @@ export const PanaPredictor = () => {
               onClick={() => setShowAudit((v) => !v)}
               className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-slate-900/60 transition"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <Brain className="w-4 h-4 text-emerald-400" />
                 <span className="text-xs font-black uppercase tracking-wider text-emerald-400">
                   {predictionResult.displayName} Pattern Audit
                 </span>
+                {predictionResult.recentAudit?.n > 0 && (
+                  <span className="text-[10px] font-mono bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 px-2 py-0.5 rounded-full">
+                    Last {predictionResult.recentAudit.n}: Any3 {Math.round((100 * predictionResult.recentAudit.anyDirect) / predictionResult.recentAudit.n)}% • O→O {predictionResult.recentAudit.openDirect}v{predictionResult.recentAudit.openRev} • C→C {predictionResult.recentAudit.closeDirect}v{predictionResult.recentAudit.closeRev}
+                  </span>
+                )}
                 <span className="text-[10px] font-mono text-slate-500">
                   ({predictionResult.cellCountScanned} draws • {predictionResult.executionTime}ms)
                 </span>
@@ -872,6 +1220,18 @@ export const PanaPredictor = () => {
                 </div>
 
                 <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 space-y-2.5 max-h-72 overflow-y-auto font-mono text-[11px]">
+                  {predictionResult.recentAudit?.n > 0 && (
+                    <div className="bg-emerald-950/35 border border-emerald-500/35 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-emerald-200 text-[10px]">
+                      <span>
+                        <strong>Position Alignment (Last {predictionResult.recentAudit.n} Draws):</strong>{' '}
+                        Direct Any-3 {Math.round((100 * predictionResult.recentAudit.anyDirect) / predictionResult.recentAudit.n)}%
+                      </span>
+                      <span>
+                        O→O <strong>{predictionResult.recentAudit.openDirect}</strong> vs O→C <strong>{predictionResult.recentAudit.openRev}</strong> •{' '}
+                        C→C <strong>{predictionResult.recentAudit.closeDirect}</strong> vs C→O <strong>{predictionResult.recentAudit.closeRev}</strong>
+                      </span>
+                    </div>
+                  )}
                   {predictionResult.auditNotes.length > 0 && (
                     <div className="bg-slate-900/90 border border-purple-500/30 rounded-xl p-2.5 space-y-0.5 text-purple-200">
                       {predictionResult.auditNotes.map((note, idx) => (

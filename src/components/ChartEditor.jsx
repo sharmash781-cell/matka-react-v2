@@ -102,7 +102,7 @@ export const ChartEditor = () => {
 
   // Optimized row height allowing 12-14 rows on mobile screen (or crisp 3-digit stack for Pana)
   const rowHeight = isPanaChart
-    ? (isMobile ? 52 : 74)
+    ? (showStats ? (isMobile ? 64 : 88) : (isMobile ? 52 : 74))
     : (isCompact ? (showStats ? 54 : 34) : (showStats ? 68 : 45));
 
   useEffect(() => {
@@ -265,7 +265,11 @@ export const ChartEditor = () => {
           const existingClose = next.val && next.val.length === 2 ? next.val[1] : '';
           next.val = existingClose ? `${openD}${existingClose}` : openD;
         } else if (field === 'openPana' && cleaned === '') {
-          if (!next.closePana) next.val = '';
+          if (!next.closePana) {
+            next.val = '';
+          } else if (/^\d{3}$/.test(next.closePana)) {
+            next.val = '';
+          }
         } else if (field === 'closePana' && /^\d{3}$/.test(cleaned)) {
           const closeD = calcPanaTotal(cleaned);
           const existingOpen = next.val && next.val.length >= 1 && /^\d/.test(next.val[0]) ? next.val[0] : '';
@@ -482,9 +486,12 @@ export const ChartEditor = () => {
     if (!tokens.length) return;
     let tIdx = 0, curR = startR, curC = startC;
     const newGrid = grid.map(row => row.map(cell => ({ ...cell })));
-    while (tIdx < tokens.length && curR < newGrid.length) {
+    while (tIdx < tokens.length) {
+      while (curR >= newGrid.length) {
+        newGrid.push(Array.from({ length: targetCols }, () => ({ val: '' })));
+      }
       newGrid[curR][curC] = { val: tokens[tIdx++] };
-      if (++curC >= colsInput) { curC = 0; curR++; }
+      if (++curC >= targetCols) { curC = 0; curR++; }
     }
     setGrid(newGrid);
     const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM CHART';
@@ -931,6 +938,10 @@ export const ChartEditor = () => {
                         const isOpenEditing = focusedPanaZone === openKey;
                         const isCloseEditing = focusedPanaZone === closeKey;
                         const textColor = red ? 'text-[#dc2626]' : 'text-slate-950';
+                        const total = showStats ? calculateTotal(cell.val) : null;
+                        const diffTotal = showStats ? calculateDiffTotal(cell.val) : null;
+                        const cn = showStats ? calculateCN(cell.val) : null;
+                        const closeCond = showStats ? calculateCloseCond(cell.val) : null;
 
                         return (
                           <td
@@ -967,8 +978,18 @@ export const ChartEditor = () => {
                                 )}
                               </div>
 
-                              {/* CENTER: Jodi (Open + Close) */}
-                              <div className="pana-jodi-wrap">
+                              {/* CENTER: Jodi (Open + Close) + Optional Stats Overlay */}
+                              <div className={`pana-jodi-wrap ${showStats ? 'flex-col justify-between py-0.5' : ''}`}>
+                                {showStats && (
+                                  <div className="flex justify-between items-center w-full px-0.5 leading-none">
+                                    <span className="text-emerald-800 font-black font-mono text-[8px] sm:text-[10px]">
+                                      {total ?? ''}
+                                    </span>
+                                    <span className="text-red-700 font-black font-mono text-[8px] sm:text-[10px]">
+                                      {diffTotal ?? ''}
+                                    </span>
+                                  </div>
+                                )}
                                 <input
                                   id={`cell-${rIdx}-${cIdx}`}
                                   type="text"
@@ -978,7 +999,19 @@ export const ChartEditor = () => {
                                   onPaste={(e) => handlePanaCellPaste(e, rIdx, cIdx)}
                                   placeholder=""
                                   className={`pana-jodi-input ${textColor}`}
+                                  style={showStats ? { fontSize: isMobile ? '11.5px' : undefined } : undefined}
                                 />
+                                {showStats && (
+                                  <div className="w-full text-center leading-none">
+                                    {cn !== null && closeCond !== null ? (
+                                      <span className="inline-block text-[7.5px] sm:text-[10px] font-black font-mono text-slate-900 bg-amber-200/90 border border-amber-300/80 rounded px-0.5 leading-tight">
+                                        {`${cn}-${closeCond}`}
+                                      </span>
+                                    ) : (
+                                      <span className="text-[7px] opacity-0">-</span>
+                                    )}
+                                  </div>
+                                )}
                               </div>
 
                               {/* RIGHT: Close Pana (vertical 3-digit stack, click to edit) */}
