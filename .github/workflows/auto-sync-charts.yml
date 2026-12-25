@@ -2,8 +2,27 @@ name: Auto-Sync Live Chart Results
 
 on:
   schedule:
-    # Every 10 minutes from 09:30 AM IST to 01:20 AM IST (04:00–19:50 UTC)
-    - cron: '*/10 4-19 * * *'
+    # Smart market-timed schedule (23 runs/day instead of 96): right after every Open & Close + 15-min re-check (IST = UTC+5:30)
+    # 10:45 AM, 11:45 AM, 8:45 PM, 11:45 PM IST
+    - cron: '15 5,6,15,18 * * *'
+    # 12:00 PM IST (Sridevi Open re-check)
+    - cron: '30 6 * * *'
+    # 12:50 PM, 7:50 PM IST (Sridevi Close, Sita Night Open)
+    - cron: '20 7,14 * * *'
+    # 1:15 PM, 2:15 PM, 5:15 PM, 8:15 PM, 9:15 PM, 11:15 PM, 12:15 AM IST
+    - cron: '45 7,8,11,14,15,17,18 * * *'
+    # 2:30 PM, 4:30 PM, 5:30 PM IST (Time Bazar Close re-check, Kalyan Open, Milan Day Close re-check)
+    - cron: '0 9,11,12 * * *'
+    # 3:20 PM, 7:20 PM IST (Milan Day Open, Sridevi Night Open)
+    - cron: '50 9,13 * * *'
+    # 6:25 PM IST (Kalyan Close)
+    - cron: '55 12 * * *'
+    # 6:40 PM IST (Kalyan Close re-check)
+    - cron: '10 13 * * *'
+    # 9:55 PM IST (Kalyan Night / Rajadhani Night / Main Bazar Opens)
+    - cron: '25 16 * * *'
+    # 12:35 AM IST (Main Bazar Close final re-check)
+    - cron: '5 19 * * *'
   workflow_dispatch:
 
 concurrency:
