@@ -64,24 +64,67 @@ const cleanDateLabel = (raw) =>
     .replace(/\bto\b/gi, 'to')
     .trim();
 
-export const getChartFingerprint = (chart, chartName, mode = 'jodi', days = 50) => {
+const hashUpdate = (h, str) => {
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h;
+};
+
+export const getChartFingerprint = (chart, chartName, mode = 'jodi', days = 50, customAIPatterns = []) => {
   const grid = Array.isArray(chart?.data) ? chart.data : [];
   const cols = chart?.cols || (grid[0]?.length || 7);
   const updatedAt = chart?.updatedAt || 0;
-  const tail = [];
-  for (let r = grid.length - 1; r >= 0 && tail.length < 6; r--) {
+  let h = 2166136261;
+  h = hashUpdate(h, `${mode}|${days}|${chartName}|${cols}|${grid.length}|${updatedAt}|`);
+
+  for (let r = 0; r < grid.length; r++) {
     const row = grid[r];
     if (!Array.isArray(row)) continue;
-    for (let c = Math.min(cols, row.length) - 1; c >= 0 && tail.length < 6; c--) {
+    const maxC = Math.min(cols, row.length);
+    for (let c = 0; c < maxC; c++) {
       const cell = row[c];
       if (!cell || typeof cell !== 'object') continue;
       const v = (cell.val || '').toString().trim();
       const op = (cell.openPana || '').toString().trim();
       const cp = (cell.closePana || '').toString().trim();
-      if (v || op || cp) tail.push(`${r}:${c}:${v}|${op}|${cp}`);
+      if (v || op || cp) {
+        h = hashUpdate(h, `${r}:${c}:${v}|${op}|${cp};`);
+      }
     }
   }
-  return `${mode}|${days}|${chartName}|${cols}|${grid.length}|${updatedAt}|${tail.join(',')}`;
+
+  if (mode === 'jodi' && Array.isArray(customAIPatterns) && customAIPatterns.length > 0) {
+    h = hashUpdate(h, '|AI:');
+    for (let i = 0; i < customAIPatterns.length; i++) {
+      const p = customAIPatterns[i];
+      if (!p || typeof p !== 'object') continue;
+      h = hashUpdate(
+        h,
+        `${p.id || ''}:${p.name || ''}:${p.enabled !== false ? 1 : 0}:${JSON.stringify(p.rules || p.rule || '')};`
+      );
+    }
+  }
+
+  return `${mode}|${days}|${chartName}|${cols}|${grid.length}|${(h >>> 0).toString(36)}`;
+};
+
+const selectWindowCells = (cells, safeDays) => {
+  const completed = cells.filter((c) => !c.isOpenOnly);
+  const compSlice = completed.slice(-safeDays);
+  const hasComp = compSlice.length > 0;
+  const minR = hasComp ? compSlice[0].r : -1;
+  const minC = hasComp ? compSlice[0].c : -1;
+  const liveInWindow = cells.filter(
+    (c) => c.isOpenOnly && (!hasComp || c.r > minR || (c.r === minR && c.c >= minC))
+  );
+  return [...compSlice, ...liveInWindow].sort((a, b) => a.r - b.r || a.c - b.c);
+};
+
+const isHolidayCell = (val) => {
+  const s = (val || '').toString().trim().toUpperCase();
+  return s === '**' || s === '*' || s === 'XX' || s === 'X';
 };
 
 const extractJodiCells = (chart) => {
@@ -93,27 +136,91 @@ const extractJodiCells = (chart) => {
     if (!Array.isArray(row)) continue;
     for (let c = 0; c < Math.min(cols, row.length); c++) {
       const v = (row[c]?.val || '').toString().trim();
-      if (!/^\d{2}$/.test(v)) continue;
-      cells.push({ r, c, val: v, o: parseInt(v[0], 10), cl: parseInt(v[1], 10) });
+      if (/^\d{2}$/.test(v)) {
+        cells.push({ r, c, val: v, o: parseInt(v[0], 10), cl: parseInt(v[1], 10), isOpenOnly: false });
+      } else if (/^\d$/.test(v)) {
+        cells.push({ r, c, val: v, o: parseInt(v[0], 10), cl: null, isOpenOnly: true });
+      }
     }
   }
   return { grid, cols, cells };
 };
 
 const buildJodiRowRecord = (cell, idx, res, dates) => {
-  const { r, c, val, o, cl } = cell;
-  const actualPlusTotal = calculatePlusTotal(o, cl);
-  const actualMinusTotal = calculateMinusTotal(o, cl);
-  const actualCondPair = `${calculateCN(o, cl)}-${calculateCloseCond(o, cl)}`;
-  const actualFam = getJodiFamilyKey(o, cl);
-  const revJodi = `${cl}${o}`;
-
+  const { r, c, val, o, cl, isOpenOnly = false } = cell;
   const openInfo = get2FamCutInfo(res.topOpens || []);
   const closeInfo = get2FamCutInfo(res.topCloses || []);
   const openDirect = openInfo.digits.includes(o);
   const openCut = !openDirect && openInfo.extraCut === o;
   const openPass = openDirect || openCut;
   const openStatus = openDirect ? 'DIRECT' : openCut ? 'CUT' : 'FAIL';
+
+  const top2TotalsRaw = (res.topPlusTotals || []).slice(0, 2).map((x) => x.digit);
+  const top2TotalCutsRaw = Array.from(
+    new Set(top2TotalsRaw.map((d) => cutDigit(d)).filter((cd) => !top2TotalsRaw.includes(cd)))
+  );
+  const top2MinusTotals = (res.topMinusTotals || []).slice(0, 2).map((x) => x.digit);
+  const top3Items = res.top3 || (res.top5 || []).slice(0, 3);
+  const top3Jodis = top3Items.map((x) => x.jodi);
+  const top2Conds = (res.topConditionPairs || []).slice(0, 2).map((x) => x.condPair);
+
+  if (isOpenOnly) {
+    return {
+      index: idx + 1,
+      rowNum: r + 1,
+      colNum: c + 1,
+      dayLabel: COL_HEADERS[c] || `Col ${c + 1}`,
+      dateLabel: cleanDateLabel(dates?.[r]),
+      actualJodi: val,
+      actualO: o,
+      actualC: null,
+      actualPlusTotal: null,
+      actualMinusTotal: null,
+      actualCondPair: null,
+      isRed: false,
+      isOpenOnly: true,
+      openDigits: openInfo.digits,
+      openExtraCut: openInfo.extraCut,
+      openStandaloneMain: openInfo.standaloneMain,
+      openDirect,
+      openCut,
+      openPass,
+      openStatus,
+      closeDigits: closeInfo.digits,
+      closeExtraCut: closeInfo.extraCut,
+      closeStandaloneMain: closeInfo.standaloneMain,
+      closeDirect: false,
+      closeCut: false,
+      closePass: false,
+      closeStatus: 'PENDING',
+      dayPass: openPass,
+      dayBoth: false,
+      dayDirectPass: openDirect,
+      dayResult: openPass ? 'OPEN_PASS' : 'OPEN_FAIL',
+      top2Totals: top2TotalsRaw,
+      top2TotalCuts: top2TotalCutsRaw,
+      totalExactPass: false,
+      totalCutPass: false,
+      totalPassWithCut: false,
+      totalStatus: 'PENDING',
+      top2MinusTotals,
+      minusExactPass: false,
+      top3Jodis,
+      jodiTop1Pass: false,
+      jodiExactPass: false,
+      jodiRevPass: false,
+      jodiFamPass: false,
+      jodiStatus: 'PENDING',
+      top2Conds,
+      condPass: false
+    };
+  }
+
+  const actualPlusTotal = calculatePlusTotal(o, cl);
+  const actualMinusTotal = calculateMinusTotal(o, cl);
+  const actualCondPair = `${calculateCN(o, cl)}-${calculateCloseCond(o, cl)}`;
+  const actualFam = getJodiFamilyKey(o, cl);
+  const revJodi = `${cl}${o}`;
 
   const closeDirect = closeInfo.digits.includes(cl);
   const closeCut = !closeDirect && closeInfo.extraCut === cl;
@@ -126,11 +233,8 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
   const dayResult = dayBoth ? 'BOTH' : dayPass ? 'PASS' : 'FAIL';
 
   const totalInfo = getTop2TotalCutInfo(res.topPlusTotals, actualPlusTotal);
-  const top2MinusTotals = (res.topMinusTotals || []).slice(0, 2).map((x) => x.digit);
   const minusExactPass = top2MinusTotals.includes(actualMinusTotal);
 
-  const top3Items = (res.top3 || (res.top5 || []).slice(0, 3));
-  const top3Jodis = top3Items.map((x) => x.jodi);
   const jodiTop1Pass = top3Jodis[0] === val;
   const jodiExactPass = top3Jodis.includes(val);
   const jodiRevPass = !jodiExactPass && o !== cl && top3Jodis.includes(revJodi);
@@ -145,7 +249,6 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
     ? 'FAM'
     : 'FAIL';
 
-  const top2Conds = (res.topConditionPairs || []).slice(0, 2).map((x) => x.condPair);
   const condPass = top2Conds.includes(actualCondPair);
 
   return {
@@ -161,6 +264,7 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
     actualMinusTotal,
     actualCondPair,
     isRed: isRedJodi(val),
+    isOpenOnly: false,
     openDigits: openInfo.digits,
     openExtraCut: openInfo.extraCut,
     openStandaloneMain: openInfo.standaloneMain,
@@ -194,7 +298,9 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
 };
 
 const finalizeJodiSummary = (rows) => {
-  const n = rows.length;
+  const completedRows = rows.filter((r) => !r.isOpenOnly);
+  const liveRows = rows.filter((r) => r.isOpenOnly);
+  const n = completedRows.length;
   let dayPass = 0, dayDirectPass = 0, dayBoth = 0;
   let openPass = 0, openDirect = 0, openCut = 0;
   let closePass = 0, closeDirect = 0, closeCut = 0;
@@ -202,7 +308,7 @@ const finalizeJodiSummary = (rows) => {
   let jodiExactPass = 0, jodiTop1Pass = 0, jodiRevPass = 0, jodiFamPass = 0, condPass = 0;
   const passedJodis = [];
 
-  for (const r of rows) {
+  for (const r of completedRows) {
     if (r.dayPass) dayPass++;
     if (r.dayDirectPass) dayDirectPass++;
     if (r.dayBoth) dayBoth++;
@@ -227,6 +333,9 @@ const finalizeJodiSummary = (rows) => {
 
   return {
     n,
+    liveOpenRows: liveRows.length,
+    liveOpenPass: liveRows.filter((r) => r.openPass).length,
+    latestRow: rows.length > 0 ? rows[rows.length - 1] : null,
     dayPass,
     dayFail: n - dayPass,
     dayPassPct: pct(dayPass, n),
@@ -270,7 +379,7 @@ export const evaluateJodiChartLastNDays = ({
 }) => {
   const safeDays = Math.max(1, parseInt(days, 10) || 50);
   const { grid, cols, cells } = extractJodiCells(chart);
-  const slice = cells.slice(-safeDays);
+  const slice = selectWindowCells(cells, safeDays);
   const dates = Array.isArray(chart?.dates) ? chart.dates : [];
   const rows = [];
 
@@ -308,7 +417,7 @@ export const evaluateJodiChartLastNDaysAsync = async ({
   isCancelled
 }) => {
   const safeDays = Math.max(1, parseInt(days, 10) || 50);
-  const cacheKey = getChartFingerprint(chart, chartName, 'jodi', safeDays);
+  const cacheKey = getChartFingerprint(chart, chartName, 'jodi', safeDays, customAIPatterns);
   if (RESULT_CACHE.has(cacheKey)) {
     const cached = RESULT_CACHE.get(cacheKey);
     if (onProgress) onProgress(cached.rows.length, cached.rows.length);
@@ -316,7 +425,7 @@ export const evaluateJodiChartLastNDaysAsync = async ({
   }
 
   const { grid, cols, cells } = extractJodiCells(chart);
-  const slice = cells.slice(-safeDays);
+  const slice = selectWindowCells(cells, safeDays);
   const dates = Array.isArray(chart?.dates) ? chart.dates : [];
   const rows = [];
 
@@ -356,68 +465,144 @@ export const evaluateJodiChartLastNDaysAsync = async ({
   return output;
 };
 
+const parsePanaCellDescriptor = (rawCell, r, c) => {
+  if (!rawCell || typeof rawCell !== 'object') return null;
+  const norm = normalizePanaCell(rawCell);
+  const rawVal = (norm.val || '').toString().trim();
+  if (isHolidayCell(rawVal)) return null;
+
+  const op = /^\d{3}$/.test((norm.openPana || '').trim()) ? normalizeMatkaPana(norm.openPana.trim()) : '';
+  const cp = /^\d{3}$/.test((norm.closePana || '').trim()) ? normalizeMatkaPana(norm.closePana.trim()) : '';
+
+  if (op && cp) {
+    const o = getPanaTotal(op);
+    const cl = getPanaTotal(cp);
+    if (o !== null && cl !== null) {
+      return { r, c, openPana: op, closePana: cp, val: `${o}${cl}`, o, cl, isOpenOnly: false };
+    }
+  }
+  if (/^\d{2}$/.test(rawVal)) {
+    return {
+      r,
+      c,
+      openPana: op,
+      closePana: cp,
+      val: rawVal,
+      o: parseInt(rawVal[0], 10),
+      cl: parseInt(rawVal[1], 10),
+      isOpenOnly: false
+    };
+  }
+  if ((op && !cp && (!rawVal || /^\d$/.test(rawVal))) || (!op && !cp && /^\d$/.test(rawVal))) {
+    const o = op ? getPanaTotal(op) : parseInt(rawVal[0], 10);
+    if (o !== null && !Number.isNaN(o)) {
+      return { r, c, openPana: op, closePana: '', val: `${o}`, o, cl: null, isOpenOnly: true };
+    }
+  }
+  return null;
+};
+
 const extractPanaCells = (chart) => {
   const grid = Array.isArray(chart?.data) ? chart.data : [];
   const cols = Math.max(1, Math.min(8, parseInt(chart?.cols, 10) || (grid[0]?.length || 7)));
-  const fullCells = [];
-  const fallbackCells = [];
+  const cells = [];
 
   for (let r = 0; r < grid.length; r++) {
     const row = grid[r];
     if (!Array.isArray(row)) continue;
     for (let c = 0; c < Math.min(cols, row.length); c++) {
-      const rawCell = row[c];
-      if (!rawCell || typeof rawCell !== 'object') continue;
-      const norm = normalizePanaCell(rawCell);
-      const op = /^\d{3}$/.test((norm.openPana || '').trim()) ? normalizeMatkaPana(norm.openPana.trim()) : '';
-      const cp = /^\d{3}$/.test((norm.closePana || '').trim()) ? normalizeMatkaPana(norm.closePana.trim()) : '';
-      const val = (norm.val || '').toString().trim();
-
-      if (op && cp) {
-        const o = getPanaTotal(op);
-        const cl = getPanaTotal(cp);
-        if (o !== null && cl !== null) {
-          fullCells.push({ r, c, openPana: op, closePana: cp, val: `${o}${cl}`, o, cl });
-        }
-      } else if (/^\d{2}$/.test(val) && (op || cp)) {
-        fallbackCells.push({
-          r,
-          c,
-          openPana: op,
-          closePana: cp,
-          val,
-          o: parseInt(val[0], 10),
-          cl: parseInt(val[1], 10)
-        });
-      }
+      const desc = parsePanaCellDescriptor(row[c], r, c);
+      if (desc) cells.push(desc);
     }
   }
 
-  return {
-    grid,
-    cols,
-    cells: fullCells.length > 0 ? fullCells : fallbackCells
-  };
+  return { grid, cols, cells };
 };
 
 const buildPanaRowRecord = (cell, idx, res, dates) => {
-  const { r, c, openPana, closePana, val, o, cl } = cell;
+  const { r, c, openPana, closePana, val, o, cl, isOpenOnly = false } = cell;
+  const actualOpenFam = openPana ? getPanaFamilyKey(openPana) : '';
+  const openSingles = (res.topOpenSingles || []).slice(0, 3).map((x) => x.digit);
+  const closeSingles = (res.topCloseSingles || []).slice(0, 3).map((x) => x.digit);
+  const openSinglePass = openSingles.includes(o);
+
+  const top2OtcPanas = (res.top4OTCPanas || []).slice(0, 2).map((x) => x.pana);
+  const top2OpenPanas = (res.topOpenPanas || []).slice(0, 2).map((x) => x.pana);
+  const top2ClosePanas = (res.topClosePanas || []).slice(0, 2).map((x) => x.pana);
+  const openPanaExact = Boolean(openPana && top2OpenPanas.includes(openPana));
+  const openPanaFam = Boolean(actualOpenFam && top2OpenPanas.some((p) => getPanaFamilyKey(p) === actualOpenFam));
+
+  const top2TotalsRaw = (res.topPlusTotals || []).slice(0, 2).map((x) => x.digit);
+  const top2TotalCutsRaw = Array.from(
+    new Set(top2TotalsRaw.map((d) => cutDigit(d)).filter((cd) => !top2TotalsRaw.includes(cd)))
+  );
+  const top2BracketItems = (res.topBrackets || []).slice(0, 2);
+  const top2Brackets = top2BracketItems.map((x) => x.jodi);
+
+  if (isOpenOnly) {
+    const otcExactPass = Boolean(openPana && top2OtcPanas.includes(openPana));
+    const otcFamPass = Boolean(actualOpenFam && top2OtcPanas.some((p) => getPanaFamilyKey(p) === actualOpenFam));
+    return {
+      index: idx + 1,
+      rowNum: r + 1,
+      colNum: c + 1,
+      dayLabel: COL_HEADERS[c] || `Col ${c + 1}`,
+      dateLabel: cleanDateLabel(dates?.[r]),
+      actualOpenPana: openPana || '---',
+      actualClosePana: '---',
+      actualJodi: val,
+      actualO: o,
+      actualC: null,
+      actualPlusTotal: null,
+      actualMinusTotal: null,
+      isRed: false,
+      isOpenOnly: true,
+      openSingles,
+      closeSingles,
+      openSinglePass,
+      closeSinglePass: false,
+      singleDayPass: openSinglePass,
+      singleBothPass: false,
+      dayResult: openSinglePass ? 'OPEN_PASS' : 'OPEN_FAIL',
+      top2OtcPanas,
+      otcExactPass,
+      otcFamPass,
+      top2OpenPanas,
+      openPanaExact,
+      openPanaFam,
+      top2ClosePanas,
+      closePanaExact: false,
+      closePanaFam: false,
+      anyPanaExact: openPanaExact || otcExactPass,
+      anyPanaFam: openPanaFam || otcFamPass,
+      top2Totals: top2TotalsRaw,
+      top2TotalCuts: top2TotalCutsRaw,
+      totalExactPass: false,
+      totalCutPass: false,
+      totalPassWithCut: false,
+      totalStatus: 'PENDING',
+      top2Brackets,
+      bracketExactPass: false,
+      bracketRevPass: false,
+      bracketFamPass: false,
+      bracketStatus: 'PENDING',
+      hsaHit: false,
+      hsbHit: false,
+      fsHit: false
+    };
+  }
+
   const actualPlusTotal = calculatePlusTotal(o, cl);
   const actualMinusTotal = calculateMinusTotal(o, cl);
-  const actualOpenFam = openPana ? getPanaFamilyKey(openPana) : '';
   const actualCloseFam = closePana ? getPanaFamilyKey(closePana) : '';
   const actualJodiFam = getJodiFamilyKey(o, cl);
   const revJodi = `${cl}${o}`;
 
-  const openSingles = (res.topOpenSingles || []).slice(0, 3).map((x) => x.digit);
-  const closeSingles = (res.topCloseSingles || []).slice(0, 3).map((x) => x.digit);
-  const openSinglePass = openSingles.includes(o);
   const closeSinglePass = closeSingles.includes(cl);
   const singleDayPass = openSinglePass || closeSinglePass;
   const singleBothPass = openSinglePass && closeSinglePass;
   const dayResult = singleBothPass ? 'BOTH' : singleDayPass ? 'PASS' : 'FAIL';
 
-  const top2OtcPanas = (res.top4OTCPanas || []).slice(0, 2).map((x) => x.pana);
   const otcExactPass = Boolean(
     (openPana && top2OtcPanas.includes(openPana)) ||
     (closePana && top2OtcPanas.includes(closePana))
@@ -427,11 +612,6 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
     return (actualOpenFam && fk === actualOpenFam) || (actualCloseFam && fk === actualCloseFam);
   });
 
-  const top2OpenPanas = (res.topOpenPanas || []).slice(0, 2).map((x) => x.pana);
-  const openPanaExact = Boolean(openPana && top2OpenPanas.includes(openPana));
-  const openPanaFam = Boolean(actualOpenFam && top2OpenPanas.some((p) => getPanaFamilyKey(p) === actualOpenFam));
-
-  const top2ClosePanas = (res.topClosePanas || []).slice(0, 2).map((x) => x.pana);
   const closePanaExact = Boolean(closePana && top2ClosePanas.includes(closePana));
   const closePanaFam = Boolean(actualCloseFam && top2ClosePanas.some((p) => getPanaFamilyKey(p) === actualCloseFam));
 
@@ -440,8 +620,6 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
 
   const totalInfo = getTop2TotalCutInfo(res.topPlusTotals, actualPlusTotal);
 
-  const top2BracketItems = (res.topBrackets || []).slice(0, 2);
-  const top2Brackets = top2BracketItems.map((x) => x.jodi);
   const bracketExactPass = top2Brackets.includes(val);
   const bracketRevPass = !bracketExactPass && o !== cl && top2Brackets.includes(revJodi);
   const bracketFamPass = top2BracketItems.some((x) => getJodiFamilyKey(x.open, x.close) === actualJodiFam);
@@ -473,14 +651,15 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
     colNum: c + 1,
     dayLabel: COL_HEADERS[c] || `Col ${c + 1}`,
     dateLabel: cleanDateLabel(dates?.[r]),
-    actualOpenPana: openPana || '***',
-    actualClosePana: closePana || '***',
+    actualOpenPana: openPana || '---',
+    actualClosePana: closePana || '---',
     actualJodi: val,
     actualO: o,
     actualC: cl,
     actualPlusTotal,
     actualMinusTotal,
     isRed: isRedJodi(val),
+    isOpenOnly: false,
     openSingles,
     closeSingles,
     openSinglePass,
@@ -512,7 +691,9 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
 };
 
 const finalizePanaSummary = (rows) => {
-  const n = rows.length;
+  const completedRows = rows.filter((r) => !r.isOpenOnly);
+  const liveRows = rows.filter((r) => r.isOpenOnly);
+  const n = completedRows.length;
   let singleDayPass = 0, singleBothPass = 0, openSinglePass = 0, closeSinglePass = 0;
   let otcExactPass = 0, otcFamPass = 0;
   let openPanaExact = 0, openPanaFam = 0, closePanaExact = 0, closePanaFam = 0;
@@ -521,7 +702,7 @@ const finalizePanaSummary = (rows) => {
   let bracketExactPass = 0, bracketRevPass = 0, bracketFamPass = 0;
   let hsaHit = 0, hsbHit = 0, fsHit = 0;
 
-  for (const r of rows) {
+  for (const r of completedRows) {
     if (r.singleDayPass) singleDayPass++;
     if (r.singleBothPass) singleBothPass++;
     if (r.openSinglePass) openSinglePass++;
@@ -546,6 +727,9 @@ const finalizePanaSummary = (rows) => {
 
   return {
     n,
+    liveOpenRows: liveRows.length,
+    liveOpenPass: liveRows.filter((r) => r.openSinglePass).length,
+    latestRow: rows.length > 0 ? rows[rows.length - 1] : null,
     singleDayPass,
     singleDayFail: n - singleDayPass,
     singleDayPct: pct(singleDayPass, n),
@@ -577,7 +761,7 @@ const finalizePanaSummary = (rows) => {
 export const evaluatePanaChartLastNDays = ({ chart, chartName, days = 50 }) => {
   const safeDays = Math.max(1, parseInt(days, 10) || 50);
   const { grid, cols, cells } = extractPanaCells(chart);
-  const slice = cells.slice(-safeDays);
+  const slice = selectWindowCells(cells, safeDays);
   const dates = Array.isArray(chart?.dates) ? chart.dates : [];
   const rows = [];
 
@@ -621,7 +805,7 @@ export const evaluatePanaChartLastNDaysAsync = async ({
   }
 
   const { grid, cols, cells } = extractPanaCells(chart);
-  const slice = cells.slice(-safeDays);
+  const slice = selectWindowCells(cells, safeDays);
   const dates = Array.isArray(chart?.dates) ? chart.dates : [];
   const rows = [];
 
@@ -658,6 +842,92 @@ export const evaluatePanaChartLastNDaysAsync = async ({
   };
   RESULT_CACHE.set(cacheKey, output);
   return output;
+};
+
+export const evaluateSingleCell = ({
+  chart,
+  chartName,
+  mode = 'jodi',
+  rowNum,
+  colNum,
+  customAIPatterns = []
+}) => {
+  const grid = Array.isArray(chart?.data) ? chart.data : [];
+  const cols = Math.max(1, Math.min(8, parseInt(chart?.cols, 10) || (grid[0]?.length || 7)));
+  const rNum = parseInt(rowNum, 10);
+  const cNum = parseInt(colNum, 10);
+
+  if (!rNum || !cNum || rNum < 1 || cNum < 1 || rNum > grid.length || cNum > cols) {
+    return { empty: true, reason: `Row ${rowNum || '?'} / Col ${colNum || '?'} is outside this chart (1–${grid.length} rows, 1–${cols} cols).` };
+  }
+
+  const r = rNum - 1;
+  const c = cNum - 1;
+  const rawCell = grid[r]?.[c];
+  if (!rawCell || typeof rawCell !== 'object') {
+    return { empty: true, reason: `Row #${rNum} ${COL_HEADERS[c] || `Col ${cNum}`} is empty.` };
+  }
+
+  const rawVal = (rawCell.val || '').toString().trim();
+  if (isHolidayCell(rawVal)) {
+    return { empty: true, reason: `Row #${rNum} ${COL_HEADERS[c] || `Col ${cNum}`} is a holiday (**).` };
+  }
+
+  const dates = Array.isArray(chart?.dates) ? chart.dates : [];
+
+  if (mode === 'pana') {
+    const desc = parsePanaCellDescriptor(rawCell, r, c);
+    if (!desc) {
+      return { empty: true, reason: `Row #${rNum} ${COL_HEADERS[c] || `Col ${cNum}`} has no valid Pana or Jodi digits.` };
+    }
+    const res = computePanaPrediction({
+      grid,
+      cols,
+      chartName,
+      targetRow: rNum,
+      targetCol: cNum,
+      useLiveOpen: false
+    });
+    if (!res || res.empty) {
+      return { empty: true, reason: 'Not enough past rows before this cell to predict.' };
+    }
+    return {
+      empty: false,
+      mode: 'pana',
+      rowNum: rNum,
+      colNum: cNum,
+      record: buildPanaRowRecord(desc, 0, res, dates)
+    };
+  }
+
+  let cellDesc = null;
+  if (/^\d{2}$/.test(rawVal)) {
+    cellDesc = { r, c, val: rawVal, o: parseInt(rawVal[0], 10), cl: parseInt(rawVal[1], 10), isOpenOnly: false };
+  } else if (/^\d$/.test(rawVal)) {
+    cellDesc = { r, c, val: rawVal, o: parseInt(rawVal[0], 10), cl: null, isOpenOnly: true };
+  } else {
+    return { empty: true, reason: `Row #${rNum} ${COL_HEADERS[c] || `Col ${cNum}`} has no valid 1 or 2 digit number.` };
+  }
+
+  const res = computePositionStrictJodiPrediction({
+    grid,
+    cols,
+    chartName,
+    targetRow: rNum,
+    targetCol: cNum,
+    useLiveOpen: false,
+    customAIPatterns
+  });
+  if (!res || res.empty) {
+    return { empty: true, reason: 'Not enough past rows before this cell to predict.' };
+  }
+  return {
+    empty: false,
+    mode: 'jodi',
+    rowNum: rNum,
+    colNum: cNum,
+    record: buildJodiRowRecord(cellDesc, 0, res, dates)
+  };
 };
 
 export const aggregateJodiSummaries = (summaries = []) => {

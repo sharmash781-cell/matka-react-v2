@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useChart, isRedPair, calculateCN, calculateCloseCond, calculateTotal, calculateDiffTotal, sortChartsByMarketTime, getChartDisplayName } from '../context/ChartContext';
+import { useChart, isRedPair, calculateCN, calculateCloseCond, calculateTotal, calculateDiffTotal, sortChartsByMarketTime, getChartDisplayName, getChartStorageKey } from '../context/ChartContext';
 import { parsePanaChartText, calcPanaTotal, createEmptyPanaCell, normalizePanaCell } from '../utils/panaParser';
 import { ArrowDown, Trash2, Settings2, Save, Store, PlusCircle, CheckCircle, Maximize2, Minimize2, ExternalLink, RefreshCw, RotateCcw } from 'lucide-react';
 
@@ -34,7 +34,7 @@ const parseJodiTokens = (input) => {
 };
 
 export const ChartEditor = () => {
-  const { charts = {}, activeChartName, setActiveChartName, activeChart, saveChart, syncLiveChart, resetChartToLatest, BUILTIN_PRESETS_LIBRARY = {}, setActiveTab } = useChart();
+  const { charts = {}, activeChartName, setActiveChartName, activeChart, saveChart, syncLiveChart, resetChartToLatest, BUILTIN_PRESETS_LIBRARY = {}, setActiveTab, setLastEditedCell } = useChart();
   const hasBuiltinPreset = Boolean(BUILTIN_PRESETS_LIBRARY?.[(activeChartName || '').trim().toUpperCase()]);
 
   const [nameInput, setNameInput] = useState(activeChartName || 'NEW CHART');
@@ -319,6 +319,19 @@ export const ChartEditor = () => {
     setGrid(updated);
     const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM PANA CHART';
     saveChart(cleanName, updated.length, cCount, updated, 'pana', dates);
+    const updatedCell = updated[rIdx]?.[cIdx];
+    if (updatedCell && (updatedCell.val || updatedCell.openPana || updatedCell.closePana)) {
+      setLastEditedCell({
+        chartKey: getChartStorageKey(cleanName, 'pana'),
+        rowNum: rIdx + 1,
+        colNum: cIdx + 1,
+        val: updatedCell.val || '',
+        openPana: updatedCell.openPana || '',
+        closePana: updatedCell.closePana || '',
+        chartType: 'pana',
+        updatedAt: Date.now()
+      });
+    }
   };
 
   const handlePanaCellPaste = (e, startR, startC) => {
@@ -340,6 +353,7 @@ export const ChartEditor = () => {
     });
     const nextDates = [...dates];
 
+    let lastPasted = null;
     if (parsed.dates && parsed.dates.length > 0) {
       // Paste full dated week rows starting at startR
       parsed.data.forEach((pRow, offset) => {
@@ -347,6 +361,13 @@ export const ChartEditor = () => {
         while (updated.length <= rIdx) updated.push(Array.from({ length: cCount }, () => createEmptyPanaCell()));
         updated[rIdx] = pRow.slice(0, cCount);
         nextDates[rIdx] = parsed.dates[offset] || '';
+        for (let cc = cCount - 1; cc >= 0; cc--) {
+          const pc = updated[rIdx][cc];
+          if (pc && (pc.openPana || pc.val || pc.closePana)) {
+            lastPasted = { rowNum: rIdx + 1, colNum: cc + 1, cell: pc };
+            break;
+          }
+        }
       });
     } else {
       // Flatten parsed day cells starting at (startR, startC)
@@ -357,6 +378,7 @@ export const ChartEditor = () => {
         if (!pCell.openPana && !pCell.val && !pCell.closePana) return;
         while (updated.length <= curR) updated.push(Array.from({ length: cCount }, () => createEmptyPanaCell()));
         updated[curR][curC] = { ...pCell };
+        lastPasted = { rowNum: curR + 1, colNum: curC + 1, cell: pCell };
         curC++;
         if (curC >= cCount) {
           curC = 0;
@@ -371,6 +393,18 @@ export const ChartEditor = () => {
     setColsInput(cCount);
     const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM PANA CHART';
     saveChart(cleanName, updated.length, cCount, updated, 'pana', nextDates);
+    if (lastPasted) {
+      setLastEditedCell({
+        chartKey: getChartStorageKey(cleanName, 'pana'),
+        rowNum: lastPasted.rowNum,
+        colNum: lastPasted.colNum,
+        val: lastPasted.cell.val || '',
+        openPana: lastPasted.cell.openPana || '',
+        closePana: lastPasted.cell.closePana || '',
+        chartType: 'pana',
+        updatedAt: Date.now()
+      });
+    }
     setSaveSuccessMsg(`✅ Pasted ${parsed.rows} week(s) into "${cleanName}"!`);
     setTimeout(() => setSaveSuccessMsg(''), 4000);
   };
@@ -465,6 +499,16 @@ export const ChartEditor = () => {
 
       const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM CHART';
       saveChart(cleanName, updated.length, cCount, updated, 'jodi', dates);
+      if (value.trim() !== '') {
+        setLastEditedCell({
+          chartKey: getChartStorageKey(cleanName, 'jodi'),
+          rowNum: rIdx + 1,
+          colNum: cIdx + 1,
+          val: value.trim(),
+          chartType: 'jodi',
+          updatedAt: Date.now()
+        });
+      }
 
       setTimeout(() => {
         const nextInput = document.getElementById(`cell-${nextR}-${nextC}`);
@@ -477,6 +521,16 @@ export const ChartEditor = () => {
       setGrid(updated);
       const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM CHART';
       saveChart(cleanName, updated.length, cCount, updated, 'jodi', dates);
+      if (value.trim() !== '') {
+        setLastEditedCell({
+          chartKey: getChartStorageKey(cleanName, 'jodi'),
+          rowNum: rIdx + 1,
+          colNum: cIdx + 1,
+          val: value.trim(),
+          chartType: 'jodi',
+          updatedAt: Date.now()
+        });
+      }
     }
   };
 
@@ -485,17 +539,32 @@ export const ChartEditor = () => {
     const tokens = parseJodiTokens(e.clipboardData.getData('text'));
     if (!tokens.length) return;
     let tIdx = 0, curR = startR, curC = startC;
+    let lastPasted = null;
     const newGrid = grid.map(row => row.map(cell => ({ ...cell })));
     while (tIdx < tokens.length) {
       while (curR >= newGrid.length) {
         newGrid.push(Array.from({ length: targetCols }, () => ({ val: '' })));
       }
-      newGrid[curR][curC] = { val: tokens[tIdx++] };
+      const tok = tokens[tIdx++];
+      newGrid[curR][curC] = { val: tok };
+      if (tok && tok.trim() !== '') {
+        lastPasted = { rowNum: curR + 1, colNum: curC + 1, val: tok.trim() };
+      }
       if (++curC >= targetCols) { curC = 0; curR++; }
     }
     setGrid(newGrid);
     const cleanName = nameInput.trim().toUpperCase() || activeChartName || 'CUSTOM CHART';
     saveChart(cleanName, newGrid.length, targetCols, newGrid, 'jodi', dates);
+    if (lastPasted) {
+      setLastEditedCell({
+        chartKey: getChartStorageKey(cleanName, 'jodi'),
+        rowNum: lastPasted.rowNum,
+        colNum: lastPasted.colNum,
+        val: lastPasted.val,
+        chartType: 'jodi',
+        updatedAt: Date.now()
+      });
+    }
     document.getElementById(`cell-${curR}-${curC}`)?.focus();
   };
 

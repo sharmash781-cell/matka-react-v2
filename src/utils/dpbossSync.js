@@ -27,7 +27,62 @@ export const GITHUB_RAW_MAP = {
   "MILAN DAYY": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/milan_dayy_preset.json",
   "MILAN NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/milan_nightt_preset.json",
   "MILAN NIGHTT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/milan_nightt_preset.json",
-  "RAJADHANI NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/raja_dhani_night_preset.json"
+  "RAJADHANI NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/raja_dhani_night_preset.json",
+  "SRIDEVI (PANA)": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/sridevi_pana_preset.json",
+  "TIME BAZAR (PANA)": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/time_bazar_pana_preset.json",
+  "KALYAN (PANA)": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/kalyan_pana_preset.json"
+};
+
+export const GITHUB_SYNC_MANIFEST_URL =
+  "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/sync_manifest.json";
+
+export const fetchGithubSyncManifest = async () => {
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 6000);
+    const res = await fetch(`${GITHUB_SYNC_MANIFEST_URL}?t=${Date.now()}`, {
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (json && json.charts && typeof json.charts === 'object') {
+      return json;
+    }
+  } catch (e) {
+    // Offline or network issue — silently ignore
+  }
+  return null;
+};
+
+export const fetchLatestGithubPreset = async (chartKey) => {
+  const cleanKey = chartKey ? chartKey.trim().toUpperCase() : '';
+  const rawUrl = GITHUB_RAW_MAP[cleanKey];
+  if (!rawUrl) return null;
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(`${rawUrl}?t=${Date.now()}`, {
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (json && Array.isArray(json.data)) {
+      return {
+        ...json,
+        name: cleanKey,
+        rows: json.rows || json.data.length,
+        cols: json.cols || (json.data[0] ? json.data[0].length : 7),
+        isLive: true
+      };
+    }
+  } catch (e) {
+    // Offline or network issue — silently ignore
+  }
+  return null;
 };
 
 export const parseDpbossHtml = (htmlText, cleanName) => {
@@ -35,7 +90,7 @@ export const parseDpbossHtml = (htmlText, cleanName) => {
   const parser = new DOMParser();
   const doc = parser.parseFromString(htmlText, 'text/html');
   const trs = Array.from(doc.querySelectorAll('tr'));
-  
+
   const parsedGridValues = [];
   trs.forEach((tr) => {
     const tds = Array.from(tr.querySelectorAll('td'));
@@ -43,7 +98,7 @@ export const parseDpbossHtml = (htmlText, cleanName) => {
     const rowVals = tds
       .map(td => td.textContent.replace(/\s+/g, ' ').trim())
       .filter(v => v !== '');
-      
+
     if (rowVals.length > 0 && rowVals.some(v => /^\d{2}$|^\*\*$/.test(v))) {
       parsedGridValues.push(rowVals);
     }
@@ -74,9 +129,14 @@ export const parseDpbossHtml = (htmlText, cleanName) => {
 export const fetchLiveChartData = async (chartName) => {
   const cleanName = chartName ? chartName.trim().toUpperCase() : 'MAIN BAZAR';
   const targetUrl = DPBOSS_URL_MAP[cleanName] || DPBOSS_URL_MAP['MAIN BAZAR'];
-  const rawUrl = GITHUB_RAW_MAP[cleanName] || GITHUB_RAW_MAP['MAIN BAZAR'];
 
-  // Helper fetcher for AllOrigins JSON endpoint
+  // 1. Verified GitHub Live Raw Feed FIRST (dual-source checked by auto-sync bot!)
+  const ghPreset = await fetchLatestGithubPreset(cleanName);
+  if (ghPreset) {
+    return ghPreset;
+  }
+
+  // 2. Fallback: Helper fetcher for AllOrigins JSON endpoint
   const fetchAllOrigins = async () => {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 2500);
@@ -127,22 +187,6 @@ export const fetchLiveChartData = async (chartName) => {
   } catch (e) {
     // Proxies timed out or blocked
   }
-
-  // GitHub Live Raw Feed (Instant 100ms response, 100% reliable)
-  try {
-    const res = await fetch(`${rawUrl}?t=${Date.now()}`);
-    if (res.ok) {
-      const json = await res.json();
-      if (json && json.data) {
-        return {
-          ...json,
-          name: cleanName,
-          updatedAt: new Date().toISOString(),
-          isLive: true
-        };
-      }
-    }
-  } catch (e) {}
 
   return null;
 };

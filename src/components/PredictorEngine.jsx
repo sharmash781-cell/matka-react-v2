@@ -22,7 +22,7 @@ const isPanaEntry = (key, ch) => {
   );
 };
 
-export const PredictorEngine = () => {
+export const PredictorEngine = ({ isActive = true }) => {
   const { charts, activeChartName, setActiveChartName, activeChart } = useChart();
   const [showTesting, setShowTesting] = useState(false);
   const [testingInitialMode, setTestingInitialMode] = useState('jodi');
@@ -115,7 +115,7 @@ export const PredictorEngine = () => {
     return (
       <>
         {modeBar}
-        <TestingResults initialMode={testingInitialMode} initialChartKey={activeChartName} />
+        <TestingResults initialMode={testingInitialMode} initialChartKey={activeChartName} isActive={isActive} />
       </>
     );
   }

@@ -1,0 +1,68 @@
+name: Auto-Sync Live Chart Results
+
+on:
+  schedule:
+    # Every 10 minutes from 09:30 AM IST to 01:20 AM IST (04:00–19:50 UTC)
+    - cron: '*/10 4-19 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: auto-sync-charts
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Sync & verify live chart results
+        run: node scripts/sync_charts.mjs
+
+      - name: Check if chart data changed
+        id: check_changes
+        run: |
+          if [ -n "$(git status --porcelain src/data/)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit & push updated charts to main
+        if: steps.check_changes.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/data/*_preset.json src/data/sync_manifest.json
+          git commit -m "auto-sync: update verified live chart results [skip ci]"
+          git push origin main
+
+      - name: Install dependencies
+        if: steps.check_changes.outputs.changed == 'true'
+        run: npm ci
+
+      - name: Build production bundle
+        if: steps.check_changes.outputs.changed == 'true'
+        run: npm run build
+
+      - name: Deploy updated app to GitHub Pages
+        if: steps.check_changes.outputs.changed == 'true'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          publish_branch: gh-pages
+          commit_message: "auto-deploy: live chart results"

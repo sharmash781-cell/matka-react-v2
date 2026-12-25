@@ -3,6 +3,7 @@ import { useChart, sortChartsByMarketTime, getChartDisplayName } from '../contex
 import {
   evaluateJodiChartLastNDaysAsync,
   evaluatePanaChartLastNDaysAsync,
+  evaluateSingleCell,
   aggregateJodiSummaries,
   aggregatePanaSummaries,
   clearTestingCache
@@ -53,14 +54,18 @@ const KpiCard = ({ label, value, sub, accent = 'border-slate-700/80', valueClass
   </div>
 );
 
+const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
+
 const StatusPill = ({ status, text }) => {
   const cls =
-    status === 'BOTH' || status === 'TOP1' || status === 'EXACT' || status === 'DIRECT'
+    status === 'BOTH' || status === 'TOP1' || status === 'EXACT' || status === 'DIRECT' || status === 'OPEN_PASS'
       ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
       : status === 'PASS' || status === 'CUT'
       ? 'bg-amber-500/20 border-amber-400/55 text-amber-200'
       : status === 'REV' || status === 'FAM'
       ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+      : status === 'PENDING'
+      ? 'bg-slate-800/80 border-slate-700 text-slate-400'
       : 'bg-rose-950/60 border-rose-500/35 text-rose-300/90';
   return (
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-mono font-black whitespace-nowrap ${cls}`}>
@@ -69,8 +74,8 @@ const StatusPill = ({ status, text }) => {
   );
 };
 
-export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null }) => {
-  const { charts = {}, customAIPatterns = [] } = useChart();
+export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, isActive = true }) => {
+  const { charts = {}, customAIPatterns = [], lastEditedCell = null } = useChart();
 
   const allSortedKeys = useMemo(() => sortChartsByMarketTime(Object.keys(charts)), [charts]);
   const jodiKeys = useMemo(
@@ -91,8 +96,16 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
   const [rowFilter, setRowFilter] = useState('ALL');
   const [latestFirst, setLatestFirst] = useState(true);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [cellCheckRow, setCellCheckRow] = useState('');
+  const [cellCheckCol, setCellCheckCol] = useState(1);
+  const [cellCheckResult, setCellCheckResult] = useState(null);
 
   const activeKeys = mode === 'pana' ? panaKeys : jodiKeys;
+
+  useEffect(() => {
+    const nextMode = initialMode === 'pana' && panaKeys.length > 0 ? 'pana' : 'jodi';
+    setMode((prev) => (prev === nextMode ? prev : nextMode));
+  }, [initialMode, panaKeys.length]);
 
   useEffect(() => {
     if (selectedChartKey && !activeKeys.includes(selectedChartKey)) {
@@ -101,6 +114,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
   }, [activeKeys, selectedChartKey]);
 
   useEffect(() => {
+    if (!isActive) return;
     let cancelled = false;
     const isCancelled = () => cancelled;
 
@@ -158,8 +172,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, windowDays, charts, refreshTick]);
+  }, [mode, windowDays, charts, customAIPatterns, refreshTick, isActive]);
 
   const handleSwitchMode = (nextMode) => {
     if (nextMode === mode) return;
@@ -192,6 +205,50 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
   const aggPana = useMemo(() => aggregatePanaSummaries(mode === 'pana' ? modeSummaries : []), [mode, modeSummaries]);
 
   const selectedResult = selectedChartKey ? resultsMap[selectedChartKey] || null : null;
+  const selectedChart = selectedChartKey ? charts[selectedChartKey] || null : null;
+  const selectedCols = Math.max(1, Math.min(8, parseInt(selectedChart?.cols, 10) || (selectedChart?.data?.[0]?.length || 7)));
+
+  useEffect(() => {
+    if (!selectedChartKey || !selectedChart) {
+      setCellCheckResult(null);
+      return;
+    }
+    if (lastEditedCell && lastEditedCell.chartKey === selectedChartKey) {
+      setCellCheckRow(String(lastEditedCell.rowNum));
+      setCellCheckCol(lastEditedCell.colNum);
+      setCellCheckResult(
+        evaluateSingleCell({
+          chart: selectedChart,
+          chartName: selectedChartKey,
+          mode,
+          rowNum: lastEditedCell.rowNum,
+          colNum: lastEditedCell.colNum,
+          customAIPatterns
+        })
+      );
+    } else if (selectedResult?.summary?.latestRow) {
+      setCellCheckRow(String(selectedResult.summary.latestRow.rowNum));
+      setCellCheckCol(selectedResult.summary.latestRow.colNum);
+      setCellCheckResult(null);
+    } else {
+      setCellCheckResult(null);
+    }
+  }, [selectedChartKey, selectedChart, mode, customAIPatterns, lastEditedCell, selectedResult?.summary?.latestRow?.rowNum, selectedResult?.summary?.latestRow?.colNum]);
+
+  const handleRunCellCheck = (e) => {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (!selectedChartKey || !selectedChart) return;
+    setCellCheckResult(
+      evaluateSingleCell({
+        chart: selectedChart,
+        chartName: selectedChartKey,
+        mode,
+        rowNum: cellCheckRow,
+        colNum: cellCheckCol,
+        customAIPatterns
+      })
+    );
+  };
 
   const filteredRows = useMemo(() => {
     if (!selectedResult) return [];
@@ -517,7 +574,19 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                         >
                           <td className="py-3 px-4 text-slate-500">{idx + 1}</td>
                           <td className="py-3 px-4 font-poppins font-black text-white group-hover:text-emerald-300 transition whitespace-nowrap">
-                            {disp}
+                            <div className="flex items-center gap-1.5">
+                              <span>{disp}</span>
+                              {lastEditedCell?.chartKey === key && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[9px] font-mono font-black">
+                                  EDITED
+                                </span>
+                              )}
+                            </div>
+                            {s.latestRow && (
+                              <span className="block text-[9px] font-mono font-normal text-slate-400 mt-0.5">
+                                {s.latestRow.isOpenOnly ? 'Live Open' : 'Latest'}: Wk #{s.latestRow.rowNum} {s.latestRow.dayLabel} ({s.latestRow.actualJodi})
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-4 min-w-[180px]">
                             <div className="flex items-center justify-between text-[11px] mb-1">
@@ -567,7 +636,19 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                       >
                         <td className="py-3 px-4 text-slate-500">{idx + 1}</td>
                         <td className="py-3 px-4 font-poppins font-black text-white group-hover:text-pink-300 transition whitespace-nowrap">
-                          {disp}
+                          <div className="flex items-center gap-1.5">
+                            <span>{disp}</span>
+                            {lastEditedCell?.chartKey === key && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[9px] font-mono font-black">
+                                EDITED
+                              </span>
+                            )}
+                          </div>
+                          {s.latestRow && (
+                            <span className="block text-[9px] font-mono font-normal text-slate-400 mt-0.5">
+                              {s.latestRow.isOpenOnly ? 'Live Open' : 'Latest'}: Wk #{s.latestRow.rowNum} {s.latestRow.dayLabel} ({s.latestRow.actualOpenPana}-{s.latestRow.actualJodi}-{s.latestRow.actualClosePana})
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-4 min-w-[180px]">
                           <div className="flex items-center justify-between text-[11px] mb-1">
@@ -640,8 +721,22 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                   className="text-left glass-panel rounded-2xl border border-slate-800 hover:border-emerald-400/50 p-4 space-y-2.5 transition active:scale-[0.99]"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-black text-white text-sm">{disp}</span>
-                    <span className={`font-mono text-xs font-black ${pctTone(passPct, mode === 'jodi' ? 65 : 55, mode === 'jodi' ? 50 : 45)}`}>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-black text-white text-sm">{disp}</span>
+                        {lastEditedCell?.chartKey === key && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[8px] font-mono font-black">
+                            EDITED
+                          </span>
+                        )}
+                      </div>
+                      {s.latestRow && (
+                        <span className="block text-[9px] font-mono text-slate-400 truncate mt-0.5">
+                          {s.latestRow.isOpenOnly ? 'Live Open' : 'Latest'}: Wk #{s.latestRow.rowNum} {s.latestRow.dayLabel} ({mode === 'pana' ? `${s.latestRow.actualOpenPana}-${s.latestRow.actualJodi}-${s.latestRow.actualClosePana}` : s.latestRow.actualJodi})
+                        </span>
+                      )}
+                    </div>
+                    <span className={`font-mono text-xs font-black shrink-0 ${pctTone(passPct, mode === 'jodi' ? 65 : 55, mode === 'jodi' ? 50 : 45)}`}>
                       {mode === 'jodi' ? `${s.dayPass}P/${s.dayFail}F` : `${s.singleDayPass}P/${s.singleDayFail}F`} ({passPct}%)
                     </span>
                   </div>
@@ -873,6 +968,159 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                 </div>
               )}
 
+              {/* Check Any Manual Cell (Row & Col) */}
+              <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-amber-500/35 bg-slate-950/70 space-y-3">
+                <form onSubmit={handleRunCellCheck} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2">
+                    <Target className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span className="text-[11px] font-black uppercase tracking-wider text-amber-200">
+                      Check Any Manual Cell (Row / Col)
+                    </span>
+                    {lastEditedCell?.chartKey === selectedChartKey && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[9px] font-mono font-black">
+                        LAST EDITED: R{lastEditedCell.rowNum} C{lastEditedCell.colNum}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <label className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-400">
+                      Row
+                      <input
+                        type="number"
+                        min={1}
+                        max={selectedChart?.data?.length || 9999}
+                        value={cellCheckRow}
+                        onChange={(e) => setCellCheckRow(e.target.value)}
+                        placeholder="e.g. 452"
+                        className="w-20 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                      />
+                    </label>
+                    <label className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-400">
+                      Col
+                      <select
+                        value={cellCheckCol}
+                        onChange={(e) => setCellCheckCol(parseInt(e.target.value, 10))}
+                        className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                      >
+                        {Array.from({ length: selectedCols }, (_, i) => (
+                          <option key={i + 1} value={i + 1}>
+                            {i + 1} ({COL_HEADERS[i] || `Col ${i + 1}`})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                      type="submit"
+                      className="px-3 py-1 rounded-lg bg-amber-500/20 border border-amber-400/60 text-amber-200 hover:bg-amber-500/30 text-[11px] font-black uppercase tracking-wide transition active:scale-95"
+                    >
+                      Check Cell
+                    </button>
+                  </div>
+                </form>
+
+                {cellCheckResult && (
+                  cellCheckResult.empty ? (
+                    <div className="px-3 py-2 rounded-xl bg-amber-950/35 border border-amber-500/35 text-xs font-mono text-amber-200">
+                      {cellCheckResult.reason}
+                    </div>
+                  ) : (() => {
+                    const rec = cellCheckResult.record;
+                    const isEditedMatch =
+                      lastEditedCell?.chartKey === selectedChartKey &&
+                      lastEditedCell.rowNum === rec.rowNum &&
+                      lastEditedCell.colNum === rec.colNum;
+                    const openStatusVal = mode === 'jodi' ? rec.openStatus : (rec.openSinglePass ? 'DIRECT' : 'FAIL');
+                    const closeStatusVal = mode === 'jodi'
+                      ? rec.closeStatus
+                      : (rec.isOpenOnly ? 'PENDING' : (rec.closeSinglePass ? 'DIRECT' : 'FAIL'));
+                    const dayStatusText = rec.isOpenOnly
+                      ? (rec.dayResult === 'OPEN_PASS' ? '✓ OPEN PASS' : '✕ OPEN FAIL')
+                      : rec.dayResult === 'BOTH'
+                      ? '✓ BOTH'
+                      : rec.dayResult === 'PASS'
+                      ? '✓ PASS'
+                      : '✕ FAIL';
+                    return (
+                      <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-700/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-[11px] font-mono">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-black text-white">
+                              Wk #{rec.rowNum} {rec.dayLabel}
+                            </span>
+                            <span className="text-slate-300">
+                              Actual:{' '}
+                              <span className="font-black text-amber-300">
+                                {mode === 'pana' ? `${rec.actualOpenPana}-${rec.actualJodi}-${rec.actualClosePana}` : rec.actualJodi}
+                              </span>
+                            </span>
+                            {rec.isOpenOnly && (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[9px] font-black">
+                                LIVE OPEN
+                              </span>
+                            )}
+                            {isEditedMatch && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 text-amber-100 text-[9px] font-black">
+                                EDITED CELL
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 flex-wrap text-[10px]">
+                            <StatusPill
+                              status={openStatusVal}
+                              text={
+                                mode === 'jodi'
+                                  ? `O: ${rec.openDirect ? '✓ Dir' : rec.openCut ? '✓ Cut' : '✕'}`
+                                  : `O: ${rec.openSinglePass ? '✓ Hit' : '✕'}`
+                              }
+                            />
+                            <StatusPill
+                              status={closeStatusVal}
+                              text={
+                                rec.isOpenOnly
+                                  ? 'C: ⏳ Wait Close'
+                                  : mode === 'jodi'
+                                  ? `C: ${rec.closeDirect ? '✓ Dir' : rec.closeCut ? '✓ Cut' : '✕'}`
+                                  : `C: ${rec.closeSinglePass ? '✓ Hit' : '✕'}`
+                              }
+                            />
+                            <StatusPill
+                              status={rec.totalStatus}
+                              text={
+                                rec.isOpenOnly
+                                  ? `+T2 (${rec.top2Totals.join(',')}): ⏳ Wait`
+                                  : `+T2 (${rec.top2Totals.join(',')}): ${rec.totalExactPass ? '✓ Exact' : rec.totalCutPass ? '✓ Cut' : '✕'}`
+                              }
+                            />
+                            {mode === 'jodi' ? (
+                              <StatusPill
+                                status={rec.jodiStatus}
+                                text={
+                                  rec.isOpenOnly
+                                    ? `Top-3 (${rec.top3Jodis.join(',')}): ⏳ Wait`
+                                    : `Top-3 (${rec.top3Jodis.join(',')}): ${rec.jodiExactPass ? '✓ Hit' : rec.jodiRevPass ? '↺ Rev' : rec.jodiFamPass ? 'Fam' : '✕'}`
+                                }
+                              />
+                            ) : (
+                              <StatusPill
+                                status={rec.bracketStatus}
+                                text={
+                                  rec.isOpenOnly
+                                    ? `Br (${rec.top2Brackets.join(',')}): ⏳ Wait`
+                                    : `Br (${rec.top2Brackets.join(',')}): ${rec.bracketExactPass ? '✓ Exact' : rec.bracketRevPass ? '↺ Rev' : rec.bracketFamPass ? 'Fam' : '✕'}`
+                                }
+                              />
+                            )}
+                          </div>
+                        </div>
+                        <div className="shrink-0">
+                          <StatusPill status={rec.dayResult} text={dayStatusText} />
+                        </div>
+                      </div>
+                    );
+                  })()
+                )}
+              </div>
+
               {/* Filter Pills */}
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -893,6 +1141,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                 </div>
                 <span className="text-[10px] font-mono text-slate-400">
                   Showing {filteredRows.length} of {selectedResult.summary.n} days
+                  {selectedResult.summary.liveOpenRows > 0 ? ` + ${selectedResult.summary.liveOpenRows} live open` : ''}
                 </span>
               </div>
 
@@ -936,23 +1185,45 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                           </td>
                         </tr>
                       ) : mode === 'jodi' ? (
-                        filteredRows.map((row) => (
+                        filteredRows.map((row) => {
+                          const isManualRow =
+                            lastEditedCell?.chartKey === selectedChartKey &&
+                            lastEditedCell.rowNum === row.rowNum &&
+                            lastEditedCell.colNum === row.colNum;
+                          return (
                           <tr
                             key={`${row.rowNum}_${row.colNum}`}
                             className={`hover:bg-slate-900/75 transition ${
-                              row.dayBoth ? 'bg-emerald-950/15' : !row.dayPass ? 'bg-rose-950/10' : ''
+                              isManualRow
+                                ? 'ring-1 ring-inset ring-amber-400/50 bg-amber-500/10'
+                                : row.dayBoth
+                                ? 'bg-emerald-950/15'
+                                : !row.dayPass
+                                ? 'bg-rose-950/10'
+                                : ''
                             }`}
                           >
                             <td className="py-2 px-3 text-slate-500">{row.index}</td>
                             <td className="py-2 px-3 whitespace-nowrap">
-                              <span className="text-slate-200 font-bold">Wk #{row.rowNum} {row.dayLabel}</span>
+                              <div className="flex items-center gap-1">
+                                <span className="text-slate-200 font-bold">Wk #{row.rowNum} {row.dayLabel}</span>
+                                {isManualRow && (
+                                  <span className="px-1 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 text-amber-200 text-[8px] font-black">
+                                    MANUAL
+                                  </span>
+                                )}
+                              </div>
                               {row.dateLabel && <span className="block text-[9px] text-slate-500">{row.dateLabel}</span>}
                             </td>
                             <td className="py-2 px-3 text-center whitespace-nowrap">
                               <span className={`text-sm font-black ${row.isRed ? 'red-pair-text' : 'text-white'}`}>{row.actualJodi}</span>
-                              <span className="block text-[9px] text-slate-400">
-                                {row.actualO}/{row.actualC} • +T {row.actualPlusTotal}
-                              </span>
+                              {row.isOpenOnly ? (
+                                <span className="block text-[9px] font-black text-sky-300">LIVE OPEN</span>
+                              ) : (
+                                <span className="block text-[9px] text-slate-400">
+                                  {row.actualO}/{row.actualC} • +T {row.actualPlusTotal}
+                                </span>
+                              )}
                             </td>
                             <td className="py-2 px-3 text-center whitespace-nowrap">
                               <span className="inline-flex items-center gap-1">
@@ -991,7 +1262,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                                   <span
                                     key={`cd_${d}`}
                                     className={`px-1 rounded ${
-                                      d === row.actualC
+                                      !row.isOpenOnly && d === row.actualC
                                         ? 'bg-blue-500/30 text-blue-200 font-black ring-1 ring-blue-400/60'
                                         : 'text-slate-300'
                                     }`}
@@ -1013,7 +1284,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                             <td className="py-2 px-2 text-center">
                               <StatusPill
                                 status={row.closeStatus}
-                                text={row.closeDirect ? '✓ Dir' : row.closeCut ? '✓ Cut' : '✕'}
+                                text={row.isOpenOnly ? '⏳ Wait' : row.closeDirect ? '✓ Dir' : row.closeCut ? '✓ Cut' : '✕'}
                               />
                             </td>
                             <td className="py-2 px-3 text-center whitespace-nowrap">
@@ -1022,7 +1293,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                                   <span
                                     key={`pt_${t}`}
                                     className={`px-1.5 rounded ${
-                                      t === row.actualPlusTotal
+                                      !row.isOpenOnly && t === row.actualPlusTotal
                                         ? 'bg-emerald-500/30 text-emerald-200 font-black ring-1 ring-emerald-400/60'
                                         : 'bg-slate-900 text-amber-300'
                                     }`}
@@ -1034,7 +1305,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                               <div>
                                 <StatusPill
                                   status={row.totalStatus}
-                                  text={row.totalExactPass ? '✓ Exact' : row.totalCutPass ? '✓ Cut' : '✕'}
+                                  text={row.isOpenOnly ? '⏳ Wait' : row.totalExactPass ? '✓ Exact' : row.totalCutPass ? '✓ Cut' : '✕'}
                                 />
                               </div>
                             </td>
@@ -1044,7 +1315,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                                   <span
                                     key={`bj_${j}`}
                                     className={`px-1 rounded ${
-                                      j === row.actualJodi
+                                      !row.isOpenOnly && j === row.actualJodi
                                         ? 'bg-purple-500/35 text-purple-100 font-black ring-1 ring-purple-400'
                                         : 'text-slate-300'
                                     }`}
@@ -1057,7 +1328,9 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                                 <StatusPill
                                   status={row.jodiStatus}
                                   text={
-                                    row.jodiTop1Pass
+                                    row.isOpenOnly
+                                      ? '⏳ Wait'
+                                      : row.jodiTop1Pass
                                       ? '★ #1 Hit'
                                       : row.jodiExactPass
                                       ? '✓ Exact'
@@ -1073,29 +1346,62 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                             <td className="py-2 px-3 text-center">
                               <StatusPill
                                 status={row.dayResult}
-                                text={row.dayBoth ? '✓ BOTH' : row.dayPass ? '✓ PASS' : '✕ FAIL'}
+                                text={
+                                  row.isOpenOnly
+                                    ? row.dayResult === 'OPEN_PASS'
+                                      ? '✓ OPEN PASS'
+                                      : '✕ OPEN FAIL'
+                                    : row.dayBoth
+                                    ? '✓ BOTH'
+                                    : row.dayPass
+                                    ? '✓ PASS'
+                                    : '✕ FAIL'
+                                }
                               />
                             </td>
                           </tr>
-                        ))
+                          );
+                        })
                       ) : (
-                        filteredRows.map((row) => (
+                        filteredRows.map((row) => {
+                          const isManualRow =
+                            lastEditedCell?.chartKey === selectedChartKey &&
+                            lastEditedCell.rowNum === row.rowNum &&
+                            lastEditedCell.colNum === row.colNum;
+                          return (
                           <tr
                             key={`${row.rowNum}_${row.colNum}`}
                             className={`hover:bg-slate-900/75 transition ${
-                              row.singleBothPass ? 'bg-emerald-950/15' : !row.singleDayPass ? 'bg-rose-950/10' : ''
+                              isManualRow
+                                ? 'ring-1 ring-inset ring-amber-400/50 bg-amber-500/10'
+                                : row.singleBothPass
+                                ? 'bg-emerald-950/15'
+                                : !row.singleDayPass
+                                ? 'bg-rose-950/10'
+                                : ''
                             }`}
                           >
                             <td className="py-2 px-3 text-slate-500">{row.index}</td>
                             <td className="py-2 px-3 whitespace-nowrap">
-                              <span className="text-slate-200 font-bold">Wk #{row.rowNum} {row.dayLabel}</span>
+                              <div className="flex items-center gap-1">
+                                <span className="text-slate-200 font-bold">Wk #{row.rowNum} {row.dayLabel}</span>
+                                {isManualRow && (
+                                  <span className="px-1 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 text-amber-200 text-[8px] font-black">
+                                    MANUAL
+                                  </span>
+                                )}
+                              </div>
                               {row.dateLabel && <span className="block text-[9px] text-slate-500">{row.dateLabel}</span>}
                             </td>
                             <td className="py-2 px-3 text-center whitespace-nowrap">
                               <span className="text-emerald-300 font-bold">{row.actualOpenPana}</span>
                               <span className={`mx-1 font-black ${row.isRed ? 'red-pair-text' : 'text-white'}`}>-{row.actualJodi}-</span>
                               <span className="text-blue-300 font-bold">{row.actualClosePana}</span>
-                              <span className="block text-[9px] text-slate-400">+T {row.actualPlusTotal}</span>
+                              {row.isOpenOnly ? (
+                                <span className="block text-[9px] font-black text-sky-300">LIVE OPEN</span>
+                              ) : (
+                                <span className="block text-[9px] text-slate-400">+T {row.actualPlusTotal}</span>
+                              )}
                             </td>
                             <td className="py-2 px-3 text-center whitespace-nowrap">
                               <div className="space-y-0.5">
@@ -1108,7 +1414,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                                 <div>
                                   <span className="text-slate-500 mr-1">C:</span>
                                   {row.closeSingles.map((d) => (
-                                    <span key={`cs_${d}`} className={`px-1 rounded ${d === row.actualC ? 'bg-blue-500/30 text-blue-200 font-black' : 'text-slate-300'}`}>{d}</span>
+                                    <span key={`cs_${d}`} className={`px-1 rounded ${!row.isOpenOnly && d === row.actualC ? 'bg-blue-500/30 text-blue-200 font-black' : 'text-slate-300'}`}>{d}</span>
                                   ))}
                                 </div>
                               </div>
@@ -1125,9 +1431,9 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                                 <div>
                                   <span className="text-blue-400 mr-1">C:</span>
                                   {row.top2ClosePanas.map((p) => (
-                                    <span key={`cp_${p}`} className={`mr-1 px-1 rounded ${p === row.actualClosePana ? 'bg-blue-500/35 text-blue-100 font-black' : 'text-slate-300'}`}>{p}</span>
+                                    <span key={`cp_${p}`} className={`mr-1 px-1 rounded ${!row.isOpenOnly && p === row.actualClosePana ? 'bg-blue-500/35 text-blue-100 font-black' : 'text-slate-300'}`}>{p}</span>
                                   ))}
-                                  {row.closePanaExact ? <span className="text-blue-300 font-black">✓</span> : row.closePanaFam ? <span className="text-sky-300 font-bold">Fam</span> : null}
+                                  {!row.isOpenOnly && (row.closePanaExact ? <span className="text-blue-300 font-black">✓</span> : row.closePanaFam ? <span className="text-sky-300 font-bold">Fam</span> : null)}
                                 </div>
                               </div>
                             </td>
@@ -1137,7 +1443,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                                   <span
                                     key={`ot_${p}`}
                                     className={`px-1 rounded ${
-                                      p === row.actualOpenPana || p === row.actualClosePana
+                                      p === row.actualOpenPana || (!row.isOpenOnly && p === row.actualClosePana)
                                         ? 'bg-amber-500/35 text-amber-100 font-black ring-1 ring-amber-400'
                                         : 'text-amber-300/90'
                                     }`}
@@ -1159,7 +1465,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                                   <span
                                     key={`pt_${t}`}
                                     className={`px-1.5 rounded ${
-                                      t === row.actualPlusTotal
+                                      !row.isOpenOnly && t === row.actualPlusTotal
                                         ? 'bg-emerald-500/30 text-emerald-200 font-black ring-1 ring-emerald-400/60'
                                         : 'bg-slate-900 text-amber-300'
                                     }`}
@@ -1171,20 +1477,20 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                               <div>
                                 <StatusPill
                                   status={row.totalStatus}
-                                  text={row.totalExactPass ? '✓ Exact' : row.totalCutPass ? '✓ Cut' : '✕'}
+                                  text={row.isOpenOnly ? '⏳ Wait' : row.totalExactPass ? '✓ Exact' : row.totalCutPass ? '✓ Cut' : '✕'}
                                 />
                               </div>
                             </td>
                             <td className="py-2 px-3 text-center whitespace-nowrap">
                               <div className="inline-flex items-center gap-1 mb-0.5">
                                 {row.top2Brackets.map((j) => (
-                                  <span key={`br_${j}`} className={`px-1 rounded ${j === row.actualJodi ? 'bg-purple-500/35 text-purple-100 font-black' : 'text-slate-300'}`}>{j}</span>
+                                  <span key={`br_${j}`} className={`px-1 rounded ${!row.isOpenOnly && j === row.actualJodi ? 'bg-purple-500/35 text-purple-100 font-black' : 'text-slate-300'}`}>{j}</span>
                                 ))}
                               </div>
                               <div>
                                 <StatusPill
                                   status={row.bracketStatus}
-                                  text={row.bracketExactPass ? '✓ Exact' : row.bracketRevPass ? '↺ Rev' : row.bracketFamPass ? 'Fam' : '✕'}
+                                  text={row.isOpenOnly ? '⏳ Wait' : row.bracketExactPass ? '✓ Exact' : row.bracketRevPass ? '↺ Rev' : row.bracketFamPass ? 'Fam' : '✕'}
                                 />
                               </div>
                             </td>
@@ -1192,17 +1498,28 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null })
                               <div>
                                 <StatusPill
                                   status={row.dayResult}
-                                  text={row.singleBothPass ? '✓ BOTH' : row.singleDayPass ? '✓ PASS' : '✕ FAIL'}
+                                  text={
+                                    row.isOpenOnly
+                                      ? row.dayResult === 'OPEN_PASS'
+                                        ? '✓ OPEN PASS'
+                                        : '✕ OPEN FAIL'
+                                      : row.singleBothPass
+                                      ? '✓ BOTH'
+                                      : row.singleDayPass
+                                      ? '✓ PASS'
+                                      : '✕ FAIL'
+                                  }
                                 />
                               </div>
-                              {(row.fsHit || row.hsaHit || row.hsbHit) && (
+                              {!row.isOpenOnly && (row.fsHit || row.hsaHit || row.hsbHit) && (
                                 <div className="text-[9px] text-amber-300 font-black">
                                   {row.fsHit ? 'FS HIT!' : row.hsaHit ? 'HSA HIT' : 'HSB HIT'}
                                 </div>
                               )}
                             </td>
                           </tr>
-                        ))
+                          );
+                        })
                       )}
                     </tbody>
                   </table>

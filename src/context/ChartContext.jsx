@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import starTaraMorningPreset from '../data/star_tara_morning_preset.json';
 import srideviPreset from '../data/sridevi_preset.json';
 import timeBazarPreset from '../data/time_bazar_preset.json';
@@ -13,7 +13,7 @@ import kalyanNightPreset from '../data/kalyan_night_preset.json';
 import srideviPanaPreset from '../data/sridevi_pana_preset.json';
 import timeBazarPanaPreset from '../data/time_bazar_pana_preset.json';
 import kalyanPanaPreset from '../data/kalyan_pana_preset.json';
-import { fetchLiveChartData } from '../utils/dpbossSync';
+import { fetchLiveChartData, fetchGithubSyncManifest, fetchLatestGithubPreset } from '../utils/dpbossSync';
 import { parsePanaChartText, createEmptyPanaCell } from '../utils/panaParser';
 import {
   idbSaveChart,
@@ -293,6 +293,12 @@ export const ChartProvider = ({ children }) => {
   });
 
   const [activeTab, setActiveTab] = useState('store');
+  const [lastEditedCell, setLastEditedCell] = useState(null);
+  const [lastAutoSyncAt, setLastAutoSyncAt] = useState(null);
+  const chartsRef = useRef(charts);
+  useEffect(() => {
+    chartsRef.current = charts;
+  }, [charts]);
 
   const [learnedModels, setLearnedModels] = useState(() => {
     const saved = localStorage.getItem('matkaLearnedModels');
@@ -557,10 +563,155 @@ export const ChartProvider = ({ children }) => {
     setActiveChartName(storageKey);
   }, []);
 
+  // Helper: merge verified remote preset while keeping any newer manual entries typed past remote's last cell
+  const mergeRemotePresetWithLocal = useCallback((remoteChart, localChart, cleanName) => {
+    const merged = cloneChartObject(remoteChart, cleanName);
+    merged.presetVersion = remoteChart.presetVersion || 0;
+    merged.updatedAt = remoteChart.updatedAt || new Date().toISOString();
+    delete merged.userModified;
+
+    if (localChart?.userModified === true && Array.isArray(localChart.data) && Array.isArray(merged.data)) {
+      const cols = merged.cols || 7;
+      let remLastR = -1;
+      let remLastC = -1;
+      for (let r = merged.data.length - 1; r >= 0 && remLastR === -1; r--) {
+        const row = merged.data[r];
+        if (!Array.isArray(row)) continue;
+        for (let c = Math.min(cols, row.length) - 1; c >= 0; c--) {
+          const cell = row[c];
+          if (cell && ((cell.val || '').trim() !== '' || (cell.openPana || '').trim() !== '' || (cell.closePana || '').trim() !== '')) {
+            remLastR = r;
+            remLastC = c;
+            break;
+          }
+        }
+      }
+      for (let r = Math.max(0, remLastR); r < localChart.data.length; r++) {
+        const lRow = localChart.data[r];
+        if (!Array.isArray(lRow)) continue;
+        for (let c = 0; c < Math.min(cols, lRow.length); c++) {
+          if (r === remLastR && c <= remLastC) continue;
+          const lc = lRow[c];
+          if (!lc || typeof lc !== 'object') continue;
+          const hasVal =
+            (lc.val || '').toString().trim() !== '' ||
+            (lc.openPana || '').toString().trim() !== '' ||
+            (lc.closePana || '').toString().trim() !== '';
+          if (!hasVal) continue;
+          while (merged.data.length <= r) {
+            merged.data.push(
+              Array.from({ length: cols }, (_, ci) =>
+                merged.chartType === 'pana'
+                  ? { openPana: '', val: '', closePana: '' }
+                  : { r: merged.data.length, c: ci, val: '' }
+              )
+            );
+          }
+          merged.data[r][c] = { ...lc };
+        }
+      }
+      merged.rows = merged.data.length;
+    }
+    return merged;
+  }, []);
+
+  // Automatic background pull of verified GitHub preset updates (on mount, every 3 min, and on tab resume)
+  useEffect(() => {
+    let isMounted = true;
+    let inFlight = false;
+
+    const pullRemoteUpdates = async () => {
+      if (inFlight || !isMounted) return;
+      inFlight = true;
+      try {
+        const manifest = await fetchGithubSyncManifest();
+        if (!isMounted || !manifest || !manifest.charts) return;
+
+        const deletedSet = new Set(getDeletedChartNames());
+        const currentCharts = chartsRef.current || {};
+        const keysToFetch = [];
+
+        Object.keys(manifest.charts).forEach((rawKey) => {
+          const cleanKey = rawKey.trim().toUpperCase();
+          if (REMOVED_CHARTS.has(cleanKey) || deletedSet.has(cleanKey)) return;
+          const entry = manifest.charts[rawKey];
+          if (!entry) return;
+          const cur = currentCharts[cleanKey];
+          const remoteVer = Number(entry.presetVersion || 0);
+          const curVer = Number(cur?.presetVersion || 0);
+          const remoteRows = Number(entry.rows || 0);
+          const curRows = Array.isArray(cur?.data) ? cur.data.length : 0;
+          if (!cur || remoteVer > curVer || remoteRows > curRows) {
+            keysToFetch.push(cleanKey);
+          }
+        });
+
+        if (keysToFetch.length === 0) {
+          if (manifest.syncedAt) setLastAutoSyncAt(manifest.syncedAt);
+          return;
+        }
+
+        const fetched = await Promise.all(
+          keysToFetch.map(async (k) => ({ key: k, data: await fetchLatestGithubPreset(k) }))
+        );
+        if (!isMounted) return;
+
+        const updates = fetched.filter((x) => x.data && Array.isArray(x.data.data));
+        if (updates.length === 0) return;
+
+        const modStore = getStoredModifiedPresets();
+        const mergedEntries = {};
+        updates.forEach(({ key, data }) => {
+          const merged = mergeRemotePresetWithLocal(data, chartsRef.current?.[key], key);
+          mergedEntries[key] = merged;
+          if (BASE_CHART_NAMES.has(key)) {
+            modStore[key] = merged;
+          }
+          idbSaveChart(key, merged);
+        });
+        setStoredModifiedPresets(modStore);
+
+        setCharts((prev) => ({ ...prev, ...mergedEntries }));
+        setLastAutoSyncAt(manifest.syncedAt || new Date().toISOString());
+      } catch (e) {
+        // Silent fail while offline
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const startTimer = setTimeout(pullRemoteUpdates, 1200);
+    const intervalId = setInterval(pullRemoteUpdates, 180000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') pullRemoteUpdates();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(startTimer);
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [mergeRemotePresetWithLocal]);
+
   const syncLiveChart = useCallback(async (targetName) => {
     const chartName = (targetName || activeChartName).trim().toUpperCase();
     const preset = DEFAULT_PRESETS[chartName] || BUILTIN_PRESETS_LIBRARY[chartName];
     if (preset?.chartType === 'pana') {
+      const remotePana = await fetchLatestGithubPreset(chartName);
+      if (remotePana && Array.isArray(remotePana.data)) {
+        const mergedPana = mergeRemotePresetWithLocal(remotePana, chartsRef.current?.[chartName], chartName);
+        setCharts((prev) => ({ ...prev, [chartName]: mergedPana }));
+        try {
+          const mod = getStoredModifiedPresets();
+          mod[chartName] = mergedPana;
+          setStoredModifiedPresets(mod);
+        } catch (e) {}
+        idbSaveChart(chartName, mergedPana);
+        setLastAutoSyncAt(new Date().toISOString());
+        return mergedPana;
+      }
       const freshPana = {
         ...cloneChartObject(preset, chartName),
         updatedAt: new Date().toISOString(),
@@ -1014,6 +1165,9 @@ export const ChartProvider = ({ children }) => {
       importRawData,
       activeTab,
       setActiveTab,
+      lastEditedCell,
+      setLastEditedCell,
+      lastAutoSyncAt,
       learnedModels,
       activeModelName,
       setActiveModelName,

@@ -1,0 +1,919 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DATA_DIR = path.resolve(__dirname, '../src/data');
+
+const TIMEOUT_MS = 12000;
+const SK_CROSSCHECK_START_ISO = '2026-11-16';
+
+const MARKETS = [
+  {
+    name: 'SRIDEVI',
+    file: 'sridevi_preset.json',
+    kind: 'jodi',
+    cols: 7,
+    tradingCols: 7,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/sridevi-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/sridevi-panel-chart' }
+  },
+  {
+    name: 'SRIDEVI (PANA)',
+    file: 'sridevi_pana_preset.json',
+    kind: 'pana',
+    cols: 7,
+    tradingCols: 7,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/sridevi-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/sridevi-panel-chart' }
+  },
+  {
+    name: 'TIME BAZAR',
+    file: 'time_bazar_preset.json',
+    kind: 'jodi',
+    cols: 7,
+    tradingCols: 6,
+    sundayHoliday: true,
+    primary: { type: 'khabar', url: 'https://khabar.bet/time-bazar-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/timebazar-panel-chart' }
+  },
+  {
+    name: 'TIME BAZAR (PANA)',
+    file: 'time_bazar_pana_preset.json',
+    kind: 'pana',
+    cols: 7,
+    tradingCols: 6,
+    sundayHoliday: true,
+    primary: { type: 'khabar', url: 'https://khabar.bet/time-bazar-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/timebazar-panel-chart' }
+  },
+  {
+    name: 'KALYAN',
+    file: 'kalyan_preset.json',
+    kind: 'jodi',
+    cols: 6,
+    tradingCols: 6,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/kalyan-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/kalyan-panel-chart' }
+  },
+  {
+    name: 'KALYAN (PANA)',
+    file: 'kalyan_pana_preset.json',
+    kind: 'pana',
+    cols: 6,
+    tradingCols: 6,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/kalyan-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/kalyan-panel-chart' }
+  },
+  {
+    name: 'SRIDEVI NIGHT',
+    file: 'sridevi_night_preset.json',
+    kind: 'jodi',
+    cols: 7,
+    tradingCols: 7,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/sridevi-night-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/sridevinight-panel-chart' }
+  },
+  {
+    name: 'MAIN BAZAR',
+    file: 'main_bazar_preset.json',
+    kind: 'jodi',
+    cols: 5,
+    tradingCols: 5,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/main-bazar-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/mainbazar-panel-chart' }
+  },
+  {
+    name: 'RAJADHANI NIGHT',
+    file: 'raja_dhani_night_preset.json',
+    kind: 'jodi',
+    cols: 5,
+    tradingCols: 5,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/rajdhani-night-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/rajdhaninight-panel-chart' }
+  },
+  {
+    name: 'MILAN DAYY',
+    file: 'milan_dayy_preset.json',
+    kind: 'jodi',
+    cols: 7,
+    tradingCols: 6,
+    sundayHoliday: true,
+    primary: { type: 'khabar', url: 'https://khabar.bet/milan-day-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/milanday-panel-chart' }
+  },
+  {
+    name: 'MILAN NIGHTT',
+    file: 'milan_nightt_preset.json',
+    kind: 'jodi',
+    cols: 6,
+    tradingCols: 6,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/milan-night-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/milannight-panel-chart' }
+  },
+  {
+    name: 'KALYAN NIGHT',
+    file: 'kalyan_night_preset.json',
+    kind: 'jodi',
+    cols: 5,
+    tradingCols: 5,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/kalyan-night-matka-chart-lite' },
+    optionalCrossCheck: { type: 'matkafun_jodi', label: 'MatkaFun', url: 'https://matkafunapk.com/jodi/game19/kalyan-night' }
+  },
+  {
+    name: 'SITA NIGHT',
+    file: 'sita_night_preset.json',
+    kind: 'jodi',
+    cols: 7,
+    tradingCols: 7,
+    sundayHoliday: false,
+    primary: { type: 'matkafun_panel', url: 'https://matkafunapk.com/panel/game38/sita-night' }
+  },
+  {
+    name: 'STAR TARA MORNING',
+    file: 'star_tara_morning_preset.json',
+    kind: 'jodi',
+    cols: 7,
+    tradingCols: 7,
+    sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/star-tara-morning.php' }
+  }
+];
+
+const htmlCache = new Map();
+
+async function fetchHtml(url) {
+  if (htmlCache.has(url)) return htmlCache.get(url);
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      Accept: 'text/html,application/xhtml+xml'
+    }
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
+  const text = await res.text();
+  if (/cf-turnstile|<title>\s*Just a moment/i.test(text) || !/<tr\b/i.test(text)) {
+    throw new Error(`Anti-bot challenge or empty table on ${url}`);
+  }
+  htmlCache.set(url, text);
+  return text;
+}
+
+function stripTags(html) {
+  return html
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractTrs(html) {
+  return [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map((m) => m[1]);
+}
+
+function extractTdsWithColspan(trHtml) {
+  const cells = [];
+  const regex = /<t[dh]([^>]*)>([\s\S]*?)<\/t[dh]>/gi;
+  let m;
+  while ((m = regex.exec(trHtml)) !== null) {
+    const attrs = m[1] || '';
+    const csMatch = attrs.match(/colspan\s*=\s*["']?(\d+)/i);
+    const colspan = csMatch ? parseInt(csMatch[1], 10) : 1;
+    const text = stripTags(m[2]);
+    cells.push({ colspan, text });
+  }
+  return cells;
+}
+
+function isStarOrHoliday(text) {
+  if (!text) return false;
+  const s = text.replace(/\s+/g, '');
+  return /[✪★\*]/.test(s) || /^X+$/i.test(s);
+}
+
+function normalizePanaStr(raw) {
+  const s = (raw || '').trim();
+  if (!s) return '';
+  if (isStarOrHoliday(s)) return '**';
+  const digits = s.replace(/\D/g, '');
+  return digits.length === 3 ? digits : '';
+}
+
+function normalizeValStr(raw) {
+  const s = (raw || '').trim();
+  if (!s) return '';
+  if (isStarOrHoliday(s)) return '**';
+  const digits = s.replace(/\D/g, '');
+  if (digits.length === 2 || digits.length === 1) return digits;
+  return '';
+}
+
+function parseWeekDate(raw) {
+  const s = (raw || '').replace(/\s+/g, ' ').trim();
+  // Format 1: DD/MM/YY to DD/MM/YY or DD/MM/YYYY to DD/MM/YYYY
+  let m = s.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\s*to\s*(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/i);
+  if (m) {
+    const pad2 = (n) => String(parseInt(n, 10)).padStart(2, '0');
+    const yr = (y) => (y.length === 2 ? `20${y}` : y);
+    const d1 = pad2(m[1]), mo1 = pad2(m[2]), y1 = yr(m[3]);
+    const d2 = pad2(m[4]), mo2 = pad2(m[5]), y2 = yr(m[6]);
+    return {
+      startISO: `${y1}-${mo1}-${d1}`,
+      endISO: `${y2}-${mo2}-${d2}`,
+      label: `${d1}/${mo1}/${y1} to ${d2}/${mo2}/${y2}`,
+      panaDate: `${d1}/${mo1}/${y1}\nTo\n${d2}/${mo2}/${y2}`
+    };
+  }
+  // Format 2: YYYY-MM-DD to YYYY-MM-DD
+  m = s.match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})\s*to\s*(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/i);
+  if (m) {
+    const pad2 = (n) => String(parseInt(n, 10)).padStart(2, '0');
+    const y1 = m[1], mo1 = pad2(m[2]), d1 = pad2(m[3]);
+    const y2 = m[4], mo2 = pad2(m[5]), d2 = pad2(m[6]);
+    return {
+      startISO: `${y1}-${mo1}-${d1}`,
+      endISO: `${y2}-${mo2}-${d2}`,
+      label: `${d1}/${mo1}/${y1} to ${d2}/${mo2}/${y2}`,
+      panaDate: `${d1}/${mo1}/${y1}\nTo\n${d2}/${mo2}/${y2}`
+    };
+  }
+  return null;
+}
+
+function emptyPanaCell() {
+  return { openPana: '', val: '', closePana: '' };
+}
+
+function holidayPanaCell() {
+  return { openPana: '**', val: '**', closePana: '**' };
+}
+
+function padRowCells(cells, cols) {
+  const out = cells.slice(0, cols);
+  while (out.length < cols) out.push(emptyPanaCell());
+  return out;
+}
+
+function parseKhabarLite(html, tradingCols, cols) {
+  const rows = [];
+  for (const tr of extractTrs(html)) {
+    const tds = extractTdsWithColspan(tr);
+    if (tds.length < 2) continue;
+    const wk = parseWeekDate(tds[0].text);
+    if (!wk) continue;
+
+    const cells = [];
+    let i = 1;
+    while (i < tds.length && cells.length < tradingCols) {
+      const td = tds[i];
+      if (td.colspan >= 7) {
+        if (isStarOrHoliday(td.text)) {
+          cells.push(holidayPanaCell());
+        } else {
+          cells.push(emptyPanaCell());
+        }
+        i += 1;
+      } else if (i + 2 < tds.length) {
+        const openRaw = tds[i].text;
+        const valRaw = tds[i + 1].text;
+        const closeRaw = tds[i + 2].text;
+        if (!openRaw && !valRaw && !closeRaw) {
+          cells.push(emptyPanaCell());
+        } else if (isStarOrHoliday(valRaw) || (isStarOrHoliday(openRaw) && isStarOrHoliday(closeRaw))) {
+          cells.push(holidayPanaCell());
+        } else {
+          cells.push({
+            openPana: normalizePanaStr(openRaw),
+            val: normalizeValStr(valRaw),
+            closePana: normalizePanaStr(closeRaw)
+          });
+        }
+        i += 3;
+      } else {
+        break;
+      }
+    }
+    rows.push({ ...wk, cells: padRowCells(cells, cols) });
+  }
+  return rows;
+}
+
+function parsePanelThreeCol(html, tradingCols, cols) {
+  const rows = [];
+  for (const tr of extractTrs(html)) {
+    const tds = extractTdsWithColspan(tr);
+    if (tds.length < 2) continue;
+    const wk = parseWeekDate(tds[0].text);
+    if (!wk) continue;
+
+    const cells = [];
+    let i = 1;
+    while (i < tds.length && cells.length < tradingCols) {
+      const td = tds[i];
+      if (td.colspan >= 3) {
+        cells.push(isStarOrHoliday(td.text) ? holidayPanaCell() : emptyPanaCell());
+        i += 1;
+      } else if (i + 2 < tds.length) {
+        const openRaw = tds[i].text;
+        const valRaw = tds[i + 1].text;
+        const closeRaw = tds[i + 2].text;
+        if (!openRaw && !valRaw && !closeRaw) {
+          cells.push(emptyPanaCell());
+        } else if (isStarOrHoliday(valRaw) || (isStarOrHoliday(openRaw) && isStarOrHoliday(closeRaw))) {
+          cells.push(holidayPanaCell());
+        } else {
+          cells.push({
+            openPana: normalizePanaStr(openRaw),
+            val: normalizeValStr(valRaw),
+            closePana: normalizePanaStr(closeRaw)
+          });
+        }
+        i += 3;
+      } else {
+        break;
+      }
+    }
+    rows.push({ ...wk, cells: padRowCells(cells, cols) });
+  }
+  return rows;
+}
+
+function parseMatkafunPanel(html, cols) {
+  const rows = [];
+  for (const tr of extractTrs(html)) {
+    const tds = extractTdsWithColspan(tr);
+    if (tds.length < 2) continue;
+    const wk = parseWeekDate(tds[0].text);
+    if (!wk) continue;
+
+    const cells = [];
+    for (let i = 1; i < tds.length && cells.length < cols; i++) {
+      const text = tds[i].text.trim();
+      if (!text) {
+        cells.push(emptyPanaCell());
+        continue;
+      }
+      const parts = text.split(/\s+/);
+      if (parts.length >= 3) {
+        const [o, v, cl] = parts;
+        if (isStarOrHoliday(v) || (isStarOrHoliday(o) && isStarOrHoliday(cl))) {
+          cells.push(holidayPanaCell());
+        } else {
+          cells.push({
+            openPana: normalizePanaStr(o),
+            val: normalizeValStr(v),
+            closePana: normalizePanaStr(cl)
+          });
+        }
+      } else if (isStarOrHoliday(text)) {
+        cells.push(holidayPanaCell());
+      } else {
+        cells.push(emptyPanaCell());
+      }
+    }
+    rows.push({ ...wk, cells: padRowCells(cells, cols) });
+  }
+  // On the final/current unfinished week, trailing "*** ** ***" mean unplayed future days -> ""
+  if (rows.length > 0) {
+    const last = rows[rows.length - 1];
+    for (let c = last.cells.length - 1; c >= 0; c--) {
+      if (last.cells[c].val === '**' && last.cells[c].openPana === '**' && last.cells[c].closePana === '**') {
+        last.cells[c] = emptyPanaCell();
+      } else if (last.cells[c].val !== '') {
+        break;
+      }
+    }
+  }
+  return rows;
+}
+
+function parseMatkafunJodi(html, cols) {
+  const rows = [];
+  for (const tr of extractTrs(html)) {
+    const tds = extractTdsWithColspan(tr);
+    if (tds.length < cols) continue;
+    const vals = tds.slice(0, cols).map((td) => normalizeValStr(td.text));
+    if (vals.every((v) => v === '')) continue;
+    rows.push(vals);
+  }
+  return rows;
+}
+
+async function fetchParsedSource(source, market) {
+  const html = await fetchHtml(source.url);
+  if (source.type === 'khabar') return parseKhabarLite(html, market.tradingCols, market.cols);
+  if (source.type === 'sk') return parsePanelThreeCol(html, market.tradingCols, market.cols);
+  if (source.type === 'matkafun_panel') return parseMatkafunPanel(html, market.cols);
+  if (source.type === 'matkafun_jodi') return parseMatkafunJodi(html, market.cols);
+  throw new Error(`Unknown source type: ${source.type}`);
+}
+
+function rowMatchStatsRange(localRow, remoteCells, maxColExclusive, checkPana = false) {
+  let filled = 0;
+  let matched = 0;
+  for (let c = 0; c < maxColExclusive; c++) {
+    const lc = localRow[c] || {};
+    const lv = (lc.val || '').trim();
+    if (!lv) continue;
+    filled += 1;
+    const rc = remoteCells[c] || emptyPanaCell();
+    const rv = (rc.val || '').trim();
+    let ok = lv === rv;
+    if (!ok && /^\d$/.test(lv) && /^\d{2}$/.test(rv) && rv[0] === lv) {
+      ok = true;
+    }
+    if (ok && checkPana) {
+      const openOk = (lc.openPana || '') === (rc.openPana || '');
+      const closeOk =
+        /^\d$/.test(lv) && /^\d{2}$/.test(rv)
+          ? (lc.closePana || '') === ''
+          : (lc.closePana || '') === (rc.closePana || '');
+      ok = openOk && closeOk;
+    }
+    if (ok) matched += 1;
+  }
+  return { filled, matched, ratio: filled > 0 ? matched / filled : 0 };
+}
+
+function rowMatchStats(localRow, remoteCells, tradingCols, checkPana = false) {
+  return rowMatchStatsRange(localRow, remoteCells, tradingCols, checkPana);
+}
+
+function cellsEqual(localCell, remoteCell, kind) {
+  const lv = ((localCell && localCell.val) || '').trim();
+  const rv = ((remoteCell && remoteCell.val) || '').trim();
+  if (lv !== rv) return false;
+  if (kind === 'pana') {
+    return (
+      ((localCell && localCell.openPana) || '').trim() === ((remoteCell && remoteCell.openPana) || '').trim() &&
+      ((localCell && localCell.closePana) || '').trim() === ((remoteCell && remoteCell.closePana) || '').trim()
+    );
+  }
+  return true;
+}
+
+function getLastFilledIndex(row, tradingCols) {
+  let last = -1;
+  for (let c = 0; c < tradingCols; c++) {
+    if (((row[c] && row[c].val) || '').trim() !== '') last = c;
+  }
+  return last;
+}
+
+export function findAnchor(localData, remoteRows, market) {
+  const len = localData.length;
+  if (len < 2) throw new Error(`${market.name}: need at least 2 local rows for anchor`);
+  const prevRow = localData[len - 2];
+  const lastRow = localData[len - 1];
+  const checkPana = market.kind === 'pana';
+
+  const lastFilledIdx = getLastFilledIndex(lastRow, market.tradingCols);
+  let emptyCount = 0;
+  for (let c = 0; c < market.tradingCols; c++) {
+    if (((lastRow[c] && lastRow[c].val) || '').trim() === '') emptyCount += 1;
+  }
+  const isComplete = emptyCount === 0;
+  // On the current live remote week, allow the last 2 filled cells to differ (for fresh corrections / Live Open upgrades)
+  const lockedColsForLiveWeek = Math.max(0, lastFilledIdx - 1);
+
+  const candidates = [];
+  for (let i = 1; i < remoteRows.length; i++) {
+    const isFinalRemote = i === remoteRows.length - 1;
+    const prevStat = rowMatchStats(prevRow, remoteRows[i - 1].cells, market.tradingCols, checkPana);
+    const lastStat = rowMatchStats(lastRow, remoteRows[i].cells, market.tradingCols, checkPana);
+
+    if (isFinalRemote && prevStat.filled >= 3 && prevStat.ratio >= 0.8) {
+      const lockedStat = rowMatchStatsRange(lastRow, remoteRows[i].cells, lockedColsForLiveWeek, checkPana);
+      const lockedOk = lockedColsForLiveWeek === 0 || lockedStat.matched === lockedStat.filled;
+      if (lockedOk) {
+        candidates.push({ idx: i, isComplete, isFinalRemote: true, prevStat, lastStat });
+        continue;
+      }
+    }
+
+    if (isComplete) {
+      if (prevStat.filled >= 3 && prevStat.ratio >= 0.8 && lastStat.filled >= 4 && lastStat.ratio >= 0.8) {
+        candidates.push({ idx: i, isComplete: true, isFinalRemote, prevStat, lastStat });
+      }
+    } else {
+      if (prevStat.filled >= 3 && prevStat.ratio >= 0.8 && lastStat.filled >= 1 && lastStat.matched === lastStat.filled) {
+        candidates.push({ idx: i, isComplete: false, isFinalRemote, prevStat, lastStat });
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    throw new Error(
+      `${market.name}: anchor row NOT FOUND! local prev=[${prevRow.map((c) => c.val).join(',')}] last=[${lastRow.map((c) => c.val).join(',')}] (isComplete=${isComplete})`
+    );
+  }
+  candidates.sort((a, b) => {
+    const sa = a.prevStat.ratio + a.lastStat.ratio;
+    const sb = b.prevStat.ratio + b.lastStat.ratio;
+    if (sb !== sa) return sb - sa;
+    return b.idx - a.idx;
+  });
+  return { ...candidates[0], lastFilledIdx };
+}
+
+function digitSumMod10(p) {
+  return (Number(p[0]) + Number(p[1]) + Number(p[2])) % 10;
+}
+
+function assertPanaMath(marketName, weekLabel, colIdx, cell) {
+  const { openPana, val, closePana } = cell;
+  if (!val || val === '**') return;
+  if (/^\d$/.test(val)) {
+    if (closePana !== '') {
+      throw new Error(`${marketName} ${weekLabel} col ${colIdx + 1}: live Open "${val}" has non-empty closePana "${closePana}"`);
+    }
+    if (/^\d{3}$/.test(openPana) && digitSumMod10(openPana) !== Number(val[0])) {
+      throw new Error(`${marketName} ${weekLabel} col ${colIdx + 1}: openPana ${openPana} sum%10 != ${val[0]}`);
+    }
+    return;
+  }
+  if (/^\d{2}$/.test(val)) {
+    if (/^\d{3}$/.test(openPana) && digitSumMod10(openPana) !== Number(val[0])) {
+      throw new Error(`${marketName} ${weekLabel} col ${colIdx + 1}: openPana ${openPana} sum%10 != ${val[0]} (jodi ${val})`);
+    }
+    if (/^\d{3}$/.test(closePana) && digitSumMod10(closePana) !== Number(val[1])) {
+      throw new Error(`${marketName} ${weekLabel} col ${colIdx + 1}: closePana ${closePana} sum%10 != ${val[1]} (jodi ${val})`);
+    }
+    return;
+  }
+  throw new Error(`${marketName} ${weekLabel} col ${colIdx + 1}: unexpected val "${val}"`);
+}
+
+function formatCellDisplay(cell, kind) {
+  if (!cell.val) return '""';
+  if (kind === 'pana') {
+    return `${cell.openPana || '---'}-${cell.val}-${cell.closePana || '---'}`;
+  }
+  return cell.val;
+}
+
+export function verifyAgainstCrossCheck(market, remoteWeek, colIdx, cell, crossRows, optionalLastWeekVals = null) {
+  if (crossRows && remoteWeek.startISO >= SK_CROSSCHECK_START_ISO) {
+    const skRow = crossRows.find((r) => r.startISO === remoteWeek.startISO);
+    if (!skRow) {
+      return {
+        ok: false,
+        reason: `${market.crossCheck.label} missing week ${remoteWeek.label} col ${colIdx + 1}`
+      };
+    }
+    const skCell = skRow.cells[colIdx] || emptyPanaCell();
+    if (skCell.val !== cell.val) {
+      return {
+        ok: false,
+        reason: `${remoteWeek.label} col ${colIdx + 1}: primary=${formatCellDisplay(cell, market.kind)} vs ${market.crossCheck.label}=${formatCellDisplay(skCell, market.kind)}`
+      };
+    }
+    if (market.kind === 'pana') {
+      if (skCell.openPana !== cell.openPana || skCell.closePana !== cell.closePana) {
+        return {
+          ok: false,
+          reason: `${remoteWeek.label} col ${colIdx + 1}: primary=${formatCellDisplay(cell, 'pana')} vs ${market.crossCheck.label}=${formatCellDisplay(skCell, 'pana')}`
+        };
+      }
+    }
+  }
+  if (optionalLastWeekVals && Array.isArray(optionalLastWeekVals)) {
+    const optVal = (optionalLastWeekVals[colIdx] || '').trim();
+    if (optVal && optVal !== cell.val) {
+      return {
+        ok: false,
+        reason: `${remoteWeek.label} col ${colIdx + 1}: primary=${cell.val} vs ${market.optionalCrossCheck?.label || 'alt'}=${optVal}`
+      };
+    }
+  }
+  return { ok: true };
+}
+
+function makeStoredCell(rowIdx, colIdx, cell, kind) {
+  if (kind === 'pana') {
+    return { openPana: cell.openPana || '', val: cell.val || '', closePana: cell.closePana || '' };
+  }
+  return { r: rowIdx, c: colIdx, val: cell.val || '' };
+}
+
+export function computeMarketSyncPlan(json, primaryRows, crossRows, market, optionalLastWeekVals = null) {
+  const anchor = findAnchor(json.data, primaryRows, market);
+  const anchorWeek = primaryRows[anchor.idx];
+  const isFinalRemoteWeek = anchor.idx === primaryRows.length - 1;
+
+  const existingRowUpdates = []; // { colIdx, cell, week, tag, prevDisplay, isAutoSunHoliday }
+  const newRowsToAppend = []; // { week, cells, addedCells }
+  const waitingNotes = [];
+
+  const localLastIdx = json.data.length - 1;
+  const localLastRow = json.data[localLastIdx];
+
+  // 1. Live re-check & self-correction on the last 2 filled cells of the current final week ONLY
+  if (isFinalRemoteWeek && anchor.lastFilledIdx >= 0) {
+    const recheckStart = Math.max(0, anchor.lastFilledIdx - 1);
+    for (let c = recheckStart; c <= anchor.lastFilledIdx; c++) {
+      const localCell = localLastRow[c] || {};
+      const localVal = (localCell.val || '').trim();
+      const remoteCell = anchorWeek.cells[c] || emptyPanaCell();
+      if (!remoteCell.val) continue;
+      if (cellsEqual(localCell, remoteCell, market.kind)) continue;
+
+      if (market.kind === 'pana') {
+        try {
+          assertPanaMath(market.name, anchorWeek.label, c, remoteCell);
+        } catch (err) {
+          waitingNotes.push(`[WAIT] ${err.message}`);
+          continue;
+        }
+      }
+      const check = verifyAgainstCrossCheck(market, anchorWeek, c, remoteCell, crossRows, optionalLastWeekVals);
+      if (!check.ok) {
+        waitingNotes.push(`[WAIT] ${check.reason}`);
+        continue;
+      }
+      const tag = /^\d$/.test(localVal) && /^\d{2}$/.test(remoteCell.val) && remoteCell.val[0] === localVal
+        ? 'CLOSE_ADDED'
+        : 'CORRECTED';
+      existingRowUpdates.push({
+        colIdx: c,
+        cell: remoteCell,
+        week: anchorWeek,
+        tag,
+        prevDisplay: formatCellDisplay(localCell, market.kind)
+      });
+    }
+  }
+
+  // 2. Append any newly played empty cells on the current anchor week (if partial)
+  if (!anchor.isComplete) {
+    const firstFillCol = anchor.lastFilledIdx + 1;
+    for (let c = firstFillCol; c < market.tradingCols; c++) {
+      const localVal = ((localLastRow[c] && localLastRow[c].val) || '').trim();
+      if (localVal !== '') continue; // Never overwrite locked non-empty cell
+      const remoteCell = anchorWeek.cells[c] || emptyPanaCell();
+      if (!remoteCell.val) continue;
+      if (market.kind === 'pana') {
+        try {
+          assertPanaMath(market.name, anchorWeek.label, c, remoteCell);
+        } catch (err) {
+          waitingNotes.push(`[WAIT] ${err.message}`);
+          continue;
+        }
+      }
+      const check = verifyAgainstCrossCheck(
+        market,
+        anchorWeek,
+        c,
+        remoteCell,
+        crossRows,
+        isFinalRemoteWeek ? optionalLastWeekVals : null
+      );
+      if (!check.ok) {
+        waitingNotes.push(`[WAIT] ${check.reason}`);
+        continue;
+      }
+      existingRowUpdates.push({ colIdx: c, cell: remoteCell, week: anchorWeek, tag: 'ADDED' });
+    }
+    if (market.sundayHoliday && !isFinalRemoteWeek && market.cols > market.tradingCols) {
+      const sunCol = market.cols - 1;
+      const sunLocalVal = ((localLastRow[sunCol] && localLastRow[sunCol].val) || '').trim();
+      if (sunLocalVal === '') {
+        existingRowUpdates.push({
+          colIdx: sunCol,
+          cell: holidayPanaCell(),
+          week: anchorWeek,
+          tag: 'SUN_HOLIDAY',
+          isAutoSunHoliday: true
+        });
+      }
+    }
+  }
+
+  // 3. Append any subsequent remote weeks after anchor.idx
+  for (let i = anchor.idx + 1; i < primaryRows.length; i++) {
+    const wk = primaryRows[i];
+    const isLast = i === primaryRows.length - 1;
+    const cellsToStore = wk.cells.map((c) => ({ ...c }));
+    const addedInThisRow = [];
+
+    for (let c = 0; c < market.tradingCols; c++) {
+      const cell = cellsToStore[c];
+      if (!cell.val) continue;
+      if (market.kind === 'pana') {
+        try {
+          assertPanaMath(market.name, wk.label, c, cell);
+        } catch (err) {
+          waitingNotes.push(`[WAIT] ${err.message}`);
+          cellsToStore[c] = emptyPanaCell();
+          continue;
+        }
+      }
+      const check = verifyAgainstCrossCheck(
+        market,
+        wk,
+        c,
+        cell,
+        crossRows,
+        isLast ? optionalLastWeekVals : null
+      );
+      if (!check.ok) {
+        waitingNotes.push(`[WAIT] ${check.reason}`);
+        cellsToStore[c] = emptyPanaCell();
+        continue;
+      }
+      addedInThisRow.push({ colIdx: c, cell });
+    }
+
+    if (addedInThisRow.length === 0) continue;
+
+    if (market.sundayHoliday && !isLast && market.cols > market.tradingCols) {
+      cellsToStore[market.cols - 1] = holidayPanaCell();
+    }
+    newRowsToAppend.push({ week: wk, cells: cellsToStore, addedCells: addedInThisRow });
+  }
+
+  return { anchor, anchorWeek, existingRowUpdates, newRowsToAppend, waitingNotes };
+}
+
+function buildManifest(manifestPath, syncedAt) {
+  const charts = {};
+  for (const market of MARKETS) {
+    const filePath = path.join(DATA_DIR, market.file);
+    const j = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    charts[market.name] = {
+      file: market.file,
+      rows: Array.isArray(j.data) ? j.data.length : (j.rows || 0),
+      cols: j.cols || 7,
+      presetVersion: j.presetVersion || 0,
+      updatedAt: j.updatedAt || syncedAt
+    };
+  }
+  fs.writeFileSync(manifestPath, JSON.stringify({ syncedAt, charts }, null, 2) + '\n', 'utf8');
+}
+
+export async function run() {
+  const results = [];
+  const warnings = [];
+  const manifestPath = path.join(DATA_DIR, 'sync_manifest.json');
+  let anyPresetChanged = false;
+
+  for (const market of MARKETS) {
+    const filePath = path.join(DATA_DIR, market.file);
+    try {
+      const json = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      const primaryRows = await fetchParsedSource(market.primary, market);
+      const crossRows = market.crossCheck ? await fetchParsedSource(market.crossCheck, market) : null;
+
+      let optionalNote = '';
+      let optionalLastWeekVals = null;
+      if (market.optionalCrossCheck) {
+        try {
+          const optRows = await fetchParsedSource(market.optionalCrossCheck, market);
+          optionalNote = ` (+${market.optionalCrossCheck.label} fetched: ${optRows.length}w)`;
+          const lastRemote = primaryRows[primaryRows.length - 1];
+          const prevRemote = primaryRows[primaryRows.length - 2];
+          const matchLast = optRows[optRows.length - 1];
+          const matchPrev = optRows[optRows.length - 2];
+          if (matchLast && lastRemote && matchPrev && prevRemote) {
+            const samePrev = prevRemote.cells.slice(0, market.tradingCols).every((c, idx) => c.val === matchPrev[idx]);
+            if (samePrev) {
+              optionalLastWeekVals = matchLast;
+              const sameLast = lastRemote.cells
+                .slice(0, market.tradingCols)
+                .every((c, idx) => !c.val || !matchLast[idx] || c.val === matchLast[idx]);
+              optionalNote = sameLast ? ` (+${market.optionalCrossCheck.label} MATCH)` : ` (+${market.optionalCrossCheck.label} DIFF)`;
+            } else {
+              optionalNote = ` (+${market.optionalCrossCheck.label} prev-week mismatch)`;
+            }
+          }
+        } catch (err) {
+          optionalNote = ` (${market.optionalCrossCheck.label} skipped: ${err.message})`;
+        }
+      }
+
+      const plan = computeMarketSyncPlan(json, primaryRows, crossRows, market, optionalLastWeekVals);
+      const { anchor, anchorWeek, existingRowUpdates, newRowsToAppend, waitingNotes } = plan;
+
+      const addedCount =
+        existingRowUpdates.filter((u) => !u.isAutoSunHoliday && u.tag === 'ADDED').length +
+        newRowsToAppend.reduce((acc, r) => acc + r.addedCells.length, 0);
+      const closeUpgrades = existingRowUpdates.filter((u) => u.tag === 'CLOSE_ADDED').length;
+      const corrections = existingRowUpdates.filter((u) => u.tag === 'CORRECTED').length;
+
+      if (existingRowUpdates.length > 0 || newRowsToAppend.length > 0) {
+        const localLastIdx = json.data.length - 1;
+        for (const u of existingRowUpdates) {
+          json.data[localLastIdx][u.colIdx] = makeStoredCell(localLastIdx, u.colIdx, u.cell, market.kind);
+        }
+        for (const nr of newRowsToAppend) {
+          const rowIdx = json.data.length;
+          json.data.push(nr.cells.map((c, colIdx) => makeStoredCell(rowIdx, colIdx, c, market.kind)));
+          if (market.kind === 'pana' && Array.isArray(json.dates)) {
+            json.dates.push(nr.week.panaDate);
+          }
+        }
+        json.rows = json.data.length;
+        json.presetVersion = (json.presetVersion || 0) + 1;
+        json.updatedAt = new Date().toISOString();
+        fs.writeFileSync(filePath, JSON.stringify(json, null, 2) + '\n', 'utf8');
+        anyPresetChanged = true;
+      }
+
+      const addedSummaryParts = [];
+      for (const u of existingRowUpdates) {
+        if (u.isAutoSunHoliday) continue;
+        if (u.tag === 'CORRECTED') {
+          addedSummaryParts.push(`${anchorWeek.label} C${u.colIdx + 1}: CORRECTED ${u.prevDisplay} -> ${formatCellDisplay(u.cell, market.kind)}`);
+        } else if (u.tag === 'CLOSE_ADDED') {
+          addedSummaryParts.push(`${anchorWeek.label} C${u.colIdx + 1}: CLOSE_ADDED ${u.prevDisplay} -> ${formatCellDisplay(u.cell, market.kind)}`);
+        } else {
+          addedSummaryParts.push(`${anchorWeek.label} C${u.colIdx + 1}: ${formatCellDisplay(u.cell, market.kind)}`);
+        }
+      }
+      for (const nr of newRowsToAppend) {
+        addedSummaryParts.push(`${nr.week.label}: ${nr.addedCells.map((x) => formatCellDisplay(x.cell, market.kind)).join(', ')}`);
+      }
+      for (const wn of waitingNotes) {
+        addedSummaryParts.push(wn);
+      }
+
+      const sourceBadge =
+        market.crossCheck
+          ? `SK Chart + Khabar.bet MATCH`
+          : market.primary.type === 'khabar'
+          ? `Khabar.bet${optionalNote}`
+          : market.primary.type === 'matkafun_panel'
+          ? `MatkaFun`
+          : `DPBoss`;
+
+      results.push({
+        name: market.name,
+        file: market.file,
+        anchor: `${anchorWeek.label} (prev ${anchor.prevStat.matched}/${anchor.prevStat.filled}, last ${anchor.lastStat.matched}/${anchor.lastStat.filled})`,
+        addedCount,
+        closeUpgrades,
+        corrections,
+        waitingCount: waitingNotes.length,
+        rows: json.data.length,
+        presetVersion: json.presetVersion || 0,
+        sourceBadge,
+        addedSummary: addedSummaryParts.length ? addedSummaryParts.join(' | ') : 'Already up to date'
+      });
+    } catch (err) {
+      warnings.push({ name: market.name, error: err.message });
+    }
+  }
+
+  // Write sync_manifest.json ONLY if a preset changed OR manifest doesn't exist yet
+  let manifestWritten = false;
+  if (anyPresetChanged || !fs.existsSync(manifestPath)) {
+    const syncedAt = new Date().toISOString();
+    buildManifest(manifestPath, syncedAt);
+    manifestWritten = true;
+  }
+
+  console.log('\n=== SYNC RESULTS ===');
+  for (const r of results) {
+    const badges = [`+${r.addedCount}`];
+    if (r.closeUpgrades > 0) badges.push(`close:${r.closeUpgrades}`);
+    if (r.corrections > 0) badges.push(`fix:${r.corrections}`);
+    if (r.waitingCount > 0) badges.push(`wait:${r.waitingCount}`);
+    console.log(
+      `[PASS] ${r.name.padEnd(18)} | rows=${String(r.rows).padEnd(3)} v=${r.presetVersion} | ${badges.join(' ').padEnd(10)} | ${r.sourceBadge} | ${r.anchor}`
+    );
+    console.log(`       -> ${r.addedSummary}`);
+  }
+
+  if (warnings.length > 0) {
+    console.warn('\n=== WARNINGS (SKIPPED SAFELY) ===');
+    for (const w of warnings) {
+      console.warn(`[WARN] ${w.name}: ${w.error}`);
+    }
+  }
+
+  console.log(
+    `\nSUMMARY: ${results.length}/${MARKETS.length} markets checked, ${warnings.length} warnings, presetsChanged=${anyPresetChanged}, manifestWritten=${manifestWritten}.`
+  );
+
+  // Only fail the run if ZERO markets succeeded (total network outage)
+  if (results.length === 0) {
+    process.exitCode = 1;
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  run();
+}

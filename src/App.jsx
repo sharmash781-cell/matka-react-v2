@@ -112,7 +112,7 @@ const MainContent = () => {
         <AILearningEngine />
       </div>
       <div className={isPredict ? 'block p-2 sm:p-4 animate-fadeIn' : 'hidden'}>
-        <PredictorEngine />
+        <PredictorEngine isActive={isPredict} />
       </div>
       <div className={isFinder ? 'block p-2 sm:p-4 animate-fadeIn' : 'hidden'}>
         <ChartFinder />
