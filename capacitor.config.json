@@ -1,0 +1,8 @@
+{
+  "appId": "com.numbercal.privateapp",
+  "appName": "Number-Cal",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

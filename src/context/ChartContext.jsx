@@ -15,6 +15,7 @@ import srideviPanaPreset from '../data/sridevi_pana_preset.json';
 import timeBazarPanaPreset from '../data/time_bazar_pana_preset.json';
 import kalyanPanaPreset from '../data/kalyan_pana_preset.json';
 import { fetchLiveChartData, fetchGithubSyncManifest, fetchLatestGithubPreset } from '../utils/dpbossSync';
+import { isNativeAndroidApp, syncSingleChartNative, syncAllChartsNative } from '../utils/nativeLiveSync';
 import { parsePanaChartText, createEmptyPanaCell } from '../utils/panaParser';
 import {
   idbSaveChart,
@@ -637,15 +638,36 @@ export const ChartProvider = ({ children }) => {
     return merged;
   }, []);
 
-  // Automatic background pull of verified GitHub preset updates (on mount, every 3 min, and on tab resume)
+  // Automatic background sync:
+  // - Inside the private Android APK: fetches all 15 markets DIRECTLY on-phone (zero CORS, no GitHub needed!)
+  // - Inside a web browser: pulls verified updates from GitHub sync_manifest.json every 60s
   useEffect(() => {
     let isMounted = true;
     let inFlight = false;
+    const nativeMode = isNativeAndroidApp();
 
     const pullRemoteUpdates = async () => {
       if (inFlight || !isMounted) return;
       inFlight = true;
       try {
+        if (nativeMode) {
+          const { updatedEntries, changedCount, syncedAt } = await syncAllChartsNative(chartsRef.current || {});
+          if (!isMounted) return;
+          if (changedCount > 0) {
+            try {
+              const modStore = getStoredModifiedPresets();
+              Object.keys(updatedEntries).forEach((key) => {
+                if (BASE_CHART_NAMES.has(key)) modStore[key] = updatedEntries[key];
+                idbSaveChart(key, updatedEntries[key]);
+              });
+              setStoredModifiedPresets(modStore);
+            } catch (e) { }
+            setCharts((prev) => ({ ...prev, ...updatedEntries }));
+          }
+          setLastAutoSyncAt(syncedAt || new Date().toISOString());
+          return;
+        }
+
         const manifest = await fetchGithubSyncManifest();
         if (!isMounted || !manifest || !manifest.charts) return;
 
@@ -709,8 +731,8 @@ export const ChartProvider = ({ children }) => {
       }
     };
 
-    const startTimer = setTimeout(pullRemoteUpdates, 1200);
-    const intervalId = setInterval(pullRemoteUpdates, 60000);
+    const startTimer = setTimeout(pullRemoteUpdates, nativeMode ? 1500 : 1200);
+    const intervalId = setInterval(pullRemoteUpdates, nativeMode ? 120000 : 60000);
     const onVisibility = () => {
       if (document.visibilityState === 'visible') pullRemoteUpdates();
     };
@@ -727,6 +749,27 @@ export const ChartProvider = ({ children }) => {
   const syncLiveChart = useCallback(async (targetName) => {
     const chartName = (targetName || activeChartName).trim().toUpperCase();
     const preset = DEFAULT_PRESETS[chartName] || BUILTIN_PRESETS_LIBRARY[chartName];
+
+    // Inside the private Android APK, sync directly on-phone via CapacitorHttp (no CORS, no GitHub needed!)
+    if (isNativeAndroidApp()) {
+      const localTarget = chartsRef.current?.[chartName] || preset;
+      const nativeRes = await syncSingleChartNative(chartName, localTarget);
+      if (nativeRes && nativeRes.ok && nativeRes.chart) {
+        const syncedChart = { ...nativeRes.chart, isLive: true };
+        setCharts((prev) => ({ ...prev, [chartName]: syncedChart }));
+        try {
+          if (BASE_CHART_NAMES.has(chartName)) {
+            const mod = getStoredModifiedPresets();
+            mod[chartName] = syncedChart;
+            setStoredModifiedPresets(mod);
+          }
+        } catch (e) { }
+        idbSaveChart(chartName, syncedChart);
+        setLastAutoSyncAt(syncedChart.updatedAt || new Date().toISOString());
+        return syncedChart;
+      }
+    }
+
     if (preset?.chartType === 'pana') {
       const remotePana = await fetchLatestGithubPreset(chartName, { preferApi: true });
       if (remotePana && Array.isArray(remotePana.data)) {
