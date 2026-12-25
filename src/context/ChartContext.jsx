@@ -6,6 +6,7 @@ import milanDayyPreset from '../data/milan_dayy_preset.json';
 import kalyanPreset from '../data/kalyan_preset.json';
 import srideviNightPreset from '../data/sridevi_night_preset.json';
 import sitaNightPreset from '../data/sita_night_preset.json';
+import nightTimeBazaarPreset from '../data/night_time_bazaar_preset.json';
 import milanNighttPreset from '../data/milan_nightt_preset.json';
 import mainBazarPreset from '../data/main_bazar_preset.json';
 import rajaDhaniNightPreset from '../data/raja_dhani_night_preset.json';
@@ -46,6 +47,7 @@ export const MARKET_ORDER = [
   "KALYAN NIGHT",
   "SRIDEVI NIGHT",
   "SITA NIGHT",
+  "NIGHT TIME BAZAAR",
   "MILAN NIGHTT",
   "MAIN BAZAR",
   "RAJADHANI NIGHT"
@@ -127,6 +129,7 @@ export const BASE_CHARTS = {
   "KALYAN (PANA)": kalyanPanaPreset,
   "SRIDEVI NIGHT": srideviNightPreset,
   "SITA NIGHT": sitaNightPreset,
+  "NIGHT TIME BAZAAR": nightTimeBazaarPreset,
   "MILAN NIGHTT": milanNighttPreset,
   "MAIN BAZAR": mainBazarPreset,
   "RAJADHANI NIGHT": rajaDhaniNightPreset,

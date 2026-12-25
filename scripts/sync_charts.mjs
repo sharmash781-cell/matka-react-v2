@@ -147,6 +147,16 @@ const MARKETS = [
     tradingCols: 7,
     sundayHoliday: false,
     primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/star-tara-morning.php' }
+  },
+  {
+    name: 'NIGHT TIME BAZAAR',
+    file: 'night_time_bazaar_preset.json',
+    kind: 'jodi',
+    cols: 6,
+    tradingCols: 6,
+    sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/night-time-bazar.php' },
+    crossCheck: { type: 'sk', label: 'DPBoss.boston', url: 'https://dpboss.boston/panel-chart-record/night-time-bazar.php' }
   }
 ];
 
@@ -852,7 +862,9 @@ export async function run() {
 
       const sourceBadge =
         market.crossCheck
-          ? `SK Chart + Khabar.bet MATCH`
+          ? (market.primary.type === 'sk'
+            ? `${market.crossCheck.label} + DPBoss MATCH`
+            : `SK Chart + Khabar.bet MATCH`)
           : market.primary.type === 'khabar'
           ? `Khabar.bet${optionalNote}`
           : market.primary.type === 'matkafun_panel'
@@ -877,9 +889,19 @@ export async function run() {
     }
   }
 
-  // Write sync_manifest.json ONLY if a preset changed OR manifest doesn't exist yet
+  // Write sync_manifest.json ONLY if a preset changed, manifest doesn't exist, or a market is missing from it
   let manifestWritten = false;
-  if (anyPresetChanged || !fs.existsSync(manifestPath)) {
+  let manifestMissingMarket = false;
+  if (fs.existsSync(manifestPath)) {
+    try {
+      const existingManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      const existingCharts = (existingManifest && existingManifest.charts) || {};
+      manifestMissingMarket = MARKETS.some((m) => !existingCharts[m.name]);
+    } catch {
+      manifestMissingMarket = true;
+    }
+  }
+  if (anyPresetChanged || !fs.existsSync(manifestPath) || manifestMissingMarket) {
     const syncedAt = new Date().toISOString();
     buildManifest(manifestPath, syncedAt);
     manifestWritten = true;

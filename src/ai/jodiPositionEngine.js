@@ -207,6 +207,11 @@ export const JODI_MARKET_PROFILES = {
     title: 'SITA NIGHT Predictor',
     badge: 'Position-Strict Anti-Reversal Engine'
   },
+  'NIGHT TIME BAZAAR': {
+    marketKey: 'NIGHT TIME BAZAAR',
+    title: 'NIGHT TIME BAZAAR Predictor',
+    badge: 'Position-Strict Anti-Reversal Engine'
+  },
   'MILAN NIGHTT': {
     marketKey: 'MILAN NIGHTT',
     title: 'MILAN NIGHTT Predictor',
@@ -230,6 +235,7 @@ export const getJodiMarketProfile = (chartName) => {
   if (base.includes('RAJADHANI')) return { ...JODI_MARKET_PROFILES['RAJADHANI NIGHT'], title: `${base} Predictor` };
   if (base.includes('STAR TARA')) return { ...JODI_MARKET_PROFILES['STAR TARA MORNING'], title: `${base} Predictor` };
   if (base.includes('SITA NIGHT')) return { ...JODI_MARKET_PROFILES['SITA NIGHT'], title: `${base} Predictor` };
+  if (base.includes('NIGHT TIME')) return { ...JODI_MARKET_PROFILES['NIGHT TIME BAZAAR'], title: `${base} Predictor` };
   if (base.includes('SRIDEVI NIGHT')) return { ...JODI_MARKET_PROFILES['SRIDEVI NIGHT'], title: `${base} Predictor` };
   if (base.includes('SRIDEVI')) return { ...JODI_MARKET_PROFILES['SRIDEVI'], title: `${base} Predictor` };
   if (base === 'TIME BAZAAR') return { ...JODI_MARKET_PROFILES['TIME BAZAR'], title: `${base} Predictor` };

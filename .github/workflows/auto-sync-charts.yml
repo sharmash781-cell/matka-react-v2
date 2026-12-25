@@ -2,9 +2,9 @@ name: Auto-Sync Live Chart Results
 
 on:
   schedule:
-    # Smart market-timed schedule (23 runs/day instead of 96): right after every Open & Close + 15-min re-check (IST = UTC+5:30)
-    # 10:45 AM, 11:45 AM, 8:45 PM, 11:45 PM IST
-    - cron: '15 5,6,15,18 * * *'
+    # Smart market-timed schedule (24 runs/day instead of 96): right after every Open & Close + 15-min re-check (IST = UTC+5:30)
+    # 10:45 AM, 11:45 AM, 8:45 PM, 10:45 PM, 11:45 PM IST
+    - cron: '15 5,6,15,17,18 * * *'
     # 12:00 PM IST (Sridevi Open re-check)
     - cron: '30 6 * * *'
     # 12:50 PM, 7:50 PM IST (Sridevi Close, Sita Night Open)

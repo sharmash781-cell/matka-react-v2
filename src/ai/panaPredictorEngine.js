@@ -230,6 +230,15 @@ export const PANA_MARKET_PROFILES = {
     recencyDecay: 0.984,
     weights: { single: 1.06, family: 1.15, exact: 1.12, dow: 0.96, cycle: 1.14 }
   },
+  'NIGHT TIME BAZAAR': {
+    marketKey: 'NIGHT TIME BAZAAR',
+    title: 'NIGHT TIME BAZAAR Pana Predictor',
+    badge: 'Dedicated Night Time Bazaar Pana Engine',
+    lookbackRows: 220,
+    cycleGaps: [5, 10, 15, 20, 25],
+    recencyDecay: 0.985,
+    weights: { single: 1.1, family: 1.18, exact: 1.15, dow: 1.0, cycle: 1.18 }
+  },
   'MILAN NIGHTT': {
     marketKey: 'MILAN NIGHTT',
     title: 'MILAN NIGHTT Pana Predictor',
@@ -266,6 +275,7 @@ export const getPanaMarketProfile = (chartName) => {
   if (base.includes('RAJADHANI')) return { ...PANA_MARKET_PROFILES['RAJADHANI NIGHT'], title: `${base} Pana Predictor` };
   if (base.includes('STAR TARA')) return { ...PANA_MARKET_PROFILES['STAR TARA MORNING'], title: `${base} Pana Predictor` };
   if (base.includes('SITA NIGHT')) return { ...PANA_MARKET_PROFILES['SITA NIGHT'], title: `${base} Pana Predictor` };
+  if (base.includes('NIGHT TIME')) return { ...PANA_MARKET_PROFILES['NIGHT TIME BAZAAR'], title: `${base} Pana Predictor` };
   if (base.includes('SRIDEVI NIGHT')) return { ...PANA_MARKET_PROFILES['SRIDEVI NIGHT'], title: `${base} Pana Predictor` };
   if (base.includes('SRIDEVI')) return { ...PANA_MARKET_PROFILES['SRIDEVI'], title: `${base} Pana Predictor` };
   if (base === 'TIME BAZAAR') return { ...PANA_MARKET_PROFILES['TIME BAZAR'], title: `${base} Pana Predictor` };
