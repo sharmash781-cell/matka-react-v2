@@ -4,11 +4,32 @@
 
 @layer base {
   body {
-    background: linear-gradient(135deg, #050b14 0%, #0f172a 50%, #1e1b4b 100%);
-    background-attachment: fixed;
+    background-color: #050b14;
     font-family: 'Poppins', sans-serif;
     color: #f8fafc;
     -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
+  }
+
+  /* GPU-composited ambient backdrop (replaces laggy background-attachment: fixed on Android) */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 15% 0%, rgba(14, 165, 233, 0.14), transparent 45%),
+      radial-gradient(circle at 85% 100%, rgba(99, 102, 241, 0.14), transparent 45%),
+      linear-gradient(135deg, #050b14 0%, #0b1327 52%, #131636 100%);
+    transform: translateZ(0);
+  }
+
+  button,
+  a,
+  input,
+  select {
+    touch-action: manipulation;
   }
 }
 
@@ -21,13 +42,14 @@
   contain: layout style;
 }
 
-/* Glassmorphism Panels */
+/* Glassmorphism Panels (tuned blur for silky Android WebView FPS) */
 .glass-panel {
-  background: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  transform: translateZ(0);
 }
 
 /* White Card Chart Grid (Optimized for Mobile - Zero Shaking) */
@@ -127,11 +149,118 @@
 
 /* Fade-in animation for controls panel */
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(-6px); }
-  to   { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translate3d(0, -6px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 .animate-fadeIn {
-  animation: fadeIn 0.18s ease-out both;
+  animation: fadeIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* === Jwala GPU-Only Premium Micro-Animations === */
+@keyframes jwalaTabEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.jwala-tab-enter {
+  animation: jwalaTabEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes jwalaModalBackdrop {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.jwala-modal-backdrop {
+  animation: jwalaModalBackdrop 180ms ease-out both;
+}
+
+@keyframes jwalaModalCard {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.jwala-modal-card {
+  animation: jwalaModalCard 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes jwalaCardStagger {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.jwala-card-stagger {
+  animation: jwalaCardStagger 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes jwalaLogoPulse {
+  0%, 100% {
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.35), 0 4px 12px rgba(14, 165, 233, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(34, 211, 238, 0.55), 0 4px 16px rgba(251, 191, 36, 0.22);
+  }
+}
+.jwala-logo-aura {
+  animation: jwalaLogoPulse 4s ease-in-out infinite;
+}
+
+@keyframes jwalaOnlinePing {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  75%, 100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+.jwala-online-ping {
+  animation: jwalaOnlinePing 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.jwala-press {
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    filter 150ms ease;
+  will-change: transform;
+}
+.jwala-press:active {
+  transform: scale(0.95);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fadeIn,
+  .jwala-tab-enter,
+  .jwala-modal-backdrop,
+  .jwala-modal-card,
+  .jwala-card-stagger,
+  .jwala-logo-aura,
+  .jwala-online-ping {
+    animation: none !important;
+  }
+  .jwala-press {
+    transition: none !important;
+  }
+  html {
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Scrollbar Customization */

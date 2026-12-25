@@ -33,7 +33,7 @@ const parseJodiTokens = (input) => {
   return finalTokens;
 };
 
-export const ChartEditor = () => {
+export const ChartEditor = ({ isActive = true }) => {
   const { charts = {}, activeChartName, setActiveChartName, activeChart, saveChart, syncLiveChart, resetChartToLatest, lastAutoSyncAt, BUILTIN_PRESETS_LIBRARY = {}, setActiveTab, setLastEditedCell } = useChart();
   const hasBuiltinPreset = Boolean(BUILTIN_PRESETS_LIBRARY?.[(activeChartName || '').trim().toUpperCase()]);
 
@@ -163,16 +163,28 @@ export const ChartEditor = () => {
   }, [activeChartName, activeChart]);
 
   useEffect(() => {
+    if (!isActive) return;
+    let rafId = null;
+    const step = Math.max(1, rowHeight * 4);
+    const updateScroll = () => {
+      rafId = null;
+      if (!containerRef.current) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      const rawTop = Math.max(0, -rect.top);
+      const bucketed = Math.floor(rawTop / step) * step;
+      setScrollTop((prev) => (prev === bucketed ? prev : bucketed));
+    };
     const handleWindowScroll = () => {
-      if (containerRef.current) {
-        const rect = containerRef.current.getBoundingClientRect();
-        setScrollTop(Math.max(0, -rect.top));
-      }
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(updateScroll);
     };
     window.addEventListener('scroll', handleWindowScroll, { passive: true });
-    handleWindowScroll();
-    return () => window.removeEventListener('scroll', handleWindowScroll);
-  }, []);
+    updateScroll();
+    return () => {
+      window.removeEventListener('scroll', handleWindowScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [isActive, rowHeight]);
 
   const targetCols = useMemo(() => {
     const parsed = parseInt(colsInput);

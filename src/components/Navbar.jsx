@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { useChart, getChartDisplayName } from '../context/ChartContext';
 import { Settings2 } from 'lucide-react';
 
@@ -13,27 +13,41 @@ const TAB_LABELS = {
   'chart-finder': 'Find'
 };
 
-export const Navbar = () => {
+export const Navbar = ({ onOpenDeviceAdmin }) => {
   const { setActiveTab, setShowAdminModal, activeChartName, activeChart, activeTab } = useChart();
+  const logoTapsRef = useRef([]);
 
   const isPana =
     activeChart?.chartType === 'pana' || /\b(PANA|PANEL)\b/i.test(activeChartName || '');
   const displayName = getChartDisplayName(activeChartName, activeChart);
   const tabLabel = TAB_LABELS[activeTab] || 'Chart';
 
+  const handleLogoTap = () => {
+    const now = Date.now();
+    const recent = logoTapsRef.current.filter((t) => now - t < 2500);
+    recent.push(now);
+    if (recent.length >= 5) {
+      logoTapsRef.current = [];
+      onOpenDeviceAdmin?.();
+      return;
+    }
+    logoTapsRef.current = recent;
+    setActiveTab('editor');
+  };
+
   return (
-    <header className="sticky top-0 z-50 px-3 py-2 sm:px-6 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-xl">
+    <header className="sticky top-0 z-50 px-3 py-2 sm:px-6 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
       <div className="max-w-7xl mx-auto flex justify-between items-center gap-3">
 
-        {/* Brand Logo */}
+        {/* Brand Logo (hidden 5-tap opens private device admin console) */}
         <div
-          className="flex items-center gap-2.5 cursor-pointer shrink-0"
-          onClick={() => setActiveTab('editor')}
+          className="flex items-center gap-2.5 cursor-pointer shrink-0 select-none jwala-press"
+          onClick={handleLogoTap}
         >
           <img
             src="./jwala-logo.jpg"
             alt="Jwala"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover border border-sky-400/60 shadow-lg shadow-sky-500/30"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover border border-sky-400/60 jwala-logo-aura"
           />
           <h1 className="text-lg sm:text-xl font-black tracking-tight leading-none">
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-cyan-300 to-amber-300">
@@ -44,7 +58,7 @@ export const Navbar = () => {
 
         {/* Active Chart Badge */}
         {activeChartName && (
-          <div className="hidden sm:flex items-center gap-2 bg-slate-900/80 border border-slate-800 rounded-full pl-3 pr-1.5 py-1 min-w-0">
+          <div className="hidden sm:flex items-center gap-2 bg-slate-900/85 border border-slate-800 rounded-full pl-3 pr-1.5 py-1 min-w-0">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
               {tabLabel}
             </span>
@@ -66,7 +80,7 @@ export const Navbar = () => {
         {/* Store / Backup */}
         <button
           onClick={() => setShowAdminModal(true)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black shadow-md transition active:scale-95 border bg-slate-900 border-slate-700 text-amber-300 hover:bg-slate-800 shrink-0"
+          className="jwala-press flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black shadow-md border bg-slate-900 border-slate-700 text-amber-300 hover:bg-slate-800 shrink-0"
           title="Manage Store & Backup"
         >
           <Settings2 className="w-3.5 h-3.5 text-amber-400" />
