@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-25T12:40:23.504Z",
+  "syncedAt": "2026-12-25T13:03:36.974Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
@@ -33,15 +33,15 @@
       "file": "kalyan_preset.json",
       "rows": 720,
       "cols": 6,
-      "presetVersion": 1,
-      "updatedAt": "2026-12-25T12:20:04.225Z"
+      "presetVersion": 2,
+      "updatedAt": "2026-12-25T13:03:32.009Z"
     },
     "KALYAN (PANA)": {
       "file": "kalyan_pana_preset.json",
       "rows": 720,
       "cols": 6,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-25T12:20:04.233Z"
+      "presetVersion": 4,
+      "updatedAt": "2026-12-25T13:03:32.027Z"
     },
     "SRIDEVI NIGHT": {
       "file": "sridevi_night_preset.json",
