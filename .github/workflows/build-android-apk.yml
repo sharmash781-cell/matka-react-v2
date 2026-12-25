@@ -105,13 +105,71 @@ jobs:
           print(f"Generated icons for {len(densities)} densities and {len(splash_files)} splash screens.")
           PY
 
-      - name: Build signed debug APK
+      - name: Configure permanent release signing & version
+        env:
+          JWALA_KEYSTORE_B64: ${{ secrets.JWALA_KEYSTORE_B64 }}
+          JWALA_KEYSTORE_PASS: ${{ secrets.JWALA_KEYSTORE_PASS }}
+          JWALA_KEY_ALIAS: ${{ secrets.JWALA_KEY_ALIAS }}
+          JWALA_KEY_PASS: ${{ secrets.JWALA_KEY_PASS }}
+        run: |
+          if [ -z "$JWALA_KEYSTORE_B64" ] || [ -z "$JWALA_KEYSTORE_PASS" ]; then
+            echo "ERROR: Missing JWALA keystore secrets."
+            exit 1
+          fi
+          printf '%s' "$JWALA_KEYSTORE_B64" | tr -d '\r\n' | base64 -d > android/app/jwala-release.p12
+          keytool -list -keystore android/app/jwala-release.p12 -storetype PKCS12 -storepass "$JWALA_KEYSTORE_PASS" -alias "$JWALA_KEY_ALIAS" > /dev/null
+          python3 - <<'PY'
+          import os, re
+
+          with open("src/config/supabaseConfig.js", "r", encoding="utf-8") as f:
+              cfg = f.read()
+          m = re.search(r"JWALA_APP_VERSION\s*=\s*['\"]([^'\"]+)['\"]", cfg)
+          version_name = m.group(1) if m else "2.2.0"
+          run_num = int(os.environ.get("GITHUB_RUN_NUMBER", "1"))
+          version_code = 100 + run_num
+
+          gradle_path = "android/app/build.gradle"
+          with open(gradle_path, "r", encoding="utf-8") as f:
+              txt = f.read()
+
+          txt = re.sub(r"versionCode\s+\d+", f"versionCode {version_code}", txt, count=1)
+          txt = re.sub(r'versionName\s+"[^"]*"', f'versionName "{version_name}"', txt, count=1)
+
+          signing_block = """    signingConfigs {
+              release {
+                  storeFile file("jwala-release.p12")
+                  storeType "PKCS12"
+                  storePassword System.getenv("JWALA_KEYSTORE_PASS")
+                  keyAlias System.getenv("JWALA_KEY_ALIAS")
+                  keyPassword System.getenv("JWALA_KEY_PASS")
+              }
+          }
+          """
+          if "signingConfigs {" not in txt:
+              txt = txt.replace("    buildTypes {", signing_block + "    buildTypes {", 1)
+
+          release_pat = re.compile(r"(buildTypes\s*\{[\s\S]*?release\s*\{)")
+          if "signingConfig signingConfigs.release" not in txt:
+              txt = release_pat.sub(r"\1\n            signingConfig signingConfigs.release", txt, count=1)
+
+          with open(gradle_path, "w", encoding="utf-8") as f:
+              f.write(txt)
+
+          print(f"Patched build.gradle: versionCode={version_code}, versionName={version_name}")
+          PY
+
+      - name: Build permanently signed release APK
+        env:
+          JWALA_KEYSTORE_PASS: ${{ secrets.JWALA_KEYSTORE_PASS }}
+          JWALA_KEY_ALIAS: ${{ secrets.JWALA_KEY_ALIAS }}
+          JWALA_KEY_PASS: ${{ secrets.JWALA_KEY_PASS }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
           cd ..
-          cp android/app/build/outputs/apk/debug/app-debug.apk Jwala.apk
+          rm -f android/app/jwala-release.p12
+          cp android/app/build/outputs/apk/release/app-release.apk Jwala.apk
           ls -lh Jwala.apk
 
       - name: Upload Jwala.apk artifact

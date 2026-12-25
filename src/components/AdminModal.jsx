@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useChart, getChartDisplayName, sortChartsByMarketTime } from '../context/ChartContext';
 import { Lock, ShieldCheck, ShieldAlert, X, PlusCircle, Trash2, Table, Save, FileText, Download, Upload, LogOut, CheckCircle, RefreshCw, Key, Copy, Edit3, Plus, Share2 } from 'lucide-react';
+import { JWALA_APP_VERSION } from '../config/supabaseConfig';
+import { checkForAppUpdate, applyAppUpdate } from '../utils/jwalaUpdater';
 
 export const AdminModal = () => {
   const {
@@ -45,6 +47,33 @@ export const AdminModal = () => {
   // Editing / Renaming Modal State
   const [editingChartName, setEditingChartName] = useState(null);
   const [newChartNameInput, setNewChartNameInput] = useState('');
+
+  // In-app OTA update checker state
+  const [otaBusy, setOtaBusy] = useState(false);
+  const [otaProgress, setOtaProgress] = useState(null);
+
+  const handleManualUpdateCheck = async () => {
+    if (otaBusy) return;
+    setOtaBusy(true);
+    setOtaProgress(null);
+    try {
+      const res = await checkForAppUpdate();
+      if (!res.ok) {
+        setAdminMsg(`⚠️ ${res.error || 'Could not check for updates.'}`);
+      } else if (res.hasUpdate) {
+        setAdminMsg(`⬇️ Downloading Jwala v${res.latestVersion}...`);
+        const applied = await applyAppUpdate(res, (pct) => setOtaProgress(pct));
+        if (!applied.ok) {
+          setAdminMsg(`⚠️ ${applied.error || 'Update failed.'}`);
+        }
+      } else {
+        setAdminMsg(`✅ Jwala v${res.currentVersion} is already up to date!`);
+      }
+    } finally {
+      setOtaBusy(false);
+      setOtaProgress(null);
+    }
+  };
 
   if (!showAdminModal) return null;
 
@@ -936,6 +965,32 @@ export const AdminModal = () => {
                       <Upload className="w-4 h-4" /> Select Backup JSON File
                       <input type="file" accept=".json" onChange={handleImportBackupFile} className="hidden" />
                     </label>
+                  </div>
+
+                  <hr className="border-slate-800" />
+
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div>
+                      <h4 className="text-xs font-black text-sky-400 uppercase tracking-wider mb-0.5">
+                        App Version v{JWALA_APP_VERSION}
+                      </h4>
+                      <p className="text-[11px] text-slate-400">
+                        Update directly inside the app — no uninstall needed.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={otaBusy}
+                      onClick={handleManualUpdateCheck}
+                      className="bg-sky-600 hover:bg-sky-500 text-white font-black px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow active:scale-95 transition disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${otaBusy ? 'animate-spin' : ''}`} />
+                      <span>
+                        {otaBusy
+                          ? (otaProgress !== null ? `Updating ${otaProgress}%` : 'Checking...')
+                          : 'Check for Update'}
+                      </span>
+                    </button>
                   </div>
                 </div>
               )}

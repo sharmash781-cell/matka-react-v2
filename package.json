@@ -7,13 +7,14 @@
     "dev": "vite --port 3000 --host",
     "build": "vite build",
     "preview": "vite preview",
-    "predeploy": "npm run build",
+    "predeploy": "npm run build && node scripts/build_ota_bundle.mjs",
     "deploy": "gh-pages -d dist",
     "sync": "node scripts/sync_charts.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",
     "@capacitor/core": "^6.2.0",
+    "@capgo/capacitor-updater": "6.54.14",
     "lucide-react": "^0.344.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"

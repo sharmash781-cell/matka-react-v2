@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useChart, sortChartsByMarketTime, getChartDisplayName } from '../context/ChartContext';
 import { Archive, Table, Zap, Brain, Trash2, Hash, PlusCircle, X } from 'lucide-react';
@@ -26,7 +26,33 @@ export const ChartStore = () => {
   const [showClearAllConfirm, setShowClearAllConfirm] = useState(false);
 
   const safeCharts = charts && typeof charts === 'object' ? charts : {};
-  const allChartKeys = sortChartsByMarketTime(Object.keys(safeCharts));
+  const filledCountMap = useMemo(() => {
+    const counts = {};
+    Object.keys(safeCharts).forEach((k) => {
+      const ch = safeCharts[k];
+      let n = 0;
+      if (ch && Array.isArray(ch.data)) {
+        for (let r = 0; r < ch.data.length; r++) {
+          const row = ch.data[r];
+          if (!Array.isArray(row)) continue;
+          for (let c = 0; c < row.length; c++) {
+            const cell = row[c];
+            if (
+              cell &&
+              ((cell.val && cell.val !== '') ||
+                (cell.openPana && cell.openPana !== '') ||
+                (cell.closePana && cell.closePana !== ''))
+            ) {
+              n++;
+            }
+          }
+        }
+      }
+      counts[k] = n;
+    });
+    return counts;
+  }, [charts]);
+  const allChartKeys = useMemo(() => sortChartsByMarketTime(Object.keys(safeCharts)), [charts]);
   const jodiCount = allChartKeys.filter((k) => safeCharts[k]?.chartType !== 'pana').length;
   const panaCount = allChartKeys.filter((k) => safeCharts[k]?.chartType === 'pana').length;
   const chartKeys = allChartKeys.filter((k) => {
@@ -338,18 +364,7 @@ export const ChartStore = () => {
             const rows = chart.rows || (chart.data ? chart.data.length : 500);
             const cols = chart.cols || (chart.data && chart.data[0] ? chart.data[0].length : 7);
             
-            let filledCount = 0;
-            if (chart.data && Array.isArray(chart.data)) {
-              chart.data.forEach(row => {
-                if (Array.isArray(row)) {
-                  row.forEach(cell => {
-                    if (cell && ((cell.val && cell.val !== '') || (cell.openPana && cell.openPana !== '') || (cell.closePana && cell.closePana !== ''))) {
-                      filledCount++;
-                    }
-                  });
-                }
-              });
-            }
+            const filledCount = filledCountMap[name] || 0;
             const isPana = chart.chartType === 'pana';
             const displayTitle = getChartDisplayName(name, chart);
 

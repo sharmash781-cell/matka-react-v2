@@ -42,14 +42,11 @@
   contain: layout style;
 }
 
-/* Glassmorphism Panels (tuned blur for silky Android WebView FPS) */
+/* Glassmorphism Panels (fast solid translucent surface for zero Android WebView lag) */
 .glass-panel {
-  background: rgba(15, 23, 42, 0.88);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(15, 23, 42, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
-  transform: translateZ(0);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
 }
 
 /* White Card Chart Grid (Optimized for Mobile - Zero Shaking) */
@@ -207,16 +204,9 @@
   animation: jwalaCardStagger 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes jwalaLogoPulse {
-  0%, 100% {
-    box-shadow: 0 0 12px rgba(56, 189, 248, 0.35), 0 4px 12px rgba(14, 165, 233, 0.25);
-  }
-  50% {
-    box-shadow: 0 0 20px rgba(34, 211, 238, 0.55), 0 4px 16px rgba(251, 191, 36, 0.22);
-  }
-}
+/* Static lightweight aura (no continuous 60fps box-shadow repaint on Android) */
 .jwala-logo-aura {
-  animation: jwalaLogoPulse 4s ease-in-out infinite;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.35), 0 4px 10px rgba(14, 165, 233, 0.22);
 }
 
 @keyframes jwalaOnlinePing {
@@ -234,15 +224,10 @@
 }
 
 .jwala-press {
-  transition:
-    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 150ms ease,
-    border-color 150ms ease,
-    filter 150ms ease;
-  will-change: transform;
+  transition: transform 90ms ease-out;
 }
 .jwala-press:active {
-  transform: scale(0.95);
+  transform: scale(0.96);
 }
 
 @media (prefers-reduced-motion: reduce) {

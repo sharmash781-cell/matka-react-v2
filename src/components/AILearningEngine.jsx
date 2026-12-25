@@ -1299,19 +1299,31 @@ export const AILearningEngine = () => {
 
 
   const totalRows = displayGrid.length;
+  const scrollRafRef = useRef(null);
 
-  const handleScroll = (e) => {
-    setScrollTop(e.target.scrollTop);
-  };
+  const handleScroll = useCallback((e) => {
+    const rawTop = e.currentTarget.scrollTop;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const step = Math.max(1, rowHeight * 6);
+      const bucketed = Math.floor(rawTop / step) * step;
+      setScrollTop((prev) => (prev === bucketed ? prev : bucketed));
+    });
+  }, [rowHeight]);
+
+  useEffect(() => () => {
+    if (scrollRafRef.current !== null) window.cancelAnimationFrame(scrollRafRef.current);
+  }, []);
 
   const { startRow, endRow, topPadding, bottomPadding } = useMemo(() => {
-    if (totalRows <= 1000) {
+    if (totalRows <= 60) {
       return { startRow: 0, endRow: totalRows, topPadding: 0, bottomPadding: 0 };
     }
-    const chunkSize = 50;
+    const chunkSize = 18;
     const currentChunk = Math.floor(scrollTop / (chunkSize * rowHeight));
-    const startIndex = Math.max(0, (currentChunk - 2) * chunkSize);
-    const endIndex = Math.min(totalRows, (currentChunk + 4) * chunkSize);
+    const startIndex = Math.max(0, (currentChunk - 1) * chunkSize);
+    const endIndex = Math.min(totalRows, (currentChunk + 2) * chunkSize);
     const topPad = startIndex * rowHeight;
     const bottomPad = (totalRows - endIndex) * rowHeight;
     return { startRow: startIndex, endRow: endIndex, topPadding: topPad, bottomPadding: bottomPad };

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import starTaraMorningPreset from '../data/star_tara_morning_preset.json';
 import srideviPreset from '../data/sridevi_preset.json';
 import timeBazarPreset from '../data/time_bazar_preset.json';
@@ -36,6 +36,7 @@ import {
 } from '../utils/chartStorage';
 
 const ChartContext = createContext();
+const ActiveTabContext = createContext();
 
 export const RED_PAIRS = { 0: 5, 1: 6, 2: 7, 3: 8, 4: 9, 5: 0, 6: 1, 7: 2, 8: 3, 9: 4 };
 
@@ -1240,52 +1241,91 @@ export const ChartProvider = ({ children }) => {
     return newModel;
   }, [charts, learnedModels]);
 
-  const currentChart = charts[activeChartName] || {
-    rows: 500,
-    cols: 7,
-    data: Array.from({ length: 500 }, () => Array.from({ length: 7 }, () => ({ val: '' })))
-  };
+  const currentChart = useMemo(() => {
+    return charts[activeChartName] || {
+      rows: 500,
+      cols: 7,
+      data: Array.from({ length: 500 }, () => Array.from({ length: 7 }, () => ({ val: '' })))
+    };
+  }, [charts, activeChartName]);
+
+  const activeTabContextValue = useMemo(
+    () => ({ activeTab, setActiveTab }),
+    [activeTab]
+  );
+
+  const chartContextValue = useMemo(() => ({
+    charts: charts || {},
+    activeChartName: activeChartName || "MY NEW CHART",
+    setActiveChartName,
+    activeChart: currentChart,
+    saveChart,
+    syncLiveChart,
+    deleteChart,
+    resetToDefaultCharts,
+    clearAllCharts,
+    importRawData,
+    setActiveTab,
+    lastEditedCell,
+    setLastEditedCell,
+    lastAutoSyncAt,
+    learnedModels,
+    activeModelName,
+    setActiveModelName,
+    trainAIModel,
+    customAIPatterns,
+    saveCustomAIPattern,
+    deleteCustomAIPattern,
+    isAdminLoggedIn,
+    loginAdmin,
+    logoutAdmin,
+    showAdminModal,
+    setShowAdminModal,
+    recentlyDeleted: recentlyDeleted || {},
+    restoreDeletedChart,
+    permanentDeleteFromTrash,
+    importTrashCharts,
+    importPresetChart,
+    resetChartToLatest,
+    BUILTIN_PRESETS_LIBRARY
+  }), [
+    charts,
+    activeChartName,
+    currentChart,
+    saveChart,
+    syncLiveChart,
+    deleteChart,
+    resetToDefaultCharts,
+    clearAllCharts,
+    importRawData,
+    lastEditedCell,
+    lastAutoSyncAt,
+    learnedModels,
+    activeModelName,
+    trainAIModel,
+    customAIPatterns,
+    saveCustomAIPattern,
+    deleteCustomAIPattern,
+    isAdminLoggedIn,
+    loginAdmin,
+    logoutAdmin,
+    showAdminModal,
+    recentlyDeleted,
+    restoreDeletedChart,
+    permanentDeleteFromTrash,
+    importTrashCharts,
+    importPresetChart,
+    resetChartToLatest
+  ]);
 
   return (
-    <ChartContext.Provider value={{
-      charts: charts || {},
-      activeChartName: activeChartName || "MY NEW CHART",
-      setActiveChartName,
-      activeChart: currentChart,
-      saveChart,
-      syncLiveChart,
-      deleteChart,
-      resetToDefaultCharts,
-      clearAllCharts,
-      importRawData,
-      activeTab,
-      setActiveTab,
-      lastEditedCell,
-      setLastEditedCell,
-      lastAutoSyncAt,
-      learnedModels,
-      activeModelName,
-      setActiveModelName,
-      trainAIModel,
-      customAIPatterns,
-      saveCustomAIPattern,
-      deleteCustomAIPattern,
-      isAdminLoggedIn,
-      loginAdmin,
-      logoutAdmin,
-      showAdminModal,
-      setShowAdminModal,
-      recentlyDeleted: recentlyDeleted || {},
-      restoreDeletedChart,
-      permanentDeleteFromTrash,
-      importTrashCharts,
-      importPresetChart,
-      resetChartToLatest,
-      BUILTIN_PRESETS_LIBRARY
-    }}>
-      {children}
+    <ChartContext.Provider value={chartContextValue}>
+      <ActiveTabContext.Provider value={activeTabContextValue}>
+        {children}
+      </ActiveTabContext.Provider>
     </ChartContext.Provider>
   );
 };
 
 export const useChart = () => useContext(ChartContext);
+export const useActiveTab = () => useContext(ActiveTabContext);

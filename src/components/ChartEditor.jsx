@@ -33,7 +33,7 @@ const parseJodiTokens = (input) => {
   return finalTokens;
 };
 
-export const ChartEditor = ({ isActive = true }) => {
+export const ChartEditor = () => {
   const { charts = {}, activeChartName, setActiveChartName, activeChart, saveChart, syncLiveChart, resetChartToLatest, lastAutoSyncAt, BUILTIN_PRESETS_LIBRARY = {}, setActiveTab, setLastEditedCell } = useChart();
   const hasBuiltinPreset = Boolean(BUILTIN_PRESETS_LIBRARY?.[(activeChartName || '').trim().toUpperCase()]);
 
@@ -163,12 +163,11 @@ export const ChartEditor = ({ isActive = true }) => {
   }, [activeChartName, activeChart]);
 
   useEffect(() => {
-    if (!isActive) return;
     let rafId = null;
     const step = Math.max(1, rowHeight * 4);
     const updateScroll = () => {
       rafId = null;
-      if (!containerRef.current) return;
+      if (!containerRef.current || containerRef.current.offsetParent === null) return;
       const rect = containerRef.current.getBoundingClientRect();
       const rawTop = Math.max(0, -rect.top);
       const bucketed = Math.floor(rawTop / step) * step;
@@ -184,7 +183,7 @@ export const ChartEditor = ({ isActive = true }) => {
       window.removeEventListener('scroll', handleWindowScroll);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
-  }, [isActive, rowHeight]);
+  }, [rowHeight]);
 
   const targetCols = useMemo(() => {
     const parsed = parseInt(colsInput);
@@ -676,14 +675,13 @@ export const ChartEditor = ({ isActive = true }) => {
   const totalRows = displayGrid.length;
   const visibleHeight = typeof window !== 'undefined' ? window.innerHeight : 900;
 
-  // Chunked virtualization: Render all rows directly for totalRows <= 250.
-  // For totalRows > 250, update in 25-row chunks to eliminate per-pixel reflow jitter.
+  // Tight chunked virtualization: render <= 60 rows directly or ~60-row window for large charts.
   const { startRow, endRow, topPadding, bottomPadding } = useMemo(() => {
-    if (totalRows <= 250) return { startRow: 0, endRow: totalRows, topPadding: 0, bottomPadding: 0 };
-    const chunkSize = 25;
+    if (totalRows <= 60) return { startRow: 0, endRow: totalRows, topPadding: 0, bottomPadding: 0 };
+    const chunkSize = 20;
     const currentChunk = Math.floor(scrollTop / (chunkSize * rowHeight));
     const s = Math.max(0, (currentChunk - 1) * chunkSize);
-    const e = Math.min(totalRows, (currentChunk + 3) * chunkSize);
+    const e = Math.min(totalRows, (currentChunk + 2) * chunkSize);
     return { startRow: s, endRow: e, topPadding: s * rowHeight, bottomPadding: (totalRows - e) * rowHeight };
   }, [scrollTop, totalRows, rowHeight]);
 
