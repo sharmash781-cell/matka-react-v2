@@ -1,6 +1,6 @@
 import React from 'react';
 import { useChart, getChartDisplayName } from '../context/ChartContext';
-import { Zap, Settings2 } from 'lucide-react';
+import { Settings2 } from 'lucide-react';
 
 const TAB_LABELS = {
   editor: 'Chart',
@@ -30,13 +30,14 @@ export const Navbar = () => {
           className="flex items-center gap-2.5 cursor-pointer shrink-0"
           onClick={() => setActiveTab('editor')}
         >
-          <div className="bg-gradient-to-tr from-pink-600 to-purple-600 p-1.5 sm:p-2 rounded-xl shadow-lg shadow-pink-500/25">
-            <Zap className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
-          </div>
-          <h1 className="text-base sm:text-lg font-black tracking-tight text-white leading-none">
-            Number-Cal{' '}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-pink-400 to-purple-400">
-              Pro
+          <img
+            src="./jwala-logo.jpg"
+            alt="Jwala"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover border border-sky-400/60 shadow-lg shadow-sky-500/30"
+          />
+          <h1 className="text-lg sm:text-xl font-black tracking-tight leading-none">
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-cyan-300 to-amber-300">
+              Jwala
             </span>
           </h1>
         </div>

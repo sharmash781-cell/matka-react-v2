@@ -35,18 +35,88 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Generate Jwala launcher icons & splash screens
+        run: |
+          python3 -c "import PIL" 2>/dev/null || pip3 install --quiet --break-system-packages pillow
+          python3 - <<'PY'
+          import os, glob
+          from PIL import Image, ImageDraw
+
+          logo_path = "public/jwala-logo.jpg"
+          src = Image.open(logo_path).convert("RGBA")
+          bg_color = (2, 6, 23, 255)  # #020617
+
+          # Center-crop to square just in case
+          w, h = src.size
+          side = min(w, h)
+          left = (w - side) // 2
+          top = (h - side) // 2
+          src_sq = src.crop((left, top, left + side, top + side))
+
+          densities = {
+              "mipmap-mdpi": (48, 108),
+              "mipmap-hdpi": (72, 162),
+              "mipmap-xhdpi": (96, 216),
+              "mipmap-xxhdpi": (144, 324),
+              "mipmap-xxxhdpi": (192, 432),
+          }
+
+          res_root = "android/app/src/main/res"
+          for folder, (legacy_sz, fg_sz) in densities.items():
+              out_dir = os.path.join(res_root, folder)
+              os.makedirs(out_dir, exist_ok=True)
+
+              # 1. Legacy square icon
+              legacy = src_sq.resize((legacy_sz, legacy_sz), Image.LANCZOS)
+              legacy.save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
+
+              # 2. Legacy round icon (smooth circular mask)
+              mask = Image.new("L", (legacy_sz * 4, legacy_sz * 4), 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, legacy_sz * 4 - 1, legacy_sz * 4 - 1), fill=255)
+              mask = mask.resize((legacy_sz, legacy_sz), Image.LANCZOS)
+              rnd = Image.new("RGBA", (legacy_sz, legacy_sz), (0, 0, 0, 0))
+              rnd.paste(legacy, (0, 0), mask)
+              rnd.save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
+
+              # 3. Adaptive foreground icon (70% safe zone so crown/flames/feet never clip!)
+              fg = Image.new("RGBA", (fg_sz, fg_sz), (0, 0, 0, 0))
+              inner_sz = int(round(fg_sz * 0.70))
+              inner = src_sq.resize((inner_sz, inner_sz), Image.LANCZOS)
+              offset = (fg_sz - inner_sz) // 2
+              fg.paste(inner, (offset, offset), inner)
+              fg.save(os.path.join(out_dir, "ic_launcher_foreground.png"), "PNG")
+
+          # 4. Adaptive background color (#020617)
+          values_dir = os.path.join(res_root, "values")
+          os.makedirs(values_dir, exist_ok=True)
+          with open(os.path.join(values_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#020617</color>\n</resources>\n')
+
+          # 5. Splash screens (#020617 background with centered Jwala logo at 45% of min dimension)
+          splash_files = glob.glob(os.path.join(res_root, "drawable*", "splash.png"))
+          for sp in splash_files:
+              with Image.open(sp) as old_img:
+                  sw, sh = old_img.size
+              canvas = Image.new("RGBA", (sw, sh), bg_color)
+              logo_sz = max(64, int(round(min(sw, sh) * 0.45)))
+              logo_r = src_sq.resize((logo_sz, logo_sz), Image.LANCZOS)
+              canvas.paste(logo_r, ((sw - logo_sz) // 2, (sh - logo_sz) // 2), logo_r)
+              canvas.convert("RGB").save(sp, "PNG")
+          print(f"Generated icons for {len(densities)} densities and {len(splash_files)} splash screens.")
+          PY
+
       - name: Build signed debug APK
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
           cd ..
-          cp android/app/build/outputs/apk/debug/app-debug.apk Number-Cal.apk
-          ls -lh Number-Cal.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk Jwala.apk
+          ls -lh Jwala.apk
 
-      - name: Upload Number-Cal.apk artifact
+      - name: Upload Jwala.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Number-Cal-APK
-          path: Number-Cal.apk
+          name: Jwala-APK
+          path: Jwala.apk
           retention-days: 30
