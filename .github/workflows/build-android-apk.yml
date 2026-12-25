@@ -155,7 +155,32 @@ jobs:
           with open(gradle_path, "w", encoding="utf-8") as f:
               f.write(txt)
 
+          # Bump Android toolchain for @capgo/capacitor-updater@6.54.14 (work-runtime 2.10.5)
+          # Keep targetSdkVersion 34 to avoid Android 15 forced edge-to-edge overlap.
+          vars_path = "android/variables.gradle"
+          with open(vars_path, "r", encoding="utf-8") as f:
+              vtxt = f.read()
+          vtxt = re.sub(r"minSdkVersion\s*=\s*\d+", "minSdkVersion = 23", vtxt, count=1)
+          vtxt = re.sub(r"compileSdkVersion\s*=\s*\d+", "compileSdkVersion = 35", vtxt, count=1)
+          with open(vars_path, "w", encoding="utf-8") as f:
+              f.write(vtxt)
+
+          root_gradle_path = "android/build.gradle"
+          with open(root_gradle_path, "r", encoding="utf-8") as f:
+              rtxt = f.read()
+          rtxt = re.sub(r"com\.android\.tools\.build:gradle:[\d.]+", "com.android.tools.build:gradle:8.7.2", rtxt, count=1)
+          with open(root_gradle_path, "w", encoding="utf-8") as f:
+              f.write(rtxt)
+
+          wrapper_path = "android/gradle/wrapper/gradle-wrapper.properties"
+          with open(wrapper_path, "r", encoding="utf-8") as f:
+              wtxt = f.read()
+          wtxt = re.sub(r"gradle-[\d.]+-(?:all|bin)\.zip", "gradle-8.9-bin.zip", wtxt, count=1)
+          with open(wrapper_path, "w", encoding="utf-8") as f:
+              f.write(wtxt)
+
           print(f"Patched build.gradle: versionCode={version_code}, versionName={version_name}")
+          print("Patched toolchain: minSdk=23, compileSdk=35, targetSdk=34, AGP=8.7.2, Gradle=8.9")
           PY
 
       - name: Build permanently signed release APK
