@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useChart, sortChartsByMarketTime, getChartDisplayName, stripPanaKeySuffix } from '../context/ChartContext';
 import { JodiPredictor } from './JodiPredictor';
 import { PanaPredictor } from './PanaPredictor';
+import { TestingResults } from './TestingResults';
+import { ClipboardCheck } from 'lucide-react';
 
 const isPanaEntry = (key, ch) => {
   if (ch?.chartType === 'pana' || /\b(PANA|PANEL)\b/i.test(key || '')) return true;
@@ -22,13 +24,21 @@ const isPanaEntry = (key, ch) => {
 
 export const PredictorEngine = () => {
   const { charts, activeChartName, setActiveChartName, activeChart } = useChart();
+  const [showTesting, setShowTesting] = useState(false);
+  const [testingInitialMode, setTestingInitialMode] = useState('jodi');
 
   const allSortedChartKeys = sortChartsByMarketTime(Object.keys(charts || {}));
   const panaChartKeys = allSortedChartKeys.filter((k) => isPanaEntry(k, charts[k]));
   const jodiChartKeys = allSortedChartKeys.filter((k) => !isPanaEntry(k, charts[k]));
   const isCurrentPana = isPanaEntry(activeChartName, activeChart);
 
+  const handleOpenTesting = () => {
+    setTestingInitialMode(isCurrentPana ? 'pana' : 'jodi');
+    setShowTesting(true);
+  };
+
   const handleSwitchMode = (targetMode) => {
+    setShowTesting(false);
     const base = stripPanaKeySuffix(getChartDisplayName(activeChartName, activeChart))
       .replace(/\s+(?:PANA|PANEL)$/i, '')
       .trim();
@@ -52,18 +62,18 @@ export const PredictorEngine = () => {
 
   const modeBar = (
     <div className="max-w-6xl mx-auto mb-4 flex justify-center">
-      <div className="inline-flex items-center gap-1.5 bg-slate-950/90 border border-slate-800 p-1.5 rounded-2xl shadow-xl">
+      <div className="inline-flex flex-wrap justify-center items-center gap-1.5 bg-slate-950/90 border border-slate-800 p-1.5 rounded-2xl shadow-xl">
         <button
           type="button"
           onClick={() => handleSwitchMode('jodi')}
-          className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition active:scale-95 ${
-            !isCurrentPana
+          className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition active:scale-95 ${
+            !showTesting && !isCurrentPana
               ? 'bg-gradient-to-r from-blue-600 to-pink-600 text-white shadow-lg'
               : 'text-slate-400 hover:text-white'
           }`}
         >
           <span>Jodi Predictor</span>
-          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${!isCurrentPana ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'}`}>
+          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${!showTesting && !isCurrentPana ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'}`}>
             {jodiChartKeys.length}
           </span>
         </button>
@@ -71,24 +81,48 @@ export const PredictorEngine = () => {
           type="button"
           disabled={panaChartKeys.length === 0}
           onClick={() => handleSwitchMode('pana')}
-          className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed ${
-            isCurrentPana
+          className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed ${
+            !showTesting && isCurrentPana
               ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-lg'
               : 'text-slate-400 hover:text-white'
           }`}
         >
           <span>Pana Predictor</span>
-          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${isCurrentPana ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'}`}>
+          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${!showTesting && isCurrentPana ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'}`}>
             {panaChartKeys.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={handleOpenTesting}
+          className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition active:scale-95 ${
+            showTesting
+              ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg'
+              : 'text-emerald-300/90 hover:text-white hover:bg-emerald-500/10'
+          }`}
+        >
+          <ClipboardCheck className="w-3.5 h-3.5" />
+          <span>Testing Results</span>
+          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${showTesting ? 'bg-white/20 text-white' : 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/30'}`}>
+            50D
           </span>
         </button>
       </div>
     </div>
   );
 
+  if (showTesting) {
+    return (
+      <>
+        {modeBar}
+        <TestingResults initialMode={testingInitialMode} initialChartKey={activeChartName} />
+      </>
+    );
+  }
+
   // Pana charts use PanaPredictor; all Jodi charts use the unified position-strict JodiPredictor
   if (isCurrentPana) {
-    return <>{modeBar}<PanaPredictor /></>;
+    return <>{modeBar}<PanaPredictor onOpenTesting={handleOpenTesting} /></>;
   }
-  return <>{modeBar}<JodiPredictor /></>;
+  return <>{modeBar}<JodiPredictor onOpenTesting={handleOpenTesting} /></>;
 };

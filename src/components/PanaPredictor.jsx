@@ -11,7 +11,7 @@ import {
   calculateCN,
   calculateCloseCond
 } from '../ai/panaPredictorEngine';
-import { Zap, Trophy, Brain, Sparkles, Play, Flame, Lock, Unlock, Layers, Target, ChevronDown, ChevronUp, Copy, Check, Loader2, CheckCircle2, Search, Edit3, Save, X, ArrowRight } from 'lucide-react';
+import { Zap, Trophy, Brain, Sparkles, Play, Flame, Lock, Unlock, Layers, Target, ChevronDown, ChevronUp, Copy, Check, Loader2, CheckCircle2, Search, Edit3, Save, X, ArrowRight, ClipboardCheck } from 'lucide-react';
 
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 
@@ -55,7 +55,7 @@ const FamilyChips = ({ family = [], activePana = '' }) => (
   </div>
 );
 
-export const PanaPredictor = () => {
+export const PanaPredictor = ({ onOpenTesting } = {}) => {
   const { charts = {}, activeChartName, setActiveChartName, activeChart, saveChart } = useChart();
 
   const profile = getPanaMarketProfile(activeChartName);
@@ -389,6 +389,16 @@ export const PanaPredictor = () => {
               <Edit3 className="w-3.5 h-3.5" />
               <span>Log Actual Result</span>
             </button>
+            {onOpenTesting && (
+              <button
+                type="button"
+                onClick={onOpenTesting}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-black border transition active:scale-95 bg-slate-900 border-emerald-500/45 text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-200"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                <span>Testing Results</span>
+              </button>
+            )}
             <span className="inline-flex items-center gap-1.5 bg-slate-950/80 border border-slate-800 px-3 py-1.5 rounded-full text-[11px] font-mono text-purple-200">
               <Brain className="w-3.5 h-3.5 text-purple-400" />
               {predictionResult?.panaCellCount || 0} records • {predictionResult?.executionTime || '0.00'}ms

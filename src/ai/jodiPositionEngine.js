@@ -8,12 +8,21 @@
 //   Online Anti-Reversal Hedge over 5 position-strict sub-models (Full, Med150,
 //   Short35, DayOfWeek, Markov), and applies 12 shrunk signed lag/cross/cut/weekly lifts.
 
+import { createSrideviJodiEngine, SRIDEVI_JODI_ENGINE_META } from './markets/srideviJodiEngine.js';
+
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 const RED_PAIR_CUT = { 0: 5, 1: 6, 2: 7, 3: 8, 4: 9, 5: 0, 6: 1, 7: 2, 8: 3, 9: 4 };
+
+const MARKET_JODI_ENGINES = {
+  SRIDEVI: createSrideviJodiEngine
+};
 
 export const HEDGE_SUBMODEL_LABELS = ['Full', 'Med150', 'Short35', 'DayOfWeek', 'Markov'];
 const HEDGE_BASE_WEIGHTS = [0.44, 0.16, 0.08, 0.14, 0.18];
 const HEDGE_CLOSE_BASE_WEIGHTS = [0.48, 0.14, 0.02, 0.16, 0.20];
+
+export const JODI_PATTERN_EXPERT_LABELS = ['BaseClean', 'RecentFam', 'UserTMC', 'FullCombo'];
+const JODI_HEDGE_BASE_WEIGHTS = [0.15, 0.25, 0.15, 0.45];
 
 export const cutDigit = (d) => (d + 5) % 10;
 
@@ -133,6 +142,30 @@ const selectFamilyOtcPool = (scores, numFams, extra = 0) => {
 const shrinkLift = (hits, count, prior = 25, lo = 0.72, hi = 1.45) =>
   clamp((hits + prior) / (count * 0.1 + prior), lo, hi);
 
+const shrinkRate = (hits, count, baseP, priorN = 300, lo = 0.65, hi = 1.65) =>
+  clamp(((hits + priorN * baseP) / (count + priorN)) / baseP, lo, hi);
+
+const temperProbs = (arr, gamma) => {
+  const out = new Array(arr.length);
+  let sum = 0;
+  for (let i = 0; i < arr.length; i++) {
+    const v = arr[i];
+    if (Number.isFinite(v) && v > 0) {
+      const t = Math.pow(Math.max(1e-9, v), gamma);
+      out[i] = t;
+      sum += t;
+    } else {
+      out[i] = 0;
+    }
+  }
+  if (sum <= 0) {
+    const fallback = arr.map((v) => (Number.isFinite(v) && v > 0 ? 1 : 0));
+    return normalizeProbs(fallback);
+  }
+  for (let i = 0; i < out.length; i++) out[i] /= sum;
+  return out;
+};
+
 export const JODI_MARKET_PROFILES = {
   'STAR TARA MORNING': {
     marketKey: 'STAR TARA MORNING',
@@ -142,7 +175,7 @@ export const JODI_MARKET_PROFILES = {
   'SRIDEVI': {
     marketKey: 'SRIDEVI',
     title: 'SRIDEVI Predictor',
-    badge: 'Position-Strict Anti-Reversal Engine'
+    badge: 'SRIDEVI Dedicated Jodi Engine • Total-Aligned'
   },
   'TIME BAZAR': {
     marketKey: 'TIME BAZAR',
@@ -226,15 +259,55 @@ export const computePositionStrictSingleProbs = ({
   history = [],
   targetColIdx = 0,
   safeCols = 7,
-  targetRowIdx = 0
+  targetRowIdx = 0,
+  includeJodiHedge = false,
+  marketKey = null
 }) => {
   const nHist = history.length;
   const cols = Math.max(1, safeCols);
   const clampedTargetCol = Math.max(0, Math.min(cols - 1, targetColIdx));
-  const byRC = new Map();
+  const jMeta = includeJodiHedge ? new Array(nHist) : null;
+  let maxRow = Math.max(0, targetRowIdx);
   for (let i = 0; i < nHist; i++) {
-    byRC.set(`${history[i].r},${history[i].c}`, i);
+    const h = history[i];
+    if (h.r > maxRow) maxRow = h.r;
+    if (includeJodiHedge) {
+      if (h.o !== null && h.o !== undefined && h.cl !== null && h.cl !== undefined) {
+        const o = h.o;
+        const cl = h.cl;
+        const om5 = o % 5;
+        const cm5 = cl % 5;
+        const cutO = cutDigit(o);
+        const cutC = cutDigit(cl);
+        jMeta[i] = {
+          o,
+          cl,
+          idx: o * 10 + cl,
+          revIdx: cl * 10 + o,
+          deadIdx: cutO * 10 + cutC,
+          isCut: cl === cutO,
+          om5,
+          cm5,
+          fkNum: om5 <= cm5 ? om5 * 5 + cm5 : cm5 * 5 + om5,
+          pt: (o + cl) % 10,
+          mt: (10 - cl + o) % 10,
+          cn: (3 * o + cl) % 10,
+          cc: (o + 3 * cl) % 10
+        };
+      } else {
+        jMeta[i] = null;
+      }
+    }
   }
+  const jGridIdx = new Int32Array((maxRow + 1) * cols).fill(-1);
+  for (let i = 0; i < nHist; i++) {
+    const h = history[i];
+    if (h.r >= 0 && h.r <= maxRow && h.c >= 0 && h.c < cols) {
+      jGridIdx[h.r * cols + h.c] = i;
+    }
+  }
+  const marketFactory = includeJodiHedge && marketKey ? MARKET_JODI_ENGINES[marketKey] : null;
+  const marketJodiEngine = marketFactory ? marketFactory({ history, jMeta, jGridIdx, maxRow, cols }) : null;
 
   // Position-strict running accumulators
   const oFull = new Float64Array(10);
@@ -284,8 +357,87 @@ export const computePositionStrictSingleProbs = ({
   let lag3CutOH = 0, lag3CutON = 0;
   let lag6OOH = 0, lag6CCH = 0, lag6COH = 0, lag6OCH = 0, lag6N = 0;
 
+  // Strictly causal Jodi-layer & User-Pattern scalar counters (used only when includeJodiHedge is true)
+  let nonRedParH = 0, nonRedParN = 0;
+  let jL1ExH = 0, jL1ExN = 0, jL23ExH = 0, jL23ExN = 0, jL410ExH = 0, jL410ExN = 0;
+  let jL1OrdFH = 0, jL2OrdFH = 0;
+  let jL1DeadH = 0, jL3DeadH = 0, jL6DeadH = 0;
+  let jL6FamH = 0, jL6FamN = 0, jWk1FamH = 0, jWk1FamN = 0;
+  let jWk1RevH = 0, jWk1DeadH = 0;
+  let jDiagLFamH = 0, jDiagLFamN = 0, jDiagRFamH = 0, jDiagRFamN = 0;
+  let jMonExH = 0, jMonExN = 0, jMonFamH = 0;
+  let ptL2H = 0, ptL2N = 0, mtL2H = 0, mtL2N = 0, mtWk1H = 0, mtWk1N = 0;
+  let ccL1H = 0, ccL1N = 0, cnL1H = 0, cnL1N = 0;
+  let uCloseSumH = 0, uCloseSumN = 0, uVpPTH = 0, uVpPTN = 0;
+  let uLag52H = 0, uLag52N = 0, uCO2OH = 0, uCO2ON = 0, uWk1CNH = 0, uWk1CNN = 0;
+
+  // Strictly causal Jodi-only Open/Close Reference, Same-Week & 7d/150d Gap tracking
+  const o7 = includeJodiHedge ? new Int32Array(10) : null;
+  const c7 = includeJodiHedge ? new Int32Array(10) : null;
+  const lastO = includeJodiHedge ? new Int32Array(10).fill(-999) : null;
+  const lastC = includeJodiHedge ? new Int32Array(10).fill(-999) : null;
+  const lastJ = includeJodiHedge ? new Int32Array(100).fill(-999) : null;
+  let dormant150 = 100;
+  const swOSeen = includeJodiHedge ? new Int32Array(10).fill(-1) : null;
+  const swCSeen = includeJodiHedge ? new Int32Array(10).fill(-1) : null;
+  const swJSeen = includeJodiHedge ? new Int32Array(100).fill(-1) : null;
+  const swFSeen = includeJodiHedge ? new Int32Array(25).fill(-1) : null;
+  const swNonMonOBuf = includeJodiHedge ? new Int32Array(cols) : null;
+  const swAllCBuf = includeJodiHedge ? new Int32Array(cols) : null;
+  const swAllJBuf = includeJodiHedge ? new Int32Array(cols) : null;
+  const swAllFBuf = includeJodiHedge ? new Int32Array(cols) : null;
+  let swNonMonOLen = 0, swAllCLen = 0, swAllJLen = 0, swAllFLen = 0;
+  let swStamp = 0;
+  const roBuf = includeJodiHedge ? new Float64Array(10) : null;
+  const rcBuf = includeJodiHedge ? new Float64Array(10) : null;
+
+  let c7hH = 0, c7hN = 0, o7hH = 0, o7hN = 0, og20H = 0, og20N = 0, cg20H = 0, cg20N = 0;
+  let swOOH = 0, swOON = 0, swCOH = 0, swCON = 0, monCOH = 0, monOCH = 0, monRefN = 0;
+  let swJExH = 0, swJExN = 0, swJFH = 0, swJFN = 0, jG150H = 0, jG150N = 0;
+  let l6CCO = 0, l6COO = 0, l6CutN = 0, l3COH = 0, l3CON = 0;
+  let wk1CCO = 0, wk1COO = 0, wk1CutN = 0, dr1COC = 0, dr1CutN = 0;
+  let vpOH = 0, vpON = 0, hpOH = 0, hpON = 0;
+
+  let emaRaw = null;
+  const JODI_EMA_BETA = 0.12;
+
+  const collectSameWeek = (rT, cT, idxPos) => {
+    const stamp = ++swStamp;
+    swNonMonOLen = 0;
+    swAllCLen = 0;
+    swAllJLen = 0;
+    swAllFLen = 0;
+    if (rT < 0 || rT > maxRow) return stamp;
+    const base = rT * cols;
+    for (let pc = 0; pc < cT; pc++) {
+      const pi = jGridIdx[base + pc];
+      if (pi >= 0 && pi < idxPos) {
+        const pm = jMeta[pi];
+        if (!pm) continue;
+        if (pc >= 1 && swOSeen[pm.o] !== stamp) {
+          swOSeen[pm.o] = stamp;
+          swNonMonOBuf[swNonMonOLen++] = pm.o;
+        }
+        if (swCSeen[pm.cl] !== stamp) {
+          swCSeen[pm.cl] = stamp;
+          swAllCBuf[swAllCLen++] = pm.cl;
+        }
+        if (swJSeen[pm.idx] !== stamp) {
+          swJSeen[pm.idx] = stamp;
+          swAllJBuf[swAllJLen++] = pm.idx;
+        }
+        if (swFSeen[pm.fkNum] !== stamp) {
+          swFSeen[pm.fkNum] = stamp;
+          swAllFBuf[swAllFLen++] = pm.fkNum;
+        }
+      }
+    }
+    return stamp;
+  };
+
   const wO = [1, 1, 1, 1, 1];
   const wC = [1, 1, 1, 1, 1];
+  const wJ = [1, 1, 1, 1];
 
   const recentAudit = {
     n: 0,
@@ -301,6 +453,9 @@ export const computePositionStrictSingleProbs = ({
     otc5Pass: 0,
     otc6Pass: 0,
     otc7Pass: 0,
+    top3JodiPass: 0,
+    top3JodiRev: 0,
+    top3TotalPass: 0,
     lastDrawMissedBoth: false
   };
 
@@ -518,8 +673,389 @@ export const computePositionStrictSingleProbs = ({
     };
   };
 
+  const buildJodiExperts = (pO, pC, cF, idxPos, rT, cT, lockedOpen = null, customBoost = null, collectMeta = false) => {
+    const p1 = idxPos >= 1 ? jMeta[idxPos - 1] : null;
+    const p2 = idxPos >= 2 ? jMeta[idxPos - 2] : null;
+    const p3 = idxPos >= 3 ? jMeta[idxPos - 3] : null;
+    const p5 = idxPos >= 5 ? jMeta[idxPos - 5] : null;
+    const p6 = idxPos >= 6 ? jMeta[idxPos - 6] : null;
+    const wk1Idx = rT - 1 >= 0 && rT - 1 <= maxRow ? jGridIdx[(rT - 1) * cols + cT] : -1;
+    const wk1 = wk1Idx >= 0 && wk1Idx < idxPos ? jMeta[wk1Idx] : null;
+    const wk2Idx = rT - 2 >= 0 && rT - 2 <= maxRow ? jGridIdx[(rT - 2) * cols + cT] : -1;
+    const wk2 = wk2Idx >= 0 && wk2Idx < idxPos ? jMeta[wk2Idx] : null;
+    const dL1Idx = rT - 1 >= 0 && rT - 1 <= maxRow && cT - 1 >= 0 ? jGridIdx[(rT - 1) * cols + cT - 1] : -1;
+    const dL1 = dL1Idx >= 0 && dL1Idx < idxPos ? jMeta[dL1Idx] : null;
+    const dR1Idx = rT - 1 >= 0 && rT - 1 <= maxRow && cT + 1 < cols ? jGridIdx[(rT - 1) * cols + cT + 1] : -1;
+    const dR1 = dR1Idx >= 0 && dR1Idx < idxPos ? jMeta[dR1Idx] : null;
+    const monIdx = cT > 0 && rT >= 0 && rT <= maxRow ? jGridIdx[rT * cols] : -1;
+    const mon = monIdx >= 0 && monIdx < idxPos ? jMeta[monIdx] : null;
+    const swStampCur = collectSameWeek(rT, cT, idxPos);
+
+    // Layer 1: Jodi-only Open/Close Reference Refinement (NEVER mutates pO / pC exported to Open/Close cards!)
+    const c7HotL = shrinkLift(c7hH, c7hN, 25, 0.75, 1.02);
+    const o7HotL = shrinkLift(o7hH, o7hN, 30, 0.84, 1.02);
+    const oGap20L = shrinkLift(og20H, og20N, 35, 0.84, 1.02);
+    const cGap20L = shrinkLift(cg20H, cg20N, 40, 0.90, 1.02);
+    const swOOL = shrinkLift(swOOH, swOON, 45, 0.96, 1.10);
+    const swCOL = shrinkLift(swCOH, swCON, 45, 0.92, 1.04);
+    const monCOL = shrinkLift(monCOH, monRefN, 38, 0.84, 1.08);
+    const monOCL = shrinkLift(monOCH, monRefN, 38, 0.86, 1.08);
+    const l6CCOL = shrinkLift(l6CCO, l6CutN, 42, 0.86, 1.06);
+    const l6COOL = shrinkLift(l6COO, l6CutN, 44, 0.88, 1.06);
+    const l3COL = shrinkLift(l3COH, l3CON, 44, 0.88, 1.06);
+    const wk1CCOL = shrinkLift(wk1CCO, wk1CutN, 42, 0.86, 1.06);
+    const wk1COOL = shrinkLift(wk1COO, wk1CutN, 44, 0.88, 1.06);
+    const dr1COCL = shrinkLift(dr1COC, dr1CutN, 44, 0.88, 1.06);
+    const vpOL = shrinkLift(vpOH, vpON, 40, 0.86, 1.06);
+    const hpOL = shrinkLift(hpOH, hpON, 40, 0.86, 1.06);
+
+    for (let d = 0; d < 10; d++) {
+      roBuf[d] = pO[d];
+      rcBuf[d] = pC[d];
+    }
+    const ocRefLogsO = collectMeta ? Array.from({ length: 10 }, () => []) : null;
+    const ocRefLogsC = collectMeta ? Array.from({ length: 10 }, () => []) : null;
+
+    // Close Reference lifts (applied normally AND under Live Open Lock)
+    if (idxPos >= 40) {
+      for (let d = 0; d < 10; d++) {
+        if (c7[d] >= 3) {
+          rcBuf[d] *= c7HotL;
+          if (ocRefLogsC && c7HotL < 0.94) ocRefLogsC[d].push({ pts: Math.round((c7HotL - 1) * 40), label: `7d Close overheat guard (C${d}, ×${c7HotL.toFixed(2)})` });
+        }
+        const gC = idxPos - lastC[d];
+        if (gC >= 20 && gC < 30) {
+          rcBuf[d] *= cGap20L;
+          if (ocRefLogsC && cGap20L < 0.94) ocRefLogsC[d].push({ pts: Math.round((cGap20L - 1) * 35), label: `20d Close drought guard (C${d}, ×${cGap20L.toFixed(2)})` });
+        }
+      }
+    }
+    if (mon) {
+      rcBuf[mon.o] *= monOCL;
+      if (ocRefLogsC && monOCL < 0.94) ocRefLogsC[mon.o].push({ pts: Math.round((monOCL - 1) * 35), label: `Monday O→C ref guard (×${monOCL.toFixed(2)})` });
+    }
+    if (dR1) {
+      const cutDRO = cutDigit(dR1.o);
+      rcBuf[cutDRO] *= dr1COCL;
+      if (ocRefLogsC && dr1COCL < 0.94) ocRefLogsC[cutDRO].push({ pts: Math.round((dr1COCL - 1) * 30), label: `Diag-R CutO→C guard (×${dr1COCL.toFixed(2)})` });
+    }
+
+    // Open Reference lifts (ONLY when Open is not locked)
+    if (lockedOpen === null) {
+      if (idxPos >= 40) {
+        for (let d = 0; d < 10; d++) {
+          if (o7[d] >= 3) {
+            roBuf[d] *= o7HotL;
+            if (ocRefLogsO && o7HotL < 0.94) ocRefLogsO[d].push({ pts: Math.round((o7HotL - 1) * 35), label: `7d Open overheat guard (O${d}, ×${o7HotL.toFixed(2)})` });
+          }
+          const gO = idxPos - lastO[d];
+          if (gO >= 20 && gO < 30) {
+            roBuf[d] *= oGap20L;
+            if (ocRefLogsO && oGap20L < 0.94) ocRefLogsO[d].push({ pts: Math.round((oGap20L - 1) * 35), label: `20d Open drought guard (O${d}, ×${oGap20L.toFixed(2)})` });
+          }
+        }
+      }
+      for (let q = 0; q < swNonMonOLen; q++) {
+        const d = swNonMonOBuf[q];
+        roBuf[d] *= swOOL;
+        if (ocRefLogsO && swOOL > 1.025) ocRefLogsO[d].push({ pts: Math.round((swOOL - 1) * 40), label: `Same-week Open carry (O${d}, ×${swOOL.toFixed(2)})` });
+      }
+      for (let q = 0; q < swAllCLen; q++) {
+        const d = swAllCBuf[q];
+        roBuf[d] *= swCOL;
+        if (ocRefLogsO && swCOL < 0.94) ocRefLogsO[d].push({ pts: Math.round((swCOL - 1) * 30), label: `Same-week C→O guard (O${d}, ×${swCOL.toFixed(2)})` });
+      }
+      if (mon) {
+        roBuf[mon.cl] *= monCOL;
+        if (ocRefLogsO && monCOL < 0.94) ocRefLogsO[mon.cl].push({ pts: Math.round((monCOL - 1) * 35), label: `Monday C→O ref guard (×${monCOL.toFixed(2)})` });
+      }
+      if (p6) {
+        roBuf[cutDigit(p6.cl)] *= l6CCOL;
+        roBuf[cutDigit(p6.o)] *= l6COOL;
+      }
+      if (p3) roBuf[p3.cl] *= l3COL;
+      if (wk1) {
+        roBuf[cutDigit(wk1.cl)] *= wk1CCOL;
+        roBuf[cutDigit(wk1.o)] *= wk1COOL;
+      }
+      if (wk1 && wk2 && wk1.o !== wk2.o) {
+        const vpD = (2 * wk1.o - wk2.o + 20) % 10;
+        roBuf[vpD] *= vpOL;
+        if (ocRefLogsO && vpOL < 0.94) ocRefLogsO[vpD].push({ pts: Math.round((vpOL - 1) * 30), label: `Vert-Prog Open guard (×${vpOL.toFixed(2)})` });
+      }
+      if (p1 && p2 && p1.o !== p2.o) {
+        const hpD = (2 * p1.o - p2.o + 20) % 10;
+        roBuf[hpD] *= hpOL;
+        if (ocRefLogsO && hpOL < 0.94) ocRefLogsO[hpD].push({ pts: Math.round((hpOL - 1) * 30), label: `Horiz-Prog Open guard (×${hpOL.toFixed(2)})` });
+      }
+    }
+
+    let sumRO = 0, sumRC = 0;
+    for (let d = 0; d < 10; d++) { sumRO += roBuf[d]; sumRC += rcBuf[d]; }
+    if (lockedOpen === null && sumRO > 0) for (let d = 0; d < 10; d++) roBuf[d] /= sumRO;
+    if (sumRC > 0) for (let d = 0; d < 10; d++) rcBuf[d] /= sumRC;
+    const refO = lockedOpen !== null ? pO : roBuf;
+    const refC = rcBuf;
+
+    const swJExL = shrinkRate(swJExH, swJExN, 0.01, 450, 0.95, 1.30);
+    const swJFL = shrinkRate(swJFH, swJFN, 0.072, 380, 0.95, 1.10);
+    const jG150L = shrinkRate(jG150H, jG150N, 0.01, 1500, 0.93, 1.02);
+
+    const eqL = shrinkLift(sameDayEqH, sameDayEqN, 25, 0.80, 1.28);
+    const cutL = shrinkLift(sameDayCutH, sameDayEqN, 25, 0.80, 1.20);
+    const nrParL = shrinkRate(nonRedParH, nonRedParN, 0.50, 260, 0.92, 1.08);
+    const nrDiffParL = 2.0 - nrParL;
+
+    const l1ExLift = shrinkRate(jL1ExH, jL1ExN, 0.01, 450, 0.65, 1.65);
+    const l23ExLift = shrinkRate(jL23ExH, jL23ExN, 0.02, 420, 0.75, 1.45);
+    const l410ExLift = shrinkRate(jL410ExH, jL410ExN, 0.068, 360, 0.88, 1.18);
+    const l1OrdFLift = shrinkRate(jL1OrdFH, jL1ExN, 0.04, 380, 0.86, 1.18);
+    const l2OrdFLift = shrinkRate(jL2OrdFH, jL23ExN, 0.04, 380, 0.88, 1.16);
+    const l6FamLift = shrinkRate(jL6FamH, jL6FamN, 0.072, 320, 0.80, 1.08);
+    const wk1FamLift = shrinkRate(jWk1FamH, jWk1FamN, 0.072, 320, 0.78, 1.08);
+    const dLFamLift = shrinkRate(jDiagLFamH, jDiagLFamN, 0.072, 360, 0.82, 1.08);
+    const dRFamLift = shrinkRate(jDiagRFamH, jDiagRFamN, 0.072, 340, 0.80, 1.08);
+    const monExLift = shrinkRate(jMonExH, jMonExN, 0.01, 480, 0.85, 1.30);
+    const monFamLift = shrinkRate(jMonFamH, jMonExN, 0.072, 380, 0.85, 1.08);
+    const wk1RevLift = shrinkRate(jWk1RevH, jWk1FamN, 0.009, 480, 0.75, 1.12);
+    const wk1DeadLift = shrinkRate(jWk1DeadH, jWk1FamN, 0.009, 480, 0.75, 1.12);
+    const l1DeadLift = shrinkRate(jL1DeadH, jL1ExN, 0.009, 480, 0.78, 1.10);
+    const l3DeadLift = shrinkRate(jL3DeadH, jL23ExN, 0.009, 480, 0.78, 1.10);
+    const l6DeadLift = shrinkRate(jL6DeadH, jL6FamN, 0.009, 480, 0.75, 1.10);
+
+    const ptL2Lift = shrinkLift(ptL2H, ptL2N, 42, 0.88, 1.16);
+    const mtL2Lift = shrinkLift(mtL2H, mtL2N, 42, 0.88, 1.16);
+    const mtWk1Lift = shrinkLift(mtWk1H, mtWk1N, 42, 0.86, 1.12);
+    const ccL1Lift = shrinkLift(ccL1H, ccL1N, 42, 0.88, 1.16);
+    const cnL1Lift = shrinkLift(cnL1H, cnL1N, 48, 0.90, 1.12);
+    const uCsLift = shrinkLift(uCloseSumH, uCloseSumN, 45, 0.88, 1.16);
+    const uVpPtLift = shrinkLift(uVpPTH, uVpPTN, 38, 0.84, 1.08);
+    const uLag52Lift = shrinkLift(uLag52H, uLag52N, 55, 0.92, 1.10);
+    const uCO2OLift = shrinkLift(uCO2OH, uCO2ON, 55, 0.92, 1.10);
+    const uWk1CnLift = shrinkLift(uWk1CNH, uWk1CNN, 55, 0.92, 1.10);
+
+    const recent23 = new Set();
+    if (p2) recent23.add(p2.idx);
+    if (p3) recent23.add(p3.idx);
+    const recent410 = new Set();
+    for (let L = 4; L <= 10; L++) {
+      if (idxPos >= L && jMeta[idxPos - L]) recent410.add(jMeta[idxPos - L].idx);
+    }
+
+    const csDigit = p1 && p2 ? (p1.cl + p2.cl) % 10 : -1;
+    const vpPtDigit = wk1 && wk2 && wk1.pt !== wk2.pt ? (2 * wk1.pt - wk2.pt + 20) % 10 : -1;
+    const l52Digit = p5 && p2 ? (p5.o + p2.o) % 10 : -1;
+    const co2oDigit = p1 && p2 ? (p1.cl + p2.o) % 10 : -1;
+
+    const e0 = new Float64Array(100);
+    const e1 = new Float64Array(100);
+    const e2 = new Float64Array(100);
+    const e3 = new Float64Array(100);
+    const patternLogs = collectMeta ? Array.from({ length: 100 }, () => []) : null;
+    let s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+
+    for (let o = 0; o < 10; o++) {
+      if (lockedOpen !== null && o !== lockedOpen) continue;
+      const cutO = (o + 5) % 10;
+      const oMod5 = o % 5;
+      const oTotDen = oTot[o] + 85;
+      for (let c = 0; c < 10; c++) {
+        const idx = o * 10 + c;
+        const boost = customBoost ? customBoost[idx] : 1.0;
+        let b;
+        let cleanCoup = 1.0;
+        if (lockedOpen !== null) {
+          // Live Open Lock already applied pairCoupling * sameDayEqLift * sameDayCutLift onto closeSingleProb
+          b = refO[o] * refC[c] * boost;
+        } else {
+          let structMult = 1.0;
+          if (o === c) structMult = eqL;
+          else if (c === cutO) structMult = cutL;
+          else structMult = (o & 1) === (c & 1) ? nrParL : nrDiffParL;
+          const residP = (jointOC[o][c] + 85 * cF[c] * structMult) / oTotDen;
+          cleanCoup = clamp(residP / Math.max(0.01, cF[c]), 0.78, 1.26);
+          b = refO[o] * refC[c] * cleanCoup * boost;
+        }
+
+        const pt = (o + c) % 10;
+        const mt = (10 - c + o) % 10;
+        const cn = (3 * o + c) % 10;
+        const cc = (o + 3 * c) % 10;
+        const cMod5 = c % 5;
+        const fk = oMod5 <= cMod5 ? oMod5 * 5 + cMod5 : cMod5 * 5 + oMod5;
+
+        const logs = collectMeta ? patternLogs[idx] : null;
+        if (logs) {
+          if (ocRefLogsO && ocRefLogsO[o].length) logs.push(...ocRefLogsO[o]);
+          if (ocRefLogsC && ocRefLogsC[c].length) logs.push(...ocRefLogsC[c]);
+        }
+        if (logs && lockedOpen === null) {
+          if (cleanCoup > 1.03) logs.push({ pts: Math.round((cleanCoup - 1) * 50), label: `Clean O${o}→C${c} coupling (×${cleanCoup.toFixed(2)})` });
+          if (o !== c && c !== cutO && (o & 1) === (c & 1) && nrParL > 1.02) {
+            logs.push({ pts: Math.round((nrParL - 1) * 40), label: `Same-parity pair lift (×${nrParL.toFixed(2)})` });
+          } else if (o === c && eqL > 1.03) {
+            logs.push({ pts: Math.round((eqL - 1) * 40), label: `Double structural prior (×${eqL.toFixed(2)})` });
+          } else if (c === cutO && cutL > 1.03) {
+            logs.push({ pts: Math.round((cutL - 1) * 40), label: `Cut-pair structural prior (×${cutL.toFixed(2)})` });
+          }
+        }
+
+        let mRF = 1.0;
+        if (p1 && idx === p1.idx) {
+          mRF *= l1ExLift;
+          if (logs && (l1ExLift > 1.03 || l1ExLift < 0.92)) logs.push({ pts: Math.round((l1ExLift - 1) * 45), label: `Lag-1 Exact Repeat (×${l1ExLift.toFixed(2)})` });
+        } else if (recent23.has(idx)) {
+          mRF *= l23ExLift;
+          if (logs && (l23ExLift > 1.03 || l23ExLift < 0.92)) logs.push({ pts: Math.round((l23ExLift - 1) * 40), label: `Lag-2/3 Exact Repeat (×${l23ExLift.toFixed(2)})` });
+        } else if (recent410.has(idx)) {
+          mRF *= l410ExLift;
+          if (logs && (l410ExLift > 1.03 || l410ExLift < 0.92)) logs.push({ pts: Math.round((l410ExLift - 1) * 35), label: `Lag-4–10 Exact Repeat (×${l410ExLift.toFixed(2)})` });
+        }
+        if (p1 && oMod5 === p1.om5 && cMod5 === p1.cm5) {
+          mRF *= l1OrdFLift;
+          if (logs && l1OrdFLift > 1.03) logs.push({ pts: Math.round((l1OrdFLift - 1) * 35), label: `Lag-1 Ordered Family carry (×${l1OrdFLift.toFixed(2)})` });
+        }
+        if (p2 && oMod5 === p2.om5 && cMod5 === p2.cm5) {
+          mRF *= l2OrdFLift;
+          if (logs && l2OrdFLift > 1.03) logs.push({ pts: Math.round((l2OrdFLift - 1) * 35), label: `Lag-2 Ordered Family carry (×${l2OrdFLift.toFixed(2)})` });
+        }
+        if (p1 && p1.deadIdx === idx && !p1.isCut) {
+          mRF *= l1DeadLift;
+          if (logs && l1DeadLift < 0.92) logs.push({ pts: Math.round((l1DeadLift - 1) * 35), label: `Lag-1 Anti-Dead guard (×${l1DeadLift.toFixed(2)})` });
+        }
+        if (p3 && p3.deadIdx === idx && !p3.isCut) {
+          mRF *= l3DeadLift;
+          if (logs && l3DeadLift < 0.92) logs.push({ pts: Math.round((l3DeadLift - 1) * 35), label: `Lag-3 Anti-Dead guard (×${l3DeadLift.toFixed(2)})` });
+        }
+        if (p6) {
+          if (fk === p6.fkNum && idx !== p6.idx) {
+            mRF *= l6FamLift;
+            if (logs && l6FamLift < 0.92) logs.push({ pts: Math.round((l6FamLift - 1) * 35), label: `Lag-6 Anti-Family guard (×${l6FamLift.toFixed(2)})` });
+          }
+          if (p6.deadIdx === idx && !p6.isCut) {
+            mRF *= l6DeadLift;
+            if (logs && l6DeadLift < 0.92) logs.push({ pts: Math.round((l6DeadLift - 1) * 35), label: `Lag-6 Anti-Dead guard (×${l6DeadLift.toFixed(2)})` });
+          }
+        }
+        if (wk1) {
+          if (fk === wk1.fkNum && idx !== wk1.idx) {
+            mRF *= wk1FamLift;
+            if (logs && wk1FamLift < 0.92) logs.push({ pts: Math.round((wk1FamLift - 1) * 35), label: `Wk-1 Anti-Family guard (×${wk1FamLift.toFixed(2)})` });
+          }
+          if (wk1.revIdx === idx && wk1.o !== wk1.cl) {
+            mRF *= wk1RevLift;
+            if (logs && wk1RevLift < 0.92) logs.push({ pts: Math.round((wk1RevLift - 1) * 35), label: `Wk-1 Anti-Reverse guard (×${wk1RevLift.toFixed(2)})` });
+          }
+          if (wk1.deadIdx === idx && !wk1.isCut) {
+            mRF *= wk1DeadLift;
+            if (logs && wk1DeadLift < 0.92) logs.push({ pts: Math.round((wk1DeadLift - 1) * 35), label: `Wk-1 Anti-Dead guard (×${wk1DeadLift.toFixed(2)})` });
+          }
+        }
+        if (dL1 && fk === dL1.fkNum && idx !== dL1.idx) {
+          mRF *= dLFamLift;
+          if (logs && dLFamLift < 0.92) logs.push({ pts: Math.round((dLFamLift - 1) * 30), label: `Diag-L Anti-Family guard (×${dLFamLift.toFixed(2)})` });
+        }
+        if (dR1 && fk === dR1.fkNum && idx !== dR1.idx) {
+          mRF *= dRFamLift;
+          if (logs && dRFamLift < 0.92) logs.push({ pts: Math.round((dRFamLift - 1) * 30), label: `Diag-R Anti-Family guard (×${dRFamLift.toFixed(2)})` });
+        }
+        if (mon) {
+          if (idx === mon.idx) {
+            mRF *= monExLift;
+            if (logs && monExLift > 1.03) logs.push({ pts: Math.round((monExLift - 1) * 35), label: `Monday Anchor Exact repeat (×${monExLift.toFixed(2)})` });
+          } else if (fk === mon.fkNum) {
+            mRF *= monFamLift;
+            if (logs && monFamLift < 0.92) logs.push({ pts: Math.round((monFamLift - 1) * 30), label: `Monday Anti-Family guard (×${monFamLift.toFixed(2)})` });
+          }
+        }
+        const notP1 = !p1 || idx !== p1.idx;
+        if (notP1 && swJSeen[idx] === swStampCur) {
+          mRF *= swJExL;
+          if (logs && swJExL > 1.03) logs.push({ pts: Math.round((swJExL - 1) * 40), label: `Same-week Exact Jodi repeat (×${swJExL.toFixed(2)})` });
+        } else if (notP1 && swFSeen[fk] === swStampCur) {
+          mRF *= swJFL;
+          if (logs && swJFL > 1.02) logs.push({ pts: Math.round((swJFL - 1) * 35), label: `Same-week Family Jodi carry (×${swJFL.toFixed(2)})` });
+        }
+        if (idxPos >= 40 && idxPos - lastJ[idx] >= 150) {
+          mRF *= jG150L;
+          if (logs && jG150L < 0.97) logs.push({ pts: Math.round((jG150L - 1) * 30), label: `150d+ Cold Jodi guard (×${jG150L.toFixed(2)})` });
+        }
+
+        let mTU = 1.0;
+        if (p2 && pt === p2.pt) {
+          mTU *= ptL2Lift;
+          if (logs && (ptL2Lift > 1.03 || ptL2Lift < 0.92)) logs.push({ pts: Math.round((ptL2Lift - 1) * 40), label: `Lag-2 +Total ${pt} repeat (×${ptL2Lift.toFixed(2)})` });
+        }
+        if (p2 && mt === p2.mt) {
+          mTU *= mtL2Lift;
+          if (logs && (mtL2Lift > 1.03 || mtL2Lift < 0.92)) logs.push({ pts: Math.round((mtL2Lift - 1) * 40), label: `Lag-2 -Total ${mt} repeat (×${mtL2Lift.toFixed(2)})` });
+        }
+        if (wk1 && mt === wk1.mt) {
+          mTU *= mtWk1Lift;
+          if (logs && (mtWk1Lift > 1.03 || mtWk1Lift < 0.92)) logs.push({ pts: Math.round((mtWk1Lift - 1) * 35), label: `Wk-1 -Total ${mt} (×${mtWk1Lift.toFixed(2)})` });
+        }
+        if (p1 && cc === p1.cc) {
+          mTU *= ccL1Lift;
+          if (logs && (ccL1Lift > 1.03 || ccL1Lift < 0.92)) logs.push({ pts: Math.round((ccL1Lift - 1) * 40), label: `Lag-1 CloseCond ${cc} repeat (×${ccL1Lift.toFixed(2)})` });
+        }
+        if (p1 && cn === p1.cn) {
+          mTU *= cnL1Lift;
+          if (logs && (cnL1Lift > 1.03 || cnL1Lift < 0.92)) logs.push({ pts: Math.round((cnL1Lift - 1) * 35), label: `Lag-1 CN ${cn} repeat (×${cnL1Lift.toFixed(2)})` });
+        }
+        if (pt === csDigit) {
+          mTU *= uCsLift;
+          if (logs && (uCsLift > 1.03 || uCsLift < 0.92)) logs.push({ pts: Math.round((uCsLift - 1) * 45), label: `User Close-Sum +T ${pt} (×${uCsLift.toFixed(2)})` });
+        }
+        if (pt === vpPtDigit) {
+          mTU *= uVpPtLift;
+          if (logs && uVpPtLift < 0.92) logs.push({ pts: Math.round((uVpPtLift - 1) * 35), label: `User Vert-Prog +T guard (×${uVpPtLift.toFixed(2)})` });
+        }
+        if (pt === l52Digit) {
+          mTU *= uLag52Lift;
+          if (logs && (uLag52Lift > 1.03 || uLag52Lift < 0.92)) logs.push({ pts: Math.round((uLag52Lift - 1) * 35), label: `User Lag-(5,2) OO +T ${pt} (×${uLag52Lift.toFixed(2)})` });
+        }
+        if (o === co2oDigit) {
+          mTU *= uCO2OLift;
+          if (logs && (uCO2OLift > 1.03 || uCO2OLift < 0.92)) logs.push({ pts: Math.round((uCO2OLift - 1) * 35), label: `User C1+O2→Open ${o} (×${uCO2OLift.toFixed(2)})` });
+        }
+        if (wk1 && pt === wk1.cn) {
+          mTU *= uWk1CnLift;
+          if (logs && (uWk1CnLift > 1.03 || uWk1CnLift < 0.92)) logs.push({ pts: Math.round((uWk1CnLift - 1) * 35), label: `User Wk-1 CN→+T ${pt} (×${uWk1CnLift.toFixed(2)})` });
+        }
+
+        const v0 = Math.pow(Math.max(1e-9, b), 0.65);
+        const v1 = Math.pow(Math.max(1e-9, b * mRF), 0.65);
+        const v2 = Math.pow(Math.max(1e-9, b * mTU), 0.65);
+        const v3 = Math.pow(Math.max(1e-9, b * mRF * mTU), 0.65);
+        e0[idx] = v0; e1[idx] = v1; e2[idx] = v2; e3[idx] = v3;
+        s0 += v0; s1 += v1; s2 += v2; s3 += v3;
+      }
+    }
+    if (s0 > 0) for (let j = 0; j < 100; j++) e0[j] /= s0;
+    if (s1 > 0) for (let j = 0; j < 100; j++) e1[j] /= s1;
+    if (s2 > 0) for (let j = 0; j < 100; j++) e2[j] /= s2;
+    if (s3 > 0) for (let j = 0; j < 100; j++) e3[j] /= s3;
+
+    if (!collectMeta) return [e0, e1, e2, e3];
+    return {
+      experts: [e0, e1, e2, e3],
+      patternLogs,
+      jodiLifts: {
+        eqL, cutL, nrParL,
+        l1ExLift, l23ExLift, l410ExLift,
+        l1OrdFLift, l2OrdFLift,
+        l6FamLift, wk1FamLift, wk1RevLift, wk1DeadLift,
+        dLFamLift, dRFamLift, monExLift, monFamLift,
+        ptL2Lift, mtL2Lift, mtWk1Lift, ccL1Lift, cnL1Lift,
+        uCsLift, uVpPtLift, uLag52Lift, uCO2OLift, uWk1CnLift,
+        c7HotL, swOOL, monCOL, swJExL, swJFL, jG150L
+      }
+    };
+  };
+
   const hedgeStart = Math.max(30, nHist - 240);
   const auditStart = Math.max(hedgeStart, nHist - 100);
+  const marketWarmStart = Math.max(hedgeStart, auditStart - 6);
   const eta = 0.25;
 
   for (let i = 0; i < nHist; i++) {
@@ -531,12 +1067,20 @@ export const computePositionStrictSingleProbs = ({
       const p2 = history[i - 2];
       const { subsO, subsC } = buildSubModels(cur.c, p1, p2);
 
-      if (i >= auditStart) {
+      const needAC = i >= auditStart || (includeJodiHedge && (!marketJodiEngine || i >= marketWarmStart));
+      let aO = null;
+      let aC = null;
+      if (needAC) {
         const p3 = i >= 3 ? history[i - 3] : null;
         const p6 = i >= 6 ? history[i - 6] : null;
-        const upIdxA = byRC.get(`${cur.r - 1},${cur.c}`);
-        const upA = upIdxA !== undefined ? history[upIdxA] : null;
-        const { probO: aO, probC: aC } = applyLiftsAndCombine(subsO, subsC, p1, p2, p3, p6, upA, i, false);
+        const upIdxA = cur.r > 0 && cur.r - 1 <= maxRow && cur.c >= 0 && cur.c < cols ? jGridIdx[(cur.r - 1) * cols + cur.c] : -1;
+        const upA = upIdxA >= 0 ? history[upIdxA] : null;
+        const combined = applyLiftsAndCombine(subsO, subsC, p1, p2, p3, p6, upA, i, false);
+        aO = combined.probO;
+        aC = combined.probC;
+      }
+
+      if (i >= auditStart) {
         const topO3 = selectPairPlusOne(aO).digits;
         const topC3 = selectPairPlusOne(aC).digits;
         const topO4 = topKIndices(aO, 4);
@@ -563,6 +1107,68 @@ export const computePositionStrictSingleProbs = ({
         if (otc6.includes(cur.o) || otc6.includes(cur.cl)) recentAudit.otc6Pass++;
         if (otc7.includes(cur.o) || otc7.includes(cur.cl)) recentAudit.otc7Pass++;
         if (i === nHist - 1) recentAudit.lastDrawMissedBoth = !oh && !ch;
+      }
+
+      if (includeJodiHedge) {
+        if (marketJodiEngine) {
+          if (i >= marketWarmStart) {
+            marketJodiEngine.stepCausal(i, aO, aC, subsC[0], i >= auditStart ? recentAudit : null);
+          }
+        } else {
+        const curM = jMeta[i];
+        const exps = buildJodiExperts(aO, aC, subsC[0], i, cur.r, cur.c, null, null, false);
+        const sumWJ = wJ[0] + wJ[1] + wJ[2] + wJ[3] || 1;
+        const eff0 = 0.50 * JODI_HEDGE_BASE_WEIGHTS[0] + 0.50 * (wJ[0] / sumWJ);
+        const eff1 = 0.50 * JODI_HEDGE_BASE_WEIGHTS[1] + 0.50 * (wJ[1] / sumWJ);
+        const eff2 = 0.50 * JODI_HEDGE_BASE_WEIGHTS[2] + 0.50 * (wJ[2] / sumWJ);
+        const eff3 = 0.50 * JODI_HEDGE_BASE_WEIGHTS[3] + 0.50 * (wJ[3] / sumWJ);
+        if (!emaRaw) {
+          emaRaw = new Float64Array(100);
+          for (let j = 0; j < 100; j++) {
+            emaRaw[j] = eff0 * exps[0][j] + eff1 * exps[1][j] + eff2 * exps[2][j] + eff3 * exps[3][j];
+          }
+        } else {
+          for (let j = 0; j < 100; j++) {
+            const rawV = eff0 * exps[0][j] + eff1 * exps[1][j] + eff2 * exps[2][j] + eff3 * exps[3][j];
+            emaRaw[j] = (1 - JODI_EMA_BETA) * rawV + JODI_EMA_BETA * emaRaw[j];
+          }
+        }
+        const smoothed = emaRaw;
+
+        if (i >= auditStart && curM) {
+          let b1 = -1, b2 = -1, b3 = -1;
+          let s1 = -1, s2 = -1, s3 = -1;
+          for (let j = 0; j < 100; j++) {
+            const v = smoothed[j];
+            if (v > s1) { s3 = s2; b3 = b2; s2 = s1; b2 = b1; s1 = v; b1 = j; }
+            else if (v > s2) { s3 = s2; b3 = b2; s2 = v; b2 = j; }
+            else if (v > s3) { s3 = v; b3 = j; }
+          }
+          const h3 = b1 === curM.idx || b2 === curM.idx || b3 === curM.idx;
+          if (h3) recentAudit.top3JodiPass++;
+          else if (curM.o !== curM.cl && (b1 === curM.revIdx || b2 === curM.revIdx || b3 === curM.revIdx)) recentAudit.top3JodiRev++;
+          const ptScores = new Float64Array(10);
+          for (let j = 0; j < 100; j++) {
+            if (smoothed[j] > 0) ptScores[((j / 10) | 0) + (j % 10) >= 10 ? (((j / 10) | 0) + (j % 10) - 10) : (((j / 10) | 0) + (j % 10))] += Math.pow(Math.max(1e-9, smoothed[j]), 0.82);
+          }
+          let t1 = -1, t2 = -1, t3 = -1;
+          let ts1 = -1, ts2 = -1, ts3 = -1;
+          for (let d = 0; d < 10; d++) {
+            const v = ptScores[d];
+            if (v > ts1) { ts3 = ts2; t3 = t2; ts2 = ts1; t2 = t1; ts1 = v; t1 = d; }
+            else if (v > ts2) { ts3 = ts2; t3 = t2; ts2 = v; t2 = d; }
+            else if (v > ts3) { ts3 = v; t3 = d; }
+          }
+          if (t1 === curM.pt || t2 === curM.pt || t3 === curM.pt) recentAudit.top3TotalPass++;
+        }
+        if (curM) {
+          for (let k = 0; k < 4; k++) {
+            wJ[k] = Math.pow(wJ[k], 0.990) * Math.exp(0.35 * (Math.log(Math.max(1e-4, exps[k][curM.idx])) + 4.6052));
+          }
+          const mJ = (wJ[0] + wJ[1] + wJ[2] + wJ[3]) / 4 || 1;
+          for (let k = 0; k < 4; k++) wJ[k] /= mJ;
+        }
+        }
       }
 
       for (let m = 0; m < 5; m++) {
@@ -678,13 +1284,137 @@ export const computePositionStrictSingleProbs = ({
         if (cur.cl === p6.o) lag6OCH++;
       }
     }
-    const upIdx = byRC.get(`${cur.r - 1},${cur.c}`);
-    if (upIdx !== undefined) {
+    const upIdx = cur.r > 0 && cur.r - 1 <= maxRow && cur.c >= 0 && cur.c < cols ? jGridIdx[(cur.r - 1) * cols + cur.c] : -1;
+    if (upIdx >= 0) {
       const up = history[upIdx];
       if (up.o !== null && cur.o !== null) { wkOON++; if (cur.o === up.o) wkOOH++; }
       if (up.cl !== null && cur.cl !== null) { wkCCN++; if (cur.cl === up.cl) wkCCH++; }
       if (up.cl !== null && cur.o !== null) { wkCON++; if (cur.o === up.cl) wkCOH++; }
       if (up.o !== null && cur.cl !== null) { wkOCN++; if (cur.cl === up.o) wkOCH++; }
+    }
+
+    // Strictly causal Jodi-layer & User-Pattern counter updates
+    if (includeJodiHedge) {
+      if (marketJodiEngine) {
+        marketJodiEngine.observe(i);
+      } else {
+      if (i >= 150) {
+        const old150M = jMeta[i - 150];
+        if (old150M && lastJ[old150M.idx] === i - 150) dormant150++;
+      }
+      const curM = jMeta[i];
+      if (curM) {
+        if (curM.o !== curM.cl && !curM.isCut) {
+          nonRedParN++;
+          if ((curM.o & 1) === (curM.cl & 1)) nonRedParH++;
+        }
+        const p1M = i >= 1 ? jMeta[i - 1] : null;
+        const p2M = i >= 2 ? jMeta[i - 2] : null;
+        const p3M = i >= 3 ? jMeta[i - 3] : null;
+        const p5M = i >= 5 ? jMeta[i - 5] : null;
+        const p6M = i >= 6 ? jMeta[i - 6] : null;
+        const wk1M = upIdx >= 0 && upIdx < i ? jMeta[upIdx] : null;
+        const wk2Idx = cur.r - 2 >= 0 && cur.r - 2 <= maxRow ? jGridIdx[(cur.r - 2) * cols + cur.c] : -1;
+        const wk2M = wk2Idx >= 0 && wk2Idx < i ? jMeta[wk2Idx] : null;
+        const dL1Idx = cur.r - 1 >= 0 && cur.r - 1 <= maxRow && cur.c - 1 >= 0 ? jGridIdx[(cur.r - 1) * cols + cur.c - 1] : -1;
+        const dL1M = dL1Idx >= 0 && dL1Idx < i ? jMeta[dL1Idx] : null;
+        const dR1Idx = cur.r - 1 >= 0 && cur.r - 1 <= maxRow && cur.c + 1 < cols ? jGridIdx[(cur.r - 1) * cols + cur.c + 1] : -1;
+        const dR1M = dR1Idx >= 0 && dR1Idx < i ? jMeta[dR1Idx] : null;
+        const monIdx = cur.c > 0 && cur.r >= 0 && cur.r <= maxRow ? jGridIdx[cur.r * cols] : -1;
+        const monM = monIdx >= 0 && monIdx < i ? jMeta[monIdx] : null;
+
+        if (i >= 40) {
+          for (let d = 0; d < 10; d++) {
+            if (c7[d] >= 3) { c7hN++; if (curM.cl === d) c7hH++; }
+            if (o7[d] >= 3) { o7hN++; if (curM.o === d) o7hH++; }
+            const gO = i - lastO[d];
+            if (gO >= 20 && gO < 30) { og20N++; if (curM.o === d) og20H++; }
+            const gC = i - lastC[d];
+            if (gC >= 20 && gC < 30) { cg20N++; if (curM.cl === d) cg20H++; }
+          }
+          jG150N += dormant150;
+          if (i - lastJ[curM.idx] >= 150) jG150H++;
+        }
+        collectSameWeek(cur.r, cur.c, i);
+        for (let q = 0; q < swNonMonOLen; q++) { swOON++; if (curM.o === swNonMonOBuf[q]) swOOH++; }
+        for (let q = 0; q < swAllCLen; q++) { swCON++; if (curM.o === swAllCBuf[q]) swCOH++; }
+        for (let q = 0; q < swAllJLen; q++) {
+          const j = swAllJBuf[q];
+          if (!p1M || j !== p1M.idx) { swJExN++; if (curM.idx === j) swJExH++; }
+        }
+        if (!p1M || curM.idx !== p1M.idx) {
+          for (let q = 0; q < swAllFLen; q++) { swJFN++; if (curM.fkNum === swAllFBuf[q]) swJFH++; }
+        }
+        if (monM) { monRefN++; if (curM.o === monM.cl) monCOH++; if (curM.cl === monM.o) monOCH++; }
+        if (p6M) { l6CutN++; if (curM.o === cutDigit(p6M.cl)) l6CCO++; if (curM.o === cutDigit(p6M.o)) l6COO++; }
+        if (p3M) { l3CON++; if (curM.o === p3M.cl) l3COH++; }
+        if (wk1M) { wk1CutN++; if (curM.o === cutDigit(wk1M.cl)) wk1CCO++; if (curM.o === cutDigit(wk1M.o)) wk1COO++; }
+        if (dR1M) { dr1CutN++; if (curM.cl === cutDigit(dR1M.o)) dr1COC++; }
+        if (wk1M && wk2M && wk1M.o !== wk2M.o) { vpON++; if (curM.o === (2 * wk1M.o - wk2M.o + 20) % 10) vpOH++; }
+        if (p1M && p2M && p1M.o !== p2M.o) { hpON++; if (curM.o === (2 * p1M.o - p2M.o + 20) % 10) hpOH++; }
+
+        if (p1M) {
+          ccL1N++; if (curM.cc === p1M.cc) ccL1H++;
+          cnL1N++; if (curM.cn === p1M.cn) cnL1H++;
+          jL1ExN++;
+          if (curM.idx === p1M.idx) jL1ExH++;
+          if (curM.om5 === p1M.om5 && curM.cm5 === p1M.cm5) jL1OrdFH++;
+          if (!p1M.isCut && curM.idx === p1M.deadIdx) jL1DeadH++;
+        }
+        if (p2M && p1M) {
+          ptL2N++; if (curM.pt === p2M.pt) ptL2H++;
+          mtL2N++; if (curM.mt === p2M.mt) mtL2H++;
+          uCloseSumN++; if (curM.pt === (p1M.cl + p2M.cl) % 10) uCloseSumH++;
+          uCO2ON++; if (curM.o === (p1M.cl + p2M.o) % 10) uCO2OH++;
+        }
+        if (p3M && p2M) {
+          jL23ExN++;
+          if (curM.idx === p2M.idx || curM.idx === p3M.idx) jL23ExH++;
+          if (curM.om5 === p2M.om5 && curM.cm5 === p2M.cm5) jL2OrdFH++;
+          if (!p3M.isCut && curM.idx === p3M.deadIdx) jL3DeadH++;
+        }
+        if (i >= 10) {
+          jL410ExN++;
+          for (let L = 4; L <= 10; L++) {
+            const lm = jMeta[i - L];
+            if (lm && curM.idx === lm.idx) { jL410ExH++; break; }
+          }
+        }
+        if (p5M && p2M) {
+          uLag52N++;
+          if (curM.pt === (p5M.o + p2M.o) % 10) uLag52H++;
+        }
+        if (p6M) {
+          jL6FamN++; if (curM.fkNum === p6M.fkNum) jL6FamH++;
+          if (!p6M.isCut && curM.idx === p6M.deadIdx) jL6DeadH++;
+        }
+        if (wk1M) {
+          mtWk1N++; if (curM.mt === wk1M.mt) mtWk1H++;
+          uWk1CNN++; if (curM.pt === wk1M.cn) uWk1CNH++;
+          jWk1FamN++; if (curM.fkNum === wk1M.fkNum) jWk1FamH++;
+          if (wk1M.o !== wk1M.cl && curM.idx === wk1M.revIdx) jWk1RevH++;
+          if (!wk1M.isCut && curM.idx === wk1M.deadIdx) jWk1DeadH++;
+        }
+        if (wk1M && wk2M && wk1M.pt !== wk2M.pt) {
+          uVpPTN++;
+          if (curM.pt === (2 * wk1M.pt - wk2M.pt + 20) % 10) uVpPTH++;
+        }
+        if (dL1M) { jDiagLFamN++; if (curM.fkNum === dL1M.fkNum) jDiagLFamH++; }
+        if (dR1M) { jDiagRFamN++; if (curM.fkNum === dR1M.fkNum) jDiagRFamH++; }
+        if (monM) { jMonExN++; if (curM.idx === monM.idx) jMonExH++; if (curM.fkNum === monM.fkNum) jMonFamH++; }
+
+        if (i - lastJ[curM.idx] >= 150) dormant150--;
+        lastO[curM.o] = i;
+        lastC[curM.cl] = i;
+        lastJ[curM.idx] = i;
+        o7[curM.o]++;
+        c7[curM.cl]++;
+      }
+      if (i >= 7) {
+        const old7M = jMeta[i - 7];
+        if (old7M) { o7[old7M.o]--; c7[old7M.cl]--; }
+      }
+      }
     }
   }
 
@@ -692,8 +1422,8 @@ export const computePositionStrictSingleProbs = ({
   const prev2Cell = nHist > 1 ? history[nHist - 2] : null;
   const prev3Cell = nHist > 2 ? history[nHist - 3] : null;
   const prev6Cell = nHist > 5 ? history[nHist - 6] : null;
-  const upTargetIdx = byRC.get(`${targetRowIdx - 1},${clampedTargetCol}`);
-  const upCell = upTargetIdx !== undefined ? history[upTargetIdx] : null;
+  const upTargetIdx = targetRowIdx > 0 && targetRowIdx - 1 <= maxRow ? jGridIdx[(targetRowIdx - 1) * cols + clampedTargetCol] : -1;
+  const upCell = upTargetIdx >= 0 ? history[upTargetIdx] : null;
 
   const { subsO, subsC } = buildSubModels(clampedTargetCol, lastCell, prev2Cell);
   const baseOpenP = subsO[0];
@@ -744,6 +1474,65 @@ export const computePositionStrictSingleProbs = ({
     if (effWC[m] > effWC[topCloseIdx]) topCloseIdx = m;
   }
 
+  let jodiPatternHedge = null;
+  if (includeJodiHedge) {
+    if (marketJodiEngine) {
+      jodiPatternHedge = {
+        labels: SRIDEVI_JODI_ENGINE_META.labels,
+        weights: SRIDEVI_JODI_ENGINE_META.weights,
+        topJodiModel: SRIDEVI_JODI_ENGINE_META.topJodiModel,
+        isDedicatedMarketEngine: true,
+        engineName: SRIDEVI_JODI_ENGINE_META.engineName,
+        buildFinalJodiProbs: (pO, pC, lockedOpen = null, customBoost = null) =>
+          marketJodiEngine.buildFinalJodiProbs(pO, pC, baseCloseP, targetRowIdx, clampedTargetCol, lockedOpen, customBoost)
+      };
+    } else {
+    const sumWJ = wJ[0] + wJ[1] + wJ[2] + wJ[3] || 1;
+    const effWJ = [0, 1, 2, 3].map((k) => 0.50 * JODI_HEDGE_BASE_WEIGHTS[k] + 0.50 * (wJ[k] / sumWJ));
+    let topJodiIdx = 0;
+    for (let k = 1; k < 4; k++) {
+      if (effWJ[k] > effWJ[topJodiIdx]) topJodiIdx = k;
+    }
+    jodiPatternHedge = {
+      labels: JODI_PATTERN_EXPERT_LABELS,
+      weights: effWJ.map((v) => parseFloat(v.toFixed(3))),
+      topJodiModel: JODI_PATTERN_EXPERT_LABELS[topJodiIdx],
+      buildFinalJodiProbs: (pO, pC, lockedOpen = null, customBoost = null) => {
+        const built = buildJodiExperts(pO, pC, baseCloseP, nHist, targetRowIdx, clampedTargetCol, lockedOpen, customBoost, true);
+        const rawMix = new Array(100).fill(0);
+        for (let j = 0; j < 100; j++) {
+          for (let k = 0; k < 4; k++) {
+            rawMix[j] += effWJ[k] * built.experts[k][j];
+          }
+        }
+        let finalRaw = rawMix;
+        if (emaRaw) {
+          if (lockedOpen === null) {
+            finalRaw = new Array(100);
+            for (let j = 0; j < 100; j++) {
+              finalRaw[j] = (1 - JODI_EMA_BETA) * rawMix[j] + JODI_EMA_BETA * emaRaw[j];
+            }
+          } else {
+            let rowSum = 0;
+            for (let c = 0; c < 10; c++) rowSum += emaRaw[lockedOpen * 10 + c];
+            finalRaw = new Array(100).fill(0);
+            for (let c = 0; c < 10; c++) {
+              const j = lockedOpen * 10 + c;
+              const emaC = rowSum > 0 ? emaRaw[j] / rowSum : rawMix[j];
+              finalRaw[j] = (1 - JODI_EMA_BETA) * rawMix[j] + JODI_EMA_BETA * emaC;
+            }
+          }
+        }
+        return {
+          jodiProbs: temperProbs(finalRaw, 0.82),
+          jodiPatternLogs: built.patternLogs,
+          jodiLifts: built.jodiLifts
+        };
+      }
+    };
+    }
+  }
+
   return {
     openSingleProb,
     closeSingleProb,
@@ -759,6 +1548,7 @@ export const computePositionStrictSingleProbs = ({
       topOpenModel: HEDGE_SUBMODEL_LABELS[topOpenIdx],
       topCloseModel: HEDGE_SUBMODEL_LABELS[topCloseIdx]
     },
+    jodiPatternHedge,
     lifts,
     recentAudit,
     lastCell,
@@ -826,6 +1616,7 @@ export const computePositionStrictJodiPrediction = ({
       targetColDisplay: targetColIdx + 1,
       colHeaderDisplay,
       top1: null,
+      top3: [],
       top5: [],
       topOpens: [],
       topCloses: [],
@@ -842,6 +1633,7 @@ export const computePositionStrictJodiPrediction = ({
       topConditionPairs: [],
       recentAudit: null,
       hedgeWeights: null,
+      jodiPatternHedge: null,
       lifts: null,
       candidateLogs: {},
       auditNotes: []
@@ -852,12 +1644,14 @@ export const computePositionStrictJodiPrediction = ({
     history,
     targetColIdx,
     safeCols,
-    targetRowIdx
+    targetRowIdx,
+    includeJodiHedge: true,
+    marketKey: profile.marketKey
   });
 
   let openSingleProb = [...singleRes.openSingleProb];
   let closeSingleProb = [...singleRes.closeSingleProb];
-  const { pairCoupling, sameDayEqLift, sameDayCutLift = 1.0, hedgeWeights, lifts, recentAudit, lastCell, openReasons, closeReasons } = singleRes;
+  const { pairCoupling, sameDayEqLift, sameDayCutLift = 1.0, hedgeWeights, jodiPatternHedge, lifts, recentAudit, lastCell, openReasons, closeReasons } = singleRes;
 
   if (usedLiveOpen && detectedLiveOpen) {
     const lockedO = detectedLiveOpen.openDigit;
@@ -871,13 +1665,6 @@ export const computePositionStrictJodiPrediction = ({
         (c === lockedCut ? sameDayCutLift : 1.0)
     );
     closeSingleProb = normalize10(adjustedClose);
-  }
-
-  // Mild cooldown for exact Jodi repeated in last 3 draws
-  const recentJodiSet = new Set();
-  for (let lag = 1; lag <= Math.min(3, history.length); lag++) {
-    const prev = history[history.length - lag];
-    if (prev?.v) recentJodiSet.add(prev.v);
   }
 
   // Gentle direct tie-breaker (max +3%) for user-marked custom visual patterns (never swaps Open/Close!)
@@ -896,24 +1683,18 @@ export const computePositionStrictJodiPrediction = ({
     });
   }
 
-  // Score all 100 Jodis strictly preserving Open & Close positions
-  const jodiRaw = new Float64Array(100);
-  for (let o = 0; o < 10; o++) {
-    for (let c = 0; c < 10; c++) {
-      const idx = o * 10 + c;
-      if (usedLiveOpen && detectedLiveOpen && o !== detectedLiveOpen.openDigit) {
-        jodiRaw[idx] = 0;
-        continue;
-      }
-      const jodi = `${o}${c}`;
-      const eqLift = o === c ? sameDayEqLift : 1.0;
-      const cool = recentJodiSet.has(jodi) ? 0.92 : 1.0;
-      jodiRaw[idx] = openSingleProb[o] * closeSingleProb[c] * pairCoupling[o][c] * eqLift * cool * customBoost[idx];
-    }
-  }
-
-  const jodiProbs = normalizeProbs(Array.from(jodiRaw));
-  const rankedIndices = Array.from({ length: 100 }, (_, i) => i).sort((a, b) => jodiProbs[b] - jodiProbs[a]);
+  // Score all 100 Jodis using dedicated per-market engine (when registered) or 4-Expert Online Pattern Hedge
+  // (Open/Close single probabilities stay 100% unchanged!)
+  const lockedOpenDigit = usedLiveOpen && detectedLiveOpen ? detectedLiveOpen.openDigit : null;
+  const { jodiProbs, rankedIndices: customRankedIndices, jodiPatternLogs, jodiLifts, marketAuditNotes } = jodiPatternHedge.buildFinalJodiProbs(
+    openSingleProb,
+    closeSingleProb,
+    lockedOpenDigit,
+    customBoost
+  );
+  const rankedIndices = Array.isArray(customRankedIndices) && customRankedIndices.length === 100
+    ? customRankedIndices
+    : Array.from({ length: 100 }, (_, i) => i).sort((a, b) => jodiProbs[b] - jodiProbs[a]);
   const maxJodiP = Math.max(jodiProbs[rankedIndices[0]] || 1e-6, 1e-6);
 
   const candidateLogs = {};
@@ -940,10 +1721,12 @@ export const computePositionStrictJodiPrediction = ({
       .sort((a, b) => b[1] - a[1])
       .slice(0, 2)
       .forEach(([lbl, pts]) => logs.push({ pts: Math.round(pts), label: `Close ${c}: ${lbl}` }));
-    const coup = pairCoupling[o][c];
-    if (coup > 1.03) logs.push({ pts: Math.round((coup - 1) * 50), label: `O${o}→C${c} coupling ×${coup.toFixed(2)}` });
-    if (o === c && sameDayEqLift > 1.03) logs.push({ pts: Math.round((sameDayEqLift - 1) * 50), label: `Same-digit double lift ×${sameDayEqLift.toFixed(2)}` });
-    if (logs.length === 0) logs.push({ pts: Math.round(p * 1000), label: `Position-Strict Hedge posterior (O=${(openSingleProb[o] * 100).toFixed(1)}%, C=${(closeSingleProb[c] * 100).toFixed(1)}%)` });
+    const pLogs = jodiPatternLogs[jIdx] || [];
+    pLogs
+      .sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts))
+      .slice(0, 4)
+      .forEach((entry) => logs.push({ pts: entry.pts, label: entry.label }));
+    if (logs.length === 0) logs.push({ pts: Math.round(p * 1000), label: `Pattern-Hedge posterior (O=${(openSingleProb[o] * 100).toFixed(1)}%, C=${(closeSingleProb[c] * 100).toFixed(1)}%)` });
     candidateLogs[jodi] = logs;
 
     return {
@@ -965,7 +1748,8 @@ export const computePositionStrictJodiPrediction = ({
   };
 
   const top5 = rankedIndices.slice(0, 5).map(formatJodi);
-  const top1 = top5[0] || null;
+  const top3 = top5.slice(0, 3);
+  const top1 = top3[0] || null;
 
   // Top Opens & Top Closes (strictly isolated positions, ALWAYS 2 Mains + 1 Cut)
   let topOpens;
@@ -1081,9 +1865,18 @@ export const computePositionStrictJodiPrediction = ({
     };
   });
 
+  const auditJodiLines = Array.isArray(marketAuditNotes) && marketAuditNotes.length > 0
+    ? marketAuditNotes
+    : [
+        `4-Expert Jodi Pattern Hedge: Lead=${jodiPatternHedge.topJodiModel} | Lag1Ex ${jodiLifts.l1ExLift.toFixed(2)}x | CloseSum ${jodiLifts.uCsLift.toFixed(2)}x | PT2 ${jodiLifts.ptL2Lift.toFixed(2)}x | MT2 ${jodiLifts.mtL2Lift.toFixed(2)}x | CC1 ${jodiLifts.ccL1Lift.toFixed(2)}x | Wk1Fam ${jodiLifts.wk1FamLift.toFixed(2)}x`,
+        `Jodi OC-Ref & Same-Week: 7dCloseHot ${jodiLifts.c7HotL.toFixed(2)}x | Mon C→O ${jodiLifts.monCOL.toFixed(2)}x | SW-Open ${jodiLifts.swOOL.toFixed(2)}x | SW-Exact ${jodiLifts.swJExL.toFixed(2)}x | SW-Fam ${jodiLifts.swJFL.toFixed(2)}x | 150dCold ${jodiLifts.jG150L.toFixed(2)}x | EMA 12%`
+      ];
+
   const auditNotes = [
     `Auto-Learned Last Draw: ${lastCell?.v || '--'} (${COL_HEADERS[lastCell?.c] || `Col ${(lastCell?.c || 0) + 1}`}) → Predicting Week #${targetRowIdx + 1}, ${colHeaderDisplay}`,
     `Anti-Reversal Hedge Leading Models: Open=${hedgeWeights.topOpenModel} | Close=${hedgeWeights.topCloseModel} (strictly isolated Open vs Close)`,
+    ...auditJodiLines,
+    `Last ${recentAudit.n} Draws Audit: Top3 Jodi=${recentAudit.top3JodiPass}P/${recentAudit.n - recentAudit.top3JodiPass}F (+${recentAudit.top3JodiRev} Rev) | Top3 +Total=${recentAudit.top3TotalPass}/${recentAudit.n} | Strict3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}%`,
     `Position Lifts: O→O ${lifts.oo1Lift.toFixed(2)}x (2d ${lifts.oo2Lift.toFixed(2)}x) | C→O ${lifts.co1Lift.toFixed(2)}x | C→C ${lifts.cc1Lift.toFixed(2)}x (2d ${lifts.cc2Lift.toFixed(2)}x) | O→C ${lifts.oc1Lift.toFixed(2)}x | EqDouble ${sameDayEqLift.toFixed(2)}x`,
     `Last ${recentAudit.n} Draws Top-3 Audit: Strict3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}% (${recentAudit.anyDirect}P/${recentAudit.n - recentAudit.anyDirect}F) | OTC3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.otc3Pass) / recentAudit.n).toFixed(0) : 0}% | O→O ${recentAudit.openDirect} vs O→C ${recentAudit.openRev} | C→C ${recentAudit.closeDirect} vs C→O ${recentAudit.closeRev}`,
     `Condition & Totals: Top Cond ${topConditionPairs[0]?.condPair} (${topConditionPairs[0]?.jodis.join('/')}) | +Total ${topPlusTotals[0]?.digit} (${topPlusTotals[0]?.prob}%) | -Total ${topMinusTotals[0]?.digit} (${topMinusTotals[0]?.prob}%)`
@@ -1107,6 +1900,7 @@ export const computePositionStrictJodiPrediction = ({
     targetColDisplay: targetColIdx + 1,
     colHeaderDisplay,
     top1,
+    top3,
     top5,
     topOpens,
     topCloses,
@@ -1123,6 +1917,13 @@ export const computePositionStrictJodiPrediction = ({
     topConditionPairs,
     recentAudit,
     hedgeWeights,
+    jodiPatternHedge: {
+      labels: jodiPatternHedge.labels,
+      weights: jodiPatternHedge.weights,
+      topJodiModel: jodiPatternHedge.topJodiModel,
+      isDedicatedMarketEngine: Boolean(jodiPatternHedge.isDedicatedMarketEngine),
+      engineName: jodiPatternHedge.engineName || null
+    },
     lifts,
     candidateLogs,
     auditNotes
