@@ -728,7 +728,7 @@ export const ChartProvider = ({ children }) => {
     const chartName = (targetName || activeChartName).trim().toUpperCase();
     const preset = DEFAULT_PRESETS[chartName] || BUILTIN_PRESETS_LIBRARY[chartName];
     if (preset?.chartType === 'pana') {
-      const remotePana = await fetchLatestGithubPreset(chartName);
+      const remotePana = await fetchLatestGithubPreset(chartName, { preferApi: true });
       if (remotePana && Array.isArray(remotePana.data)) {
         const mergedPana = mergeRemotePresetWithLocal(remotePana, chartsRef.current?.[chartName], chartName);
         setCharts((prev) => ({ ...prev, [chartName]: mergedPana }));
@@ -738,7 +738,7 @@ export const ChartProvider = ({ children }) => {
           setStoredModifiedPresets(mod);
         } catch (e) {}
         idbSaveChart(chartName, mergedPana);
-        setLastAutoSyncAt(new Date().toISOString());
+        setLastAutoSyncAt(mergedPana.updatedAt || new Date().toISOString());
         return mergedPana;
       }
       const freshPana = {
@@ -756,7 +756,7 @@ export const ChartProvider = ({ children }) => {
       );
       return freshPana;
     }
-    let syncedData = await fetchLiveChartData(chartName);
+    let syncedData = await fetchLiveChartData(chartName, { preferApi: true });
 
     // Fallback to clean built-in preset if live fetch fails or returns less complete data than preset
     const isLiveDowngrade =
@@ -912,11 +912,11 @@ export const ChartProvider = ({ children }) => {
     }));
     setActiveChartName(cleanName);
 
-    // 4. Safe non-blocking live check (updates Jodi & Pana presets including Open->Close upgrades)
+    // 4. Safe non-blocking live check (uses instant GitHub API first so no 5-min CDN lag)
     const remotePromise =
       freshChart.chartType === 'pana'
-        ? fetchLatestGithubPreset(cleanName)
-        : fetchLiveChartData(cleanName);
+        ? fetchLatestGithubPreset(cleanName, { preferApi: true })
+        : fetchLiveChartData(cleanName, { preferApi: true });
     remotePromise.then((liveData) => {
       if (!liveData || !Array.isArray(liveData.data) || liveData.cols !== freshChart.cols) return;
       const liveVer = Number(liveData.presetVersion || 0);

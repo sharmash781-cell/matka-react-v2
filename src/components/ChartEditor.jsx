@@ -34,7 +34,7 @@ const parseJodiTokens = (input) => {
 };
 
 export const ChartEditor = () => {
-  const { charts = {}, activeChartName, setActiveChartName, activeChart, saveChart, syncLiveChart, resetChartToLatest, BUILTIN_PRESETS_LIBRARY = {}, setActiveTab, setLastEditedCell } = useChart();
+  const { charts = {}, activeChartName, setActiveChartName, activeChart, saveChart, syncLiveChart, resetChartToLatest, lastAutoSyncAt, BUILTIN_PRESETS_LIBRARY = {}, setActiveTab, setLastEditedCell } = useChart();
   const hasBuiltinPreset = Boolean(BUILTIN_PRESETS_LIBRARY?.[(activeChartName || '').trim().toUpperCase()]);
 
   const [nameInput, setNameInput] = useState(activeChartName || 'NEW CHART');
@@ -64,6 +64,23 @@ export const ChartEditor = () => {
       ));
   const displayTitle = getChartDisplayName(activeChartName, activeChart);
 
+  const describeLastFilledCell = (data, cols) => {
+    if (!Array.isArray(data)) return '';
+    for (let r = data.length - 1; r >= 0; r--) {
+      const row = data[r];
+      if (!Array.isArray(row)) continue;
+      for (let c = Math.min(cols || row.length, row.length) - 1; c >= 0; c--) {
+        const cell = row[c];
+        const v = (cell && cell.val ? String(cell.val) : '').trim();
+        if (v !== '') {
+          const day = COL_HEADERS[c] || `C${c + 1}`;
+          return `Row #${r + 1} ${day} = ${v}`;
+        }
+      }
+    }
+    return '';
+  };
+
   const handleSyncLiveChart = async () => {
     if (isSyncing) return;
     setIsSyncing(true);
@@ -74,13 +91,14 @@ export const ChartEditor = () => {
         setGrid(synced.data);
         setRowsInput(synced.rows);
         setColsInput(synced.cols);
-        if (synced.isLive) {
-          setSaveSuccessMsg(`✅ Synced "${synced.name}" with latest live server results (${synced.rows} Rows × ${synced.cols} Cols)!`);
+        const lastInfo = describeLastFilledCell(synced.data, synced.cols);
+        if (synced.isLive && !synced.isPresetFallback) {
+          setSaveSuccessMsg(`✅ Synced "${synced.name}" (v${synced.presetVersion || 1}) • Latest: ${lastInfo || 'N/A'}`);
         } else {
-          setSaveSuccessMsg(`✅ Refreshed & Restored "${synced.name}" dataset (${synced.rows} Rows × ${synced.cols} Cols)!`);
+          setSaveSuccessMsg(`✅ Refreshed "${synced.name}" • Latest: ${lastInfo || 'N/A'}`);
         }
       }
-      setTimeout(() => setSaveSuccessMsg(''), 5000);
+      setTimeout(() => setSaveSuccessMsg(''), 6000);
     } catch (err) {
       setSaveSuccessMsg(`⚠️ Refresh failed: ${err.message || 'Check network connection'}`);
       setTimeout(() => setSaveSuccessMsg(''), 5000);
@@ -89,14 +107,32 @@ export const ChartEditor = () => {
     }
   };
 
-  const handleResetToLatest = () => {
-    const fresh = resetChartToLatest(activeChartName);
-    if (fresh && fresh.data) {
-      setGrid(fresh.data);
-      setRowsInput(fresh.rows);
-      setColsInput(fresh.cols);
-      setSaveSuccessMsg(`✅ Restored latest up-to-date "${fresh.name}" chart (${fresh.rows} Rows × ${fresh.cols} Cols)!`);
+  const handleResetToLatest = async () => {
+    if (isSyncing) return;
+    setIsSyncing(true);
+    setSaveSuccessMsg(`Resetting "${activeChartName}" and fetching latest live results...`);
+    try {
+      const fresh = resetChartToLatest(activeChartName);
+      if (fresh && fresh.data) {
+        setGrid(fresh.data);
+        setRowsInput(fresh.rows);
+        setColsInput(fresh.cols);
+      }
+      const synced = await syncLiveChart(activeChartName);
+      const target = (synced && synced.data) ? synced : fresh;
+      if (target && target.data) {
+        setGrid(target.data);
+        setRowsInput(target.rows);
+        setColsInput(target.cols);
+        const lastInfo = describeLastFilledCell(target.data, target.cols);
+        setSaveSuccessMsg(`✅ Reset & Synced "${target.name}" (v${target.presetVersion || 1}) • Latest: ${lastInfo || 'N/A'}`);
+      }
+      setTimeout(() => setSaveSuccessMsg(''), 6000);
+    } catch (err) {
+      setSaveSuccessMsg(`⚠️ Reset failed: ${err.message || 'Check network connection'}`);
       setTimeout(() => setSaveSuccessMsg(''), 5000);
+    } finally {
+      setIsSyncing(false);
     }
   };
 
@@ -734,12 +770,21 @@ export const ChartEditor = () => {
               {hasBuiltinPreset && (
                 <button
                   onClick={handleResetToLatest}
-                  title="Reset chart back to clean up-to-date rows (undo deleted test numbers)"
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black shadow-lg transition-all active:scale-95 border bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300"
+                  disabled={isSyncing}
+                  title="Reset chart back to clean up-to-date rows and pull latest live results from GitHub"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black shadow-lg transition-all active:scale-95 border bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300 disabled:opacity-60"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                   <span>Reset Latest</span>
                 </button>
+              )}
+              {lastAutoSyncAt && (
+                <span
+                  title="Last verified cloud auto-sync time"
+                  className="text-[10px] font-mono text-emerald-300 bg-emerald-950/70 border border-emerald-700/60 px-2 py-1 rounded-lg"
+                >
+                  Sync: {new Date(lastAutoSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </span>
               )}
             </div>
           </div>

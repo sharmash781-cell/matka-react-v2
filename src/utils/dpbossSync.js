@@ -58,20 +58,12 @@ export const fetchGithubSyncManifest = async () => {
   return null;
 };
 
-export const fetchLatestGithubPreset = async (chartKey) => {
+export const fetchLatestGithubPreset = async (chartKey, { preferApi = false } = {}) => {
   const cleanKey = chartKey ? chartKey.trim().toUpperCase() : '';
   const rawUrl = GITHUB_RAW_MAP[cleanKey];
   if (!rawUrl) return null;
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
-    const res = await fetch(`${rawUrl}?t=${Date.now()}`, {
-      cache: 'no-store',
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
-    if (!res.ok) return null;
-    const json = await res.json();
+
+  const parsePresetJson = (json) => {
     if (json && Array.isArray(json.data)) {
       return {
         ...json,
@@ -81,6 +73,45 @@ export const fetchLatestGithubPreset = async (chartKey) => {
         isLive: true
       };
     }
+    return null;
+  };
+
+  // On manual Refresh / Reset Latest clicks, hit GitHub Contents API first (no 5-min raw CDN lag)
+  if (preferApi) {
+    const fileMatch = rawUrl.match(/\/main\/(src\/data\/[^/?#]+\.json)/);
+    if (fileMatch) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
+        const apiRes = await fetch(
+          `https://api.github.com/repos/sharmash781-cell/matka-react-v2/contents/${fileMatch[1]}?ref=main`,
+          {
+            cache: 'no-store',
+            headers: { Accept: 'application/vnd.github.raw' },
+            signal: controller.signal
+          }
+        );
+        clearTimeout(timeoutId);
+        if (apiRes.ok) {
+          const parsed = parsePresetJson(await apiRes.json());
+          if (parsed) return parsed;
+        }
+      } catch (e) {
+        // Rate limit or offline — fall through to raw.githubusercontent.com
+      }
+    }
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(`${rawUrl}?t=${Date.now()}`, {
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
+    if (!res.ok) return null;
+    return parsePresetJson(await res.json());
   } catch (e) {
     // Offline or network issue — silently ignore
   }
@@ -128,12 +159,12 @@ export const parseDpbossHtml = (htmlText, cleanName) => {
   };
 };
 
-export const fetchLiveChartData = async (chartName) => {
+export const fetchLiveChartData = async (chartName, { preferApi = false } = {}) => {
   const cleanName = chartName ? chartName.trim().toUpperCase() : 'MAIN BAZAR';
   const targetUrl = DPBOSS_URL_MAP[cleanName] || DPBOSS_URL_MAP['MAIN BAZAR'];
 
-  // 1. Verified GitHub Live Raw Feed FIRST (dual-source checked by auto-sync bot!)
-  const ghPreset = await fetchLatestGithubPreset(cleanName);
+  // 1. Verified GitHub Live Feed FIRST (dual-source checked by auto-sync bot!)
+  const ghPreset = await fetchLatestGithubPreset(cleanName, { preferApi });
   if (ghPreset) {
     return ghPreset;
   }

@@ -230,6 +230,9 @@ function normalizePanaStr(raw) {
 function normalizeValStr(raw) {
   const s = (raw || '').trim();
   if (!s) return '';
+  // Live Open formatted as "3*" (e.g. MatkaFun Jodi table) -> extract single digit "3"
+  const liveOpenMatch = s.match(/^(\d)\*+$/);
+  if (liveOpenMatch) return liveOpenMatch[1];
   if (isStarOrHoliday(s)) return '**';
   const digits = s.replace(/\D/g, '');
   if (digits.length === 2 || digits.length === 1) return digits;

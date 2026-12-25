@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-25T16:29:13.741Z",
+  "syncedAt": "2026-12-25T16:50:42.943Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
@@ -54,8 +54,8 @@
       "file": "main_bazar_preset.json",
       "rows": 568,
       "cols": 5,
-      "presetVersion": 1,
-      "updatedAt": "2026-12-25T12:20:07.004Z"
+      "presetVersion": 2,
+      "updatedAt": "2026-12-25T16:50:35.703Z"
     },
     "RAJADHANI NIGHT": {
       "file": "raja_dhani_night_preset.json",
@@ -82,8 +82,8 @@
       "file": "kalyan_night_preset.json",
       "rows": 367,
       "cols": 5,
-      "presetVersion": 1,
-      "updatedAt": "2026-12-25T12:20:10.986Z"
+      "presetVersion": 2,
+      "updatedAt": "2026-12-25T16:50:40.614Z"
     },
     "SITA NIGHT": {
       "file": "sita_night_preset.json",
