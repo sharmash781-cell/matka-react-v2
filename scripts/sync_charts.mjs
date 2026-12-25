@@ -156,7 +156,12 @@ const MARKETS = [
     tradingCols: 6,
     sundayHoliday: false,
     primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/night-time-bazar.php' },
-    crossCheck: { type: 'sk', label: 'DPBoss.boston', url: 'https://dpboss.boston/panel-chart-record/night-time-bazar.php' }
+    crossCheck: { type: 'sk', label: 'DPBoss.boston', url: 'https://dpboss.boston/panel-chart-record/night-time-bazar.php' },
+    liveOpenCheck: {
+      marketLabel: 'NIGHT TIME BAZAR',
+      primaryUrl: 'https://dpbossss.com/',
+      crossUrl: 'https://dpboss.boston/'
+    }
   }
 ];
 
@@ -543,6 +548,36 @@ function digitSumMod10(p) {
   return (Number(p[0]) + Number(p[1]) + Number(p[2])) % 10;
 }
 
+function getTodayIST() {
+  const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
+  const iso = ist.toISOString().slice(0, 10);
+  const utcDay = ist.getUTCDay(); // 0=Sun..6=Sat
+  const colIdx = (utcDay + 6) % 7; // 0=Mon..6=Sun
+  return { iso, colIdx };
+}
+
+function extractHomepageLiveOpen(html, marketLabel) {
+  if (!html || !marketLabel) return null;
+  const lower = html.toLowerCase();
+  const needle = marketLabel.toLowerCase();
+  const escaped = marketLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rx = new RegExp(`^${escaped}\\s+(\\d{3})-(\\d)(?!\\d|-\\d{3})(?:\\s|$)`, 'i');
+  let pos = 0;
+  while ((pos = lower.indexOf(needle, pos)) !== -1) {
+    const snippet = stripTags(html.slice(pos, pos + 260));
+    const m = snippet.match(rx);
+    if (m) {
+      const openPana = m[1];
+      const openDigit = m[2];
+      if (digitSumMod10(openPana) === Number(openDigit)) {
+        return { openPana, val: openDigit, closePana: '' };
+      }
+    }
+    pos += needle.length;
+  }
+  return null;
+}
+
 function assertPanaMath(marketName, weekLabel, colIdx, cell) {
   const { openPana, val, closePana } = cell;
   if (!val || val === '**') return;
@@ -786,6 +821,40 @@ export async function run() {
       const json = JSON.parse(fs.readFileSync(filePath, 'utf8'));
       const primaryRows = await fetchParsedSource(market.primary, market);
       const crossRows = market.crossCheck ? await fetchParsedSource(market.crossCheck, market) : null;
+
+      // Dual-source live Open check on DPBoss homepages (for markets whose panel table waits until Close)
+      if (market.liveOpenCheck && primaryRows.length > 0) {
+        const todayIST = getTodayIST();
+        const lastWk = primaryRows[primaryRows.length - 1];
+        const coversToday = lastWk && lastWk.startISO <= todayIST.iso && todayIST.iso <= lastWk.endISO;
+        const canFillCol =
+          coversToday &&
+          todayIST.colIdx < market.tradingCols &&
+          lastWk.cells[todayIST.colIdx] &&
+          lastWk.cells[todayIST.colIdx].val === '' &&
+          (todayIST.colIdx === 0 || (lastWk.cells[todayIST.colIdx - 1] && lastWk.cells[todayIST.colIdx - 1].val !== ''));
+        if (canFillCol) {
+          try {
+            const [pHome, cHome] = await Promise.all([
+              fetchHtml(market.liveOpenCheck.primaryUrl),
+              fetchHtml(market.liveOpenCheck.crossUrl)
+            ]);
+            const pOpen = extractHomepageLiveOpen(pHome, market.liveOpenCheck.marketLabel);
+            const cOpen = extractHomepageLiveOpen(cHome, market.liveOpenCheck.marketLabel);
+            if (pOpen && cOpen && pOpen.openPana === cOpen.openPana && pOpen.val === cOpen.val) {
+              lastWk.cells[todayIST.colIdx] = { ...pOpen };
+              if (crossRows) {
+                const crossLast = crossRows.find((r) => r.startISO === lastWk.startISO);
+                if (crossLast && crossLast.cells[todayIST.colIdx] && crossLast.cells[todayIST.colIdx].val === '') {
+                  crossLast.cells[todayIST.colIdx] = { ...cOpen };
+                }
+              }
+            }
+          } catch {
+            // Homepage live Open check is best-effort; never fail panel sync
+          }
+        }
+      }
 
       let optionalNote = '';
       let optionalLastWeekVals = null;

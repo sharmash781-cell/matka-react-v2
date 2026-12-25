@@ -168,6 +168,25 @@ const countFilledCells = (data) => {
   return count;
 };
 
+const calcChartCompletenessScore = (data) => {
+  if (!Array.isArray(data)) return 0;
+  let score = 0;
+  for (let r = 0; r < data.length; r++) {
+    const row = data[r];
+    if (!Array.isArray(row)) continue;
+    for (let c = 0; c < row.length; c++) {
+      const cell = row[c];
+      if (!cell || typeof cell !== 'object') continue;
+      const v = (cell.val || '').toString().trim().toUpperCase();
+      if (/^\d{2}$/.test(v) || v === '**' || v === '*' || v === 'XX' || v === 'X') score += 2;
+      else if (/^\d$/.test(v)) score += 1;
+      if ((cell.openPana || '').toString().trim() !== '') score += 1;
+      if ((cell.closePana || '').toString().trim() !== '') score += 1;
+    }
+  }
+  return score;
+};
+
 const cloneChartObject = (chart, cleanName) => {
   const clonedData = deepCloneChartData(chart.data);
   let resolvedType = chart.chartType || 'jodi';
@@ -644,7 +663,14 @@ export const ChartProvider = ({ children }) => {
           const curVer = Number(cur?.presetVersion || 0);
           const remoteRows = Number(entry.rows || 0);
           const curRows = Array.isArray(cur?.data) ? cur.data.length : 0;
-          if (!cur || remoteVer > curVer || remoteRows > curRows) {
+          const remoteUpdatedAt = new Date(entry.updatedAt || 0).getTime();
+          const curUpdatedAt = new Date(cur?.updatedAt || 0).getTime();
+          if (
+            !cur ||
+            remoteVer > curVer ||
+            remoteRows > curRows ||
+            (!cur?.userModified && remoteUpdatedAt > curUpdatedAt)
+          ) {
             keysToFetch.push(cleanKey);
           }
         });
@@ -684,7 +710,7 @@ export const ChartProvider = ({ children }) => {
     };
 
     const startTimer = setTimeout(pullRemoteUpdates, 1200);
-    const intervalId = setInterval(pullRemoteUpdates, 180000);
+    const intervalId = setInterval(pullRemoteUpdates, 60000);
     const onVisibility = () => {
       if (document.visibilityState === 'visible') pullRemoteUpdates();
     };
@@ -732,12 +758,12 @@ export const ChartProvider = ({ children }) => {
     }
     let syncedData = await fetchLiveChartData(chartName);
 
-    // Fallback to clean built-in preset if live fetch fails or returns fewer filled cells than preset
+    // Fallback to clean built-in preset if live fetch fails or returns less complete data than preset
     const isLiveDowngrade =
       syncedData &&
       preset &&
       syncedData.cols === preset.cols &&
-      countFilledCells(syncedData.data) < countFilledCells(preset.data);
+      calcChartCompletenessScore(syncedData.data) < calcChartCompletenessScore(preset.data);
 
     if (!syncedData || isLiveDowngrade) {
       const fallbackSource = preset || DEFAULT_PRESETS["MAIN BAZAR"];
@@ -746,6 +772,21 @@ export const ChartProvider = ({ children }) => {
         updatedAt: new Date().toISOString(),
         isPresetFallback: true
       };
+    }
+
+    if (syncedData.isLive && !syncedData.isPresetFallback) {
+      const merged = mergeRemotePresetWithLocal(syncedData, chartsRef.current?.[chartName], chartName);
+      setCharts((prev) => ({ ...prev, [chartName]: merged }));
+      try {
+        if (BASE_CHART_NAMES.has(chartName)) {
+          const mod = getStoredModifiedPresets();
+          mod[chartName] = merged;
+          setStoredModifiedPresets(mod);
+        }
+      } catch (e) { }
+      idbSaveChart(chartName, merged);
+      setLastAutoSyncAt(merged.updatedAt || new Date().toISOString());
+      return merged;
     }
 
     saveChart(
@@ -757,7 +798,7 @@ export const ChartProvider = ({ children }) => {
       syncedData.dates || []
     );
     return syncedData;
-  }, [activeChartName, saveChart]);
+  }, [activeChartName, saveChart, mergeRemotePresetWithLocal]);
 
   const [recentlyDeleted, setRecentlyDeleted] = useState(() => {
     try {
@@ -871,30 +912,38 @@ export const ChartProvider = ({ children }) => {
     }));
     setActiveChartName(cleanName);
 
-    // 4. Safe non-blocking live check (Jodi only — dpbossSync does not parse Pana charts)
-    if (freshChart.chartType !== 'pana') {
-      fetchLiveChartData(cleanName).then((liveData) => {
-        if (!liveData || !Array.isArray(liveData.data) || liveData.cols !== freshChart.cols) return;
-        const liveFilled = countFilledCells(liveData.data);
-        const presetFilled = countFilledCells(freshChart.data);
-        const isStrictlyNewer =
-          liveFilled > presetFilled ||
-          (liveData.data.length > freshChart.data.length && liveFilled >= presetFilled);
-        if (isStrictlyNewer) {
-          saveChart(
-            cleanName,
-            liveData.rows || liveData.data.length,
-            liveData.cols,
-            deepCloneChartData(liveData.data),
-            liveData.chartType || freshChart.chartType || 'jodi',
-            liveData.dates || freshChart.dates || []
-          );
-        }
-      }).catch(() => { });
-    }
+    // 4. Safe non-blocking live check (updates Jodi & Pana presets including Open->Close upgrades)
+    const remotePromise =
+      freshChart.chartType === 'pana'
+        ? fetchLatestGithubPreset(cleanName)
+        : fetchLiveChartData(cleanName);
+    remotePromise.then((liveData) => {
+      if (!liveData || !Array.isArray(liveData.data) || liveData.cols !== freshChart.cols) return;
+      const liveVer = Number(liveData.presetVersion || 0);
+      const presetVer = Number(freshChart.presetVersion || 0);
+      const liveScore = calcChartCompletenessScore(liveData.data);
+      const presetScore = calcChartCompletenessScore(freshChart.data);
+      const isStrictlyNewer =
+        liveVer > presetVer ||
+        liveScore > presetScore ||
+        (liveData.data.length > freshChart.data.length && liveScore >= presetScore);
+      if (isStrictlyNewer) {
+        const merged = mergeRemotePresetWithLocal(liveData, freshChart, cleanName);
+        setCharts((prev) => ({ ...prev, [cleanName]: merged }));
+        try {
+          if (BASE_CHART_NAMES.has(cleanName)) {
+            const mod = getStoredModifiedPresets();
+            mod[cleanName] = merged;
+            setStoredModifiedPresets(mod);
+          }
+        } catch (e) { }
+        idbSaveChart(cleanName, merged);
+        setLastAutoSyncAt(merged.updatedAt || new Date().toISOString());
+      }
+    }).catch(() => { });
 
     return freshChart;
-  }, [saveChart]);
+  }, [mergeRemotePresetWithLocal]);
 
   const restoreDeletedChart = useCallback((name) => {
     const cleanName = (name || '').trim().toUpperCase();
