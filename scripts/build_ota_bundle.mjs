@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Launch intro, YONO-style mPIN, Back arrow, 19 high-pass charts & single-device fix',
+    notes: 'Fixed 1-tap OTA updater, direct PC live sync, Sunday ** holiday auto-fill, stale-chart guard & cleaner Predictor UI',
     builtAt: new Date().toISOString()
   };
 

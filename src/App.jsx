@@ -211,8 +211,18 @@ const UpdateBanner = ({ updateInfo, onDismiss }) => {
           <div className="text-xs font-black text-sky-200 truncate">
             New Update v{updateInfo.latestVersion} Ready
           </div>
-          <div className="text-[10px] text-slate-300 truncate">
-            {errMsg || (installing ? 'Downloading & installing...' : 'Tap to update without deleting the app')}
+          <div className="text-[10px] break-words">
+            {errMsg ? (
+              <span className="text-rose-300 font-bold">{errMsg}</span>
+            ) : (
+              <span className="text-slate-300">
+                {installing
+                  ? progress === 100
+                    ? 'Applying update & restarting...'
+                    : 'Downloading & installing...'
+                  : 'Tap to update without deleting the app'}
+              </span>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -269,6 +279,7 @@ export function App() {
   const [showIntro, setShowIntro] = useState(true);
   const [isMpinUnlocked, setIsMpinUnlocked] = useState(false);
   const unlockedMpinVersionRef = useRef(null);
+  const lastOtaCheckRef = useRef(0);
   const [showDeviceAdmin, setShowDeviceAdmin] = useState(false);
   const [isDeviceBlocked, setIsDeviceBlocked] = useState(() => getCachedBlockedState());
   const [updateInfo, setUpdateInfo] = useState(null);
@@ -292,13 +303,19 @@ export function App() {
     // 1. Tell native CapacitorUpdater the current bundle booted fine (prevents auto-rollback)
     notifyNativeAppReady();
 
-    // 2. Check for live in-app updates silently in background
+    // 2. Check for live in-app updates silently on launch and foreground resume (throttled 60s)
     let cancelled = false;
-    checkForAppUpdate().then((res) => {
-      if (!cancelled && res && res.ok && res.hasUpdate) {
-        setUpdateInfo(res);
-      }
-    });
+    const runOtaCheck = () => {
+      const now = Date.now();
+      if (now - lastOtaCheckRef.current < 60000) return;
+      lastOtaCheckRef.current = now;
+      checkForAppUpdate().then((res) => {
+        if (!cancelled && res && res.ok && res.hasUpdate) {
+          setUpdateInfo(res);
+        }
+      });
+    };
+    runOtaCheck();
 
     // 3. Device presence heartbeat
     runHeartbeat({ isLaunch: true });
@@ -312,6 +329,7 @@ export function App() {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         runHeartbeat({ isLaunch: false });
+        runOtaCheck();
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);

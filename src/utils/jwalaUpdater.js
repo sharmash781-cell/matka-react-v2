@@ -67,6 +67,7 @@ export async function checkForAppUpdate() {
       ok: true,
       hasUpdate,
       currentVersion,
+      version: latestVersion,
       latestVersion,
       url,
       checksum: data?.checksum || '',
@@ -83,10 +84,17 @@ export async function checkForAppUpdate() {
   }
 }
 
-export async function applyAppUpdate({ version, url, checksum }, onProgress) {
+export async function applyAppUpdate(updateInfo, onProgress) {
   if (!isNativeAndroidApp()) {
     window.location.reload();
     return { ok: true };
+  }
+
+  const { version, latestVersion, url, checksum } = updateInfo || {};
+  const resolvedVersion = String(version || latestVersion || '').trim();
+  const resolvedUrl = String(url || '').trim();
+  if (!resolvedVersion || !resolvedUrl) {
+    return { ok: false, error: 'Missing update version or URL.' };
   }
 
   let listenerHandle = null;
@@ -99,7 +107,7 @@ export async function applyAppUpdate({ version, url, checksum }, onProgress) {
       });
     }
 
-    const downloadOpts = { url, version };
+    const downloadOpts = { url: resolvedUrl, version: resolvedVersion };
     if (checksum) downloadOpts.checksum = checksum;
 
     const bundle = await CapacitorUpdater.download(downloadOpts);
@@ -107,6 +115,7 @@ export async function applyAppUpdate({ version, url, checksum }, onProgress) {
       return { ok: false, error: 'Download failed. Please try again.' };
     }
 
+    if (typeof onProgress === 'function') onProgress(100);
     await CapacitorUpdater.set(bundle);
     return { ok: true };
   } catch (err) {
