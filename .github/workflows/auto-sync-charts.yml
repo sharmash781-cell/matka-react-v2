@@ -2,8 +2,8 @@ name: Auto-Sync Live Chart Results
 
 on:
   schedule:
-    # Off-peak minutes (:07, :22, :37, :52) every 15 min during active IST market hours (10:37 AM - 1:22 AM IST = 05:07 - 19:52 UTC)
-    - cron: '7,22,37,52 5-19 * * *'
+    # Off-peak minutes (:07, :22, :37, :52) every 15 min during active IST market hours (9:37 AM - 1:22 AM IST = 04:07 - 19:52 UTC)
+    - cron: '7,22,37,52 4-19 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -54,9 +54,11 @@ jobs:
         if: steps.check_changes.outputs.changed == 'true'
         run: npm ci
 
-      - name: Build production bundle
+      - name: Build production bundle & OTA manifest
         if: steps.check_changes.outputs.changed == 'true'
-        run: npm run build
+        run: |
+          npm run build
+          node scripts/build_ota_bundle.mjs
 
       - name: Deploy updated app to GitHub Pages
         if: steps.check_changes.outputs.changed == 'true'

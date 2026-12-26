@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { useChart, useActiveTab, getChartDisplayName } from '../context/ChartContext';
-import { Settings2 } from 'lucide-react';
+import { Settings2, ArrowLeft } from 'lucide-react';
 
 const TAB_LABELS = {
   editor: 'Chart',
@@ -15,7 +15,7 @@ const TAB_LABELS = {
 
 export const Navbar = ({ onOpenDeviceAdmin }) => {
   const { setShowAdminModal, activeChartName, activeChart } = useChart();
-  const { activeTab, setActiveTab } = useActiveTab();
+  const { activeTab, setActiveTab, goBack, canGoBack } = useActiveTab();
   const logoTapsRef = useRef([]);
 
   const isPana =
@@ -38,7 +38,7 @@ export const Navbar = ({ onOpenDeviceAdmin }) => {
 
   return (
     <header className="sticky top-0 z-50 px-3 py-2 sm:px-6 border-b border-slate-800/80 bg-slate-950/95">
-      <div className="max-w-7xl mx-auto flex justify-between items-center gap-3">
+      <div className="max-w-7xl mx-auto flex justify-between items-center gap-2 sm:gap-3">
 
         {/* Brand Logo (hidden 5-tap opens private device admin console) */}
         <div
@@ -78,15 +78,30 @@ export const Navbar = ({ onOpenDeviceAdmin }) => {
           </div>
         )}
 
-        {/* Store / Backup */}
-        <button
-          onClick={() => setShowAdminModal(true)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black shadow-md border bg-slate-900 border-slate-700 text-amber-300 hover:bg-slate-800 shrink-0 active:scale-95 transition-transform duration-75"
-          title="Manage Store & Backup"
-        >
-          <Settings2 className="w-3.5 h-3.5 text-amber-400" />
-          <span className="hidden xs:inline sm:inline">Manage Store &amp; Backup</span>
-        </button>
+        {/* Right Controls: Manage Store & Backup + Top-Right Back Arrow */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={() => setShowAdminModal(true)}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black shadow-md border bg-slate-900 border-slate-700 text-amber-300 hover:bg-slate-800 active:scale-95 transition-transform duration-75"
+            title="Manage Store & Backup"
+          >
+            <Settings2 className="w-3.5 h-3.5 text-amber-400" />
+            <span className="hidden xs:inline sm:inline">Manage Store &amp; Backup</span>
+          </button>
+
+          {canGoBack && (
+            <button
+              type="button"
+              onClick={goBack}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black shadow-md border bg-sky-500/15 border-sky-400/45 text-sky-200 hover:bg-sky-500/25 active:scale-95 transition-transform duration-75"
+              title="Go Back"
+              aria-label="Go Back"
+            >
+              <ArrowLeft className="w-4 h-4 text-sky-300" />
+              <span className="hidden sm:inline">Back</span>
+            </button>
+          )}
+        </div>
       </div>
     </header>
   );

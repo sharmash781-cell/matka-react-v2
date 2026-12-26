@@ -25,6 +25,9 @@ export const AdminModal = () => {
     permanentDeleteFromTrash,
     importTrashCharts,
     importPresetChart,
+    importExtraPresetChart,
+    importAllExtraPresets,
+    EXTRA_PRESETS_CATALOG = [],
     resetChartToLatest,
     BUILTIN_PRESETS_LIBRARY = {}
   } = useChart();
@@ -51,6 +54,11 @@ export const AdminModal = () => {
   // In-app OTA update checker state
   const [otaBusy, setOtaBusy] = useState(false);
   const [otaProgress, setOtaProgress] = useState(null);
+
+  // Presets Library filter/search/loading state
+  const [presetFilter, setPresetFilter] = useState('all'); // 'all' | 'core' | 'extra'
+  const [presetSearch, setPresetSearch] = useState('');
+  const [presetBusyKey, setPresetBusyKey] = useState(null);
 
   const handleManualUpdateCheck = async () => {
     if (otaBusy) return;
@@ -282,6 +290,14 @@ export const AdminModal = () => {
     return tB - tA;
   });
   const presetKeys = sortChartsByMarketTime(Object.keys(BUILTIN_PRESETS_LIBRARY || {}));
+  const totalPresetCount = presetKeys.length + EXTRA_PRESETS_CATALOG.length;
+  const presetQuery = presetSearch.trim().toUpperCase();
+  const visibleCorePresets = presetFilter === 'extra'
+    ? []
+    : presetKeys.filter((k) => !presetQuery || getChartDisplayName(k, BUILTIN_PRESETS_LIBRARY[k]).toUpperCase().includes(presetQuery));
+  const visibleExtraPresets = presetFilter === 'core'
+    ? []
+    : EXTRA_PRESETS_CATALOG.filter((item) => !presetQuery || item.displayName.toUpperCase().includes(presetQuery) || item.group.toUpperCase().includes(presetQuery));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
@@ -373,7 +389,7 @@ export const AdminModal = () => {
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Upload className="w-3.5 h-3.5" /> Presets ({presetKeys.length})
+                  <Upload className="w-3.5 h-3.5" /> Presets ({totalPresetCount})
                 </button>
                 <button
                   onClick={() => setActiveAdminTab('trash')}
@@ -776,20 +792,69 @@ export const AdminModal = () => {
                 </div>
               )}
 
-              {/* TAB 3: DATA FOLDER PRESETS LIBRARY */}
+              {/* TAB 3: DATA FOLDER PRESETS LIBRARY (CORE + HIGH-PASS BHOOMI & SIYA777) */}
               {activeAdminTab === 'presets' && (
                 <div className="space-y-3">
-                  <div className="bg-slate-950 p-3 border border-slate-800 rounded-xl text-xs font-bold text-slate-300">
-                    <h4 className="text-xs font-black text-amber-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                      <Upload className="w-4 h-4 text-amber-400" /> Data Folder Preset Backup Library
-                    </h4>
-                    <p className="text-[11px] text-slate-400">
-                      All default market charts stored in the app data folder. Click "Clone / Import to Store" to restore or duplicate any chart anytime.
-                    </p>
+                  <div className="bg-slate-950 p-3 border border-slate-800 rounded-xl text-xs font-bold text-slate-300 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2 flex-wrap">
+                      <div>
+                        <h4 className="text-xs font-black text-amber-400 uppercase tracking-wider mb-0.5 flex items-center gap-1.5">
+                          <Upload className="w-4 h-4 text-amber-400" /> Charts Database Library ({totalPresetCount})
+                        </h4>
+                        <p className="text-[11px] text-slate-400">
+                          {presetKeys.length} Core auto-synced charts + {EXTRA_PRESETS_CATALOG.length} verified high-pass Bhoomi &amp; Siya777 markets. Add any chart with 1 tap.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(presetBusyKey)}
+                        onClick={async () => {
+                          setPresetBusyKey('__ALL__');
+                          setAdminMsg('Adding all 19 high-pass markets to your store...');
+                          try {
+                            const r = await importAllExtraPresets();
+                            setAdminMsg(`✅ Added ${r.added}/${r.total} high-pass markets to your store!`);
+                          } finally {
+                            setPresetBusyKey(null);
+                          }
+                        }}
+                        className="bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-black px-3 py-1.5 rounded-lg shrink-0 active:scale-95 transition disabled:opacity-60"
+                      >
+                        {presetBusyKey === '__ALL__' ? 'Adding...' : 'Add All High-Pass'}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[
+                        { id: 'all', label: `All (${totalPresetCount})` },
+                        { id: 'core', label: `Core (${presetKeys.length})` },
+                        { id: 'extra', label: `High-Pass (${EXTRA_PRESETS_CATALOG.length})` }
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setPresetFilter(f.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-black border transition ${
+                            presetFilter === f.id
+                              ? 'bg-amber-500 text-slate-950 border-amber-300'
+                              : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-white'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                      <input
+                        type="text"
+                        value={presetSearch}
+                        onChange={(e) => setPresetSearch(e.target.value)}
+                        placeholder="Search market..."
+                        className="ml-auto w-full sm:w-44 bg-slate-900 border border-slate-700 focus:border-amber-400 text-white placeholder-slate-500 rounded-lg px-2.5 py-1 text-[11px] font-bold outline-none"
+                      />
+                    </div>
                   </div>
 
-                  <div className="space-y-2 max-h-72 overflow-y-auto p-1">
-                    {presetKeys.map((presetName) => {
+                  <div className="space-y-2 max-h-80 overflow-y-auto p-1">
+                    {visibleCorePresets.map((presetName) => {
                       const preset = BUILTIN_PRESETS_LIBRARY[presetName];
                       const isAlreadyInStore = !!charts[presetName];
                       const rCount = preset?.rows || (preset?.data ? preset.data.length : 500);
@@ -809,13 +874,16 @@ export const AdminModal = () => {
                               >
                                 {preset?.chartType === 'pana' ? 'PANA' : 'JODI'}
                               </span>
+                              <span className="bg-sky-500/15 text-sky-300 border border-sky-400/35 text-[9px] font-bold px-1.5 py-0.5 rounded">
+                                CORE
+                              </span>
                               {isAlreadyInStore && (
                                 <span className="bg-emerald-500/20 text-emerald-400 text-[9px] font-bold px-1.5 py-0.5 rounded border border-emerald-500/30">
                                   Active in Store
                                 </span>
                               )}
                             </div>
-                            <div className="text-[10px] text-slate-400 font-mono">{rCount} Rows × {cCount} Cols (Preset)</div>
+                            <div className="text-[10px] text-slate-400 font-mono">{rCount} Rows × {cCount} Cols (Auto-Synced Preset)</div>
                           </div>
 
                           <button
@@ -831,6 +899,63 @@ export const AdminModal = () => {
                         </div>
                       );
                     })}
+
+                    {visibleExtraPresets.map((item) => {
+                      const isAlreadyInStore = !!charts[item.key];
+                      const isLoadingThis = presetBusyKey === item.key;
+
+                      return (
+                        <div key={item.key} className="bg-slate-950 border border-slate-800 hover:border-sky-500/40 rounded-xl p-3 flex items-center justify-between gap-2 shadow transition-colors">
+                          <div className="min-w-0">
+                            <div className="font-black text-sky-300 text-xs uppercase flex items-center gap-1.5 flex-wrap">
+                              <span>{item.displayName}</span>
+                              <span className="text-[9px] font-mono font-black px-1.5 py-0.5 rounded border bg-emerald-500/15 border-emerald-400/40 text-emerald-300">
+                                {item.passBadge}
+                              </span>
+                              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border bg-slate-800 border-slate-700 text-slate-300">
+                                {item.group}
+                              </span>
+                              {isAlreadyInStore && (
+                                <span className="bg-emerald-500/20 text-emerald-400 text-[9px] font-bold px-1.5 py-0.5 rounded border border-emerald-500/30">
+                                  Active
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-slate-400 font-mono truncate">
+                              {item.rows} Rows × {item.cols} Cols • {item.time}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={Boolean(presetBusyKey)}
+                            onClick={async () => {
+                              setPresetBusyKey(item.key);
+                              try {
+                                const r = await importExtraPresetChart(item.key);
+                                if (r.ok) {
+                                  setAdminMsg(`✅ Added "${r.name}" (${r.rows} × ${r.cols}) to your store!`);
+                                } else {
+                                  setAdminMsg(`⚠️ ${r.error || 'Could not add chart.'}`);
+                                }
+                              } finally {
+                                setPresetBusyKey(null);
+                              }
+                            }}
+                            className="bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black px-3 py-1.5 rounded-lg flex items-center gap-1 shadow active:scale-95 transition shrink-0 disabled:opacity-60"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>{isLoadingThis ? 'Loading...' : isAlreadyInStore ? 'Update Latest' : 'Add to Store'}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                    {visibleCorePresets.length === 0 && visibleExtraPresets.length === 0 && (
+                      <div className="text-center py-8 text-xs text-slate-500">
+                        No matching preset charts found.
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

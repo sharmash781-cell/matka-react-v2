@@ -32,7 +32,26 @@ export const GITHUB_RAW_MAP = {
   "RAJADHANI NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/raja_dhani_night_preset.json",
   "SRIDEVI (PANA)": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/sridevi_pana_preset.json",
   "TIME BAZAR (PANA)": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/time_bazar_pana_preset.json",
-  "KALYAN (PANA)": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/kalyan_pana_preset.json"
+  "KALYAN (PANA)": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/src/data/kalyan_pana_preset.json",
+  "BAHUBALI DAY": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/bahubali_day.json",
+  "PUSHPA MORNING": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/pushpa_morning.json",
+  "BAHUBALI NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/bahubali_night.json",
+  "PUSHPA NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/pushpa_night.json",
+  "GOVINDA NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/govinda_night.json",
+  "MAHARANI DAY": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/maharani_day.json",
+  "RAATRANI": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/raatrani.json",
+  "SUPREME DAY": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/supreme_day.json",
+  "MADHUR DAY": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/madhur_day.json",
+  "GANGA NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/ganga_night.json",
+  "SUPREME NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/supreme_night.json",
+  "STAR DAY": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/star_day.json",
+  "STAR NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/star_night.json",
+  "MAHARANI NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/maharani_night.json",
+  "RAJDHANI DAY": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/rajdhani_day.json",
+  "RAJA-RANI MORNING": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/raja_rani_morning.json",
+  "KARNATAKA DAY": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/karnataka_day.json",
+  "MADHUR NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/madhur_night.json",
+  "KARNATAKA NIGHT": "https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/karnataka_night.json"
 };
 
 export const GITHUB_SYNC_MANIFEST_URL =

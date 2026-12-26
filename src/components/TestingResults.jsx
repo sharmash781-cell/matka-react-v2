@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useChart, sortChartsByMarketTime, getChartDisplayName } from '../context/ChartContext';
+import { useChart, useActiveTab, sortChartsByMarketTime, getChartDisplayName } from '../context/ChartContext';
 import {
   evaluateJodiChartLastNDaysAsync,
   evaluatePanaChartLastNDaysAsync,
@@ -76,6 +76,7 @@ const StatusPill = ({ status, text }) => {
 
 export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, isActive = true }) => {
   const { charts = {}, customAIPatterns = [], lastEditedCell = null } = useChart();
+  const { registerBackHandler, unregisterBackHandler } = useActiveTab();
 
   const allSortedKeys = useMemo(() => sortChartsByMarketTime(Object.keys(charts)), [charts]);
   const jodiKeys = useMemo(
@@ -98,6 +99,14 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
   const [refreshTick, setRefreshTick] = useState(0);
   const [cellCheckRow, setCellCheckRow] = useState('');
   const [cellCheckCol, setCellCheckCol] = useState(1);
+
+  useEffect(() => {
+    if (isActive && selectedChartKey) {
+      registerBackHandler('testing-detail', () => setSelectedChartKey(null));
+      return () => unregisterBackHandler('testing-detail');
+    }
+    unregisterBackHandler('testing-detail');
+  }, [isActive, selectedChartKey, registerBackHandler, unregisterBackHandler]);
   const [cellCheckResult, setCellCheckResult] = useState(null);
 
   const activeKeys = mode === 'pana' ? panaKeys : jodiKeys;

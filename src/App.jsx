@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ChartProvider, useActiveTab } from './context/ChartContext';
 import { Navbar } from './components/Navbar';
 import { ChartEditor } from './components/ChartEditor';
@@ -9,6 +9,8 @@ import { ChartFinder } from './components/ChartFinder';
 import { AdminModal } from './components/AdminModal';
 import { JwalaDeviceAdminModal } from './components/JwalaDeviceAdminModal';
 import { JwalaBlockedScreen } from './components/JwalaBlockedScreen';
+import { JwalaLaunchIntro } from './components/JwalaLaunchIntro';
+import { JwalaMpinScreen } from './components/JwalaMpinScreen';
 import {
   getOrCreateDeviceId,
   getCachedBlockedState,
@@ -248,15 +250,42 @@ const UpdateBanner = ({ updateInfo, onDismiss }) => {
   );
 };
 
+// Bridges Android hardware/gesture Back button (popstate) to in-app navigation history
+const HardwareBackListener = ({ enabled }) => {
+  const { goBack } = useActiveTab();
+  useEffect(() => {
+    if (!enabled) return;
+    const onPopState = () => {
+      goBack();
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [enabled, goBack]);
+  return null;
+};
+
 export function App() {
-  const deviceId = useMemo(() => getOrCreateDeviceId(), []);
+  const [deviceId, setDeviceId] = useState(() => getOrCreateDeviceId());
+  const [showIntro, setShowIntro] = useState(true);
+  const [isMpinUnlocked, setIsMpinUnlocked] = useState(false);
+  const unlockedMpinVersionRef = useRef(null);
   const [showDeviceAdmin, setShowDeviceAdmin] = useState(false);
   const [isDeviceBlocked, setIsDeviceBlocked] = useState(() => getCachedBlockedState());
   const [updateInfo, setUpdateInfo] = useState(null);
 
   const runHeartbeat = useCallback(async ({ isLaunch = false } = {}) => {
     const res = await sendDeviceHeartbeat({ isLaunch });
+    if (res.deviceId) setDeviceId(res.deviceId);
     setIsDeviceBlocked(Boolean(res.isBlocked));
+    // If Admin changed the shared mPIN from another phone, re-lock on next heartbeat
+    if (
+      res.mpinVersion &&
+      unlockedMpinVersionRef.current !== null &&
+      res.mpinVersion !== unlockedMpinVersionRef.current
+    ) {
+      unlockedMpinVersionRef.current = null;
+      setIsMpinUnlocked(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -299,18 +328,31 @@ export function App() {
     runHeartbeat({ isLaunch: false });
   }, [runHeartbeat]);
 
+  const handleMpinUnlocked = useCallback((ver) => {
+    unlockedMpinVersionRef.current = ver || 1;
+    setIsMpinUnlocked(true);
+  }, []);
+
   return (
     <ErrorBoundary>
       <ChartProvider>
         <div className="min-h-screen text-slate-100 font-poppins selection:bg-sky-500 selection:text-slate-950">
-          {isDeviceBlocked ? (
+          {showIntro ? (
+            <JwalaLaunchIntro onDone={() => setShowIntro(false)} />
+          ) : isDeviceBlocked ? (
             <JwalaBlockedScreen
               deviceId={deviceId}
               onCheckAgain={() => runHeartbeat({ isLaunch: false })}
               onOpenDeviceAdmin={() => setShowDeviceAdmin(true)}
             />
+          ) : !isMpinUnlocked ? (
+            <JwalaMpinScreen
+              onUnlocked={handleMpinUnlocked}
+              onOpenDeviceAdmin={() => setShowDeviceAdmin(true)}
+            />
           ) : (
             <>
+              <HardwareBackListener enabled={true} />
               <Navbar onOpenDeviceAdmin={() => setShowDeviceAdmin(true)} />
               <UpdateBanner updateInfo={updateInfo} onDismiss={() => setUpdateInfo(null)} />
               <MainContent />

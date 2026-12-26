@@ -147,6 +147,66 @@ export const NATIVE_SYNC_MARKETS = {
       primaryUrl: 'https://dpbossss.com/',
       crossUrl: 'https://dpboss.boston/'
     }
+  },
+  'PUSHPA MORNING': {
+    name: 'PUSHPA MORNING', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/pushpa-morning.php' }
+  },
+  'PUSHPA NIGHT': {
+    name: 'PUSHPA NIGHT', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/pushpa-night.php' }
+  },
+  'MAHARANI DAY': {
+    name: 'MAHARANI DAY', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/maharani-day.php' }
+  },
+  'RAATRANI': {
+    name: 'RAATRANI', kind: 'jodi', cols: 6, tradingCols: 6, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://madhurresult.live/panna/raatrani-chart-record.php' }
+  },
+  'SUPREME DAY': {
+    name: 'SUPREME DAY', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/supreme-day.php' }
+  },
+  'MADHUR DAY': {
+    name: 'MADHUR DAY', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/madhur-day.php' }
+  },
+  'SUPREME NIGHT': {
+    name: 'SUPREME NIGHT', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/supreme-night.php' }
+  },
+  'STAR DAY': {
+    name: 'STAR DAY', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://madhurresult.live/panna/star-day-chart-record.php' }
+  },
+  'STAR NIGHT': {
+    name: 'STAR NIGHT', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://madhurresult.live/panna/star-night-chart-record.php' }
+  },
+  'MAHARANI NIGHT': {
+    name: 'MAHARANI NIGHT', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/maharani-night.php' }
+  },
+  'RAJDHANI DAY': {
+    name: 'RAJDHANI DAY', kind: 'jodi', cols: 6, tradingCols: 6, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/rajdhani-day.php' }
+  },
+  'RAJA-RANI MORNING': {
+    name: 'RAJA-RANI MORNING', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://madhurresult.live/panna/raja-rani-morning-chart-record.php' }
+  },
+  'KARNATAKA DAY': {
+    name: 'KARNATAKA DAY', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/karnataka-day.php' }
+  },
+  'MADHUR NIGHT': {
+    name: 'MADHUR NIGHT', kind: 'jodi', cols: 6, tradingCols: 6, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/madhur-night.php' }
+  },
+  'KARNATAKA NIGHT': {
+    name: 'KARNATAKA NIGHT', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://sattamatkajodi.com/karnataka-night-panel-chart.php' }
   }
 };
 

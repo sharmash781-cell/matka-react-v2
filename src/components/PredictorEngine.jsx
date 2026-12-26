@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useChart, sortChartsByMarketTime, getChartDisplayName, stripPanaKeySuffix } from '../context/ChartContext';
+import React, { useState, useEffect } from 'react';
+import { useChart, useActiveTab, sortChartsByMarketTime, getChartDisplayName, stripPanaKeySuffix } from '../context/ChartContext';
 import { JodiPredictor } from './JodiPredictor';
 import { PanaPredictor } from './PanaPredictor';
 import { TestingResults } from './TestingResults';
@@ -24,8 +24,17 @@ const isPanaEntry = (key, ch) => {
 
 export const PredictorEngine = ({ isActive = true }) => {
   const { charts, activeChartName, setActiveChartName, activeChart } = useChart();
+  const { registerBackHandler, unregisterBackHandler } = useActiveTab();
   const [showTesting, setShowTesting] = useState(false);
   const [testingInitialMode, setTestingInitialMode] = useState('jodi');
+
+  useEffect(() => {
+    if (isActive && showTesting) {
+      registerBackHandler('predictor-testing', () => setShowTesting(false));
+      return () => unregisterBackHandler('predictor-testing');
+    }
+    unregisterBackHandler('predictor-testing');
+  }, [isActive, showTesting, registerBackHandler, unregisterBackHandler]);
 
   const allSortedChartKeys = sortChartsByMarketTime(Object.keys(charts || {}));
   const panaChartKeys = allSortedChartKeys.filter((k) => isPanaEntry(k, charts[k]));

@@ -14,6 +14,7 @@ import kalyanNightPreset from '../data/kalyan_night_preset.json';
 import srideviPanaPreset from '../data/sridevi_pana_preset.json';
 import timeBazarPanaPreset from '../data/time_bazar_pana_preset.json';
 import kalyanPanaPreset from '../data/kalyan_pana_preset.json';
+import { EXTRA_PRESETS_CATALOG } from '../data/extra_presets_catalog';
 import { fetchLiveChartData, fetchGithubSyncManifest, fetchLatestGithubPreset } from '../utils/dpbossSync';
 import { isNativeAndroidApp, syncSingleChartNative, syncAllChartsNative } from '../utils/nativeLiveSync';
 import { parsePanaChartText, createEmptyPanaCell } from '../utils/panaParser';
@@ -41,18 +42,37 @@ const ActiveTabContext = createContext();
 export const RED_PAIRS = { 0: 5, 1: 6, 2: 7, 3: 8, 4: 9, 5: 0, 6: 1, 7: 2, 8: 3, 9: 4 };
 
 export const MARKET_ORDER = [
+  "PUSHPA MORNING",
+  "RAJA-RANI MORNING",
+  "KARNATAKA DAY",
   "STAR TARA MORNING",
   "SRIDEVI",
   "TIME BAZAR",
+  "MADHUR DAY",
   "MILAN DAYY",
+  "RAJDHANI DAY",
+  "STAR DAY",
+  "SUPREME DAY",
+  "BAHUBALI DAY",
   "KALYAN",
-  "KALYAN NIGHT",
+  "MAHARANI DAY",
+  "BAHUBALI NIGHT",
+  "KARNATAKA NIGHT",
   "SRIDEVI NIGHT",
-  "SITA NIGHT",
+  "STAR NIGHT",
+  "MADHUR NIGHT",
+  "SUPREME NIGHT",
   "NIGHT TIME BAZAAR",
+  "GANGA NIGHT",
   "MILAN NIGHTT",
+  "SITA NIGHT",
+  "RAJADHANI NIGHT",
+  "KALYAN NIGHT",
+  "GOVINDA NIGHT",
   "MAIN BAZAR",
-  "RAJADHANI NIGHT"
+  "RAATRANI",
+  "MAHARANI NIGHT",
+  "PUSHPA NIGHT"
 ];
 
 export const stripPanaKeySuffix = (name) =>
@@ -147,7 +167,7 @@ export const BUILTIN_PRESETS_LIBRARY = {
   ...BASE_CHARTS
 };
 
-const REMOVED_CHARTS = new Set(["MADHUR DAY", "SRIDEVIIII", "SRIDEVI PANEL"]);
+const REMOVED_CHARTS = new Set(["SRIDEVIIII", "SRIDEVI PANEL"]);
 
 const deepCloneChartData = (data) => {
   if (!Array.isArray(data)) return [];
@@ -316,7 +336,64 @@ export const ChartProvider = ({ children }) => {
     return keys.includes("MAIN BAZAR") ? "MAIN BAZAR" : (keys.length > 0 ? keys[0] : "MAIN BAZAR");
   });
 
-  const [activeTab, setActiveTab] = useState('store');
+  const [activeTab, setActiveTabRaw] = useState('store');
+  const [navHistory, setNavHistory] = useState([]);
+  const backHandlersRef = useRef([]);
+  const [subHandlerCount, setSubHandlerCount] = useState(0);
+  const activeTabRef = useRef(activeTab);
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  const setActiveTab = useCallback((nextTab) => {
+    const resolved = typeof nextTab === 'function' ? nextTab(activeTabRef.current) : nextTab;
+    const prev = activeTabRef.current;
+    if (!resolved || resolved === prev) return;
+    setNavHistory((h) => [...h.slice(-29), prev]);
+    setActiveTabRaw(resolved);
+    try {
+      if (typeof window !== 'undefined' && window.history?.pushState) {
+        window.history.pushState({ jwalaNav: true, tab: resolved }, '');
+      }
+    } catch {
+      // ignore history errors
+    }
+  }, []);
+
+  const registerBackHandler = useCallback((id, fn) => {
+    const filtered = backHandlersRef.current.filter((h) => h.id !== id);
+    filtered.push({ id, fn });
+    backHandlersRef.current = filtered;
+    setSubHandlerCount(filtered.length);
+  }, []);
+
+  const unregisterBackHandler = useCallback((id) => {
+    const next = backHandlersRef.current.filter((h) => h.id !== id);
+    if (next.length !== backHandlersRef.current.length) {
+      backHandlersRef.current = next;
+      setSubHandlerCount(next.length);
+    }
+  }, []);
+
+  const goBack = useCallback(() => {
+    const stack = backHandlersRef.current;
+    if (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      if (top && typeof top.fn === 'function') {
+        top.fn();
+        return true;
+      }
+    }
+    if (navHistory.length > 0) {
+      const prevTab = navHistory[navHistory.length - 1];
+      setNavHistory((h) => h.slice(0, -1));
+      setActiveTabRaw(prevTab);
+      return true;
+    }
+    return false;
+  }, [navHistory]);
+
+  const canGoBack = subHandlerCount > 0 || navHistory.length > 0;
   const [lastEditedCell, setLastEditedCell] = useState(null);
   const [lastAutoSyncAt, setLastAutoSyncAt] = useState(null);
   const chartsRef = useRef(charts);
@@ -1067,6 +1144,49 @@ export const ChartProvider = ({ children }) => {
     return Boolean(applyCleanPreset(presetName));
   }, [applyCleanPreset]);
 
+  const importExtraPresetChart = useCallback(async (extraKey) => {
+    const cleanKey = (extraKey || '').trim().toUpperCase();
+    const meta = EXTRA_PRESETS_CATALOG.find((x) => x.key === cleanKey);
+    if (!meta) return { ok: false, error: 'Chart not found in library' };
+
+    const urls = [
+      `https://raw.githubusercontent.com/sharmash781-cell/matka-react-v2/main/public/extra_charts/${meta.file}?t=${Date.now()}`,
+      `./extra_charts/${meta.file}`
+    ];
+
+    let json = null;
+    for (const u of urls) {
+      try {
+        const res = await fetch(u, { cache: u.startsWith('http') ? 'no-store' : 'default' });
+        if (res.ok) {
+          const parsed = await res.json();
+          if (parsed && Array.isArray(parsed.data) && parsed.data.length > 0) {
+            json = parsed;
+            break;
+          }
+        }
+      } catch {
+        // Fallback to local bundled JSON
+      }
+    }
+
+    if (!json) return { ok: false, error: 'Could not load chart data' };
+
+    const rows = json.rows || json.data.length;
+    const cols = json.cols || meta.cols || 7;
+    saveChart(meta.displayName || cleanKey, rows, cols, json.data, 'jodi', []);
+    return { ok: true, name: meta.displayName || cleanKey, rows, cols };
+  }, [saveChart]);
+
+  const importAllExtraPresets = useCallback(async () => {
+    let added = 0;
+    for (const item of EXTRA_PRESETS_CATALOG) {
+      const r = await importExtraPresetChart(item.key);
+      if (r.ok) added++;
+    }
+    return { ok: added > 0, added, total: EXTRA_PRESETS_CATALOG.length };
+  }, [importExtraPresetChart]);
+
   const resetChartToLatest = useCallback((name) => {
     return applyCleanPreset(name);
   }, [applyCleanPreset]);
@@ -1250,8 +1370,15 @@ export const ChartProvider = ({ children }) => {
   }, [charts, activeChartName]);
 
   const activeTabContextValue = useMemo(
-    () => ({ activeTab, setActiveTab }),
-    [activeTab]
+    () => ({
+      activeTab,
+      setActiveTab,
+      goBack,
+      canGoBack,
+      registerBackHandler,
+      unregisterBackHandler
+    }),
+    [activeTab, setActiveTab, goBack, canGoBack, registerBackHandler, unregisterBackHandler]
   );
 
   const chartContextValue = useMemo(() => ({
@@ -1286,6 +1413,9 @@ export const ChartProvider = ({ children }) => {
     permanentDeleteFromTrash,
     importTrashCharts,
     importPresetChart,
+    importExtraPresetChart,
+    importAllExtraPresets,
+    EXTRA_PRESETS_CATALOG,
     resetChartToLatest,
     BUILTIN_PRESETS_LIBRARY
   }), [
@@ -1298,6 +1428,7 @@ export const ChartProvider = ({ children }) => {
     resetToDefaultCharts,
     clearAllCharts,
     importRawData,
+    setActiveTab,
     lastEditedCell,
     lastAutoSyncAt,
     learnedModels,
@@ -1315,6 +1446,8 @@ export const ChartProvider = ({ children }) => {
     permanentDeleteFromTrash,
     importTrashCharts,
     importPresetChart,
+    importExtraPresetChart,
+    importAllExtraPresets,
     resetChartToLatest
   ]);
 

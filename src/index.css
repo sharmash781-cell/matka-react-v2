@@ -230,6 +230,62 @@
   transform: scale(0.96);
 }
 
+/* === Jwala Launch Intro & mPIN Shake Animations (GPU-only) === */
+@keyframes jwalaIntroLogo {
+  0% {
+    opacity: 0;
+    transform: scale(0.65) translate3d(0, 12px, 0);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06) translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+.jwala-intro-logo {
+  animation: jwalaIntroLogo 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes jwalaIntroText {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.jwala-intro-text {
+  animation: jwalaIntroText 480ms 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes jwalaIntroBar {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+.jwala-intro-bar {
+  animation: jwalaIntroBar 880ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes jwalaShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20%      { transform: translate3d(-10px, 0, 0); }
+  40%      { transform: translate3d(10px, 0, 0); }
+  60%      { transform: translate3d(-7px, 0, 0); }
+  80%      { transform: translate3d(7px, 0, 0); }
+}
+.jwala-shake {
+  animation: jwalaShake 380ms ease-in-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fadeIn,
   .jwala-tab-enter,
@@ -237,7 +293,11 @@
   .jwala-modal-card,
   .jwala-card-stagger,
   .jwala-logo-aura,
-  .jwala-online-ping {
+  .jwala-online-ping,
+  .jwala-intro-logo,
+  .jwala-intro-text,
+  .jwala-intro-bar,
+  .jwala-shake {
     animation: none !important;
   }
   .jwala-press {

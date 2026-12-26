@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Instant tab switching, zero lag scrolling & 1-tap in-app updates',
+    notes: 'Launch intro, YONO-style mPIN, Back arrow, 19 high-pass charts & single-device fix',
     builtAt: new Date().toISOString()
   };
 

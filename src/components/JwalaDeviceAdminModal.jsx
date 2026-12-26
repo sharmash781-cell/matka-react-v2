@@ -35,6 +35,7 @@ import {
   adminListDevices,
   adminManageDevice,
   adminChangeCredentials,
+  adminChangeAppMpin,
   adminLogout
 } from '../utils/jwalaDeviceControl';
 
@@ -126,6 +127,12 @@ export const JwalaDeviceAdminModal = ({ isOpen, onClose, onStatusChanged }) => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showCredPasswords, setShowCredPasswords] = useState(false);
   const [savingCreds, setSavingCreds] = useState(false);
+
+  // Shared 4-digit App mPIN form
+  const [mpinAdminPass, setMpinAdminPass] = useState('');
+  const [newMpin, setNewMpin] = useState('');
+  const [confirmMpin, setConfirmMpin] = useState('');
+  const [savingMpin, setSavingMpin] = useState(false);
 
   const showToast = useCallback((type, text) => {
     setBanner({ type, text });
@@ -344,6 +351,42 @@ export const JwalaDeviceAdminModal = ({ isOpen, onClose, onStatusChanged }) => {
       }
     } finally {
       setSavingCreds(false);
+    }
+  };
+
+  const handleSaveMpin = async (e) => {
+    e?.preventDefault();
+    if (!session?.token || savingMpin) return;
+    if (!mpinAdminPass) {
+      showToast('err', 'Enter your current admin password to change mPIN.');
+      return;
+    }
+    if (!/^\d{4}$/.test(newMpin.trim())) {
+      showToast('err', 'New mPIN must be exactly 4 digits (0-9).');
+      return;
+    }
+    if (newMpin.trim() !== confirmMpin.trim()) {
+      showToast('err', 'New mPIN and confirm mPIN do not match.');
+      return;
+    }
+
+    setSavingMpin(true);
+    try {
+      const res = await adminChangeAppMpin(session.token, mpinAdminPass, newMpin.trim());
+      if (res && res.ok) {
+        setMpinAdminPass('');
+        setNewMpin('');
+        setConfirmMpin('');
+        showToast('ok', `App mPIN updated for all phones! (v${res.mpin_version || ''})`);
+      } else if (res?.error === 'unauthorized') {
+        clearAdminSession();
+        setSession(null);
+        setLoginError('Session expired. Please sign in again.');
+      } else {
+        showToast('err', res?.error || 'Could not update mPIN.');
+      }
+    } finally {
+      setSavingMpin(false);
     }
   };
 
@@ -916,7 +959,8 @@ export const JwalaDeviceAdminModal = ({ isOpen, onClose, onStatusChanged }) => {
                   </p>
                 </div>
               ) : (
-                /* SECURITY / CHANGE CREDENTIALS TAB */
+                /* SECURITY / CHANGE CREDENTIALS & SHARED mPIN TAB */
+                <>
                 <form
                   onSubmit={handleSaveCredentials}
                   className="max-w-md mx-auto space-y-4 jwala-tab-enter"
@@ -1023,6 +1067,85 @@ export const JwalaDeviceAdminModal = ({ isOpen, onClose, onStatusChanged }) => {
                     Passwords are encrypted with bcrypt inside Supabase and never stored in plain text.
                   </p>
                 </form>
+
+                <form
+                  onSubmit={handleSaveMpin}
+                  className="max-w-md mx-auto space-y-3 mt-4"
+                >
+                  <div className="rounded-2xl bg-slate-900/80 border border-sky-500/30 p-4 space-y-3">
+                    <div>
+                      <h3 className="text-sm font-black text-sky-200 flex items-center gap-1.5">
+                        <Lock className="w-4 h-4 text-sky-400" />
+                        <span>Change App mPIN (All Phones)</span>
+                      </h3>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Everyone uses this same 4-digit mPIN to unlock Jwala.
+                      </p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-300">
+                        Current Admin Password <span className="text-rose-400">*</span>
+                      </label>
+                      <input
+                        type={showCredPasswords ? 'text' : 'password'}
+                        required
+                        value={mpinAdminPass}
+                        onChange={(e) => setMpinAdminPass(e.target.value)}
+                        placeholder="Confirm admin password"
+                        className="w-full rounded-xl bg-slate-950 border border-slate-700/80 px-3 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-amber-400"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-slate-300">New 4-Digit mPIN</label>
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          required
+                          value={newMpin}
+                          onChange={(e) => setNewMpin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                          placeholder="••••"
+                          className="w-full rounded-xl bg-slate-950 border border-slate-700/80 px-3 py-2.5 text-center text-base font-mono font-black tracking-[0.35em] text-sky-200 placeholder-slate-600 outline-none focus:border-sky-400"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-slate-300">Confirm mPIN</label>
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          required
+                          value={confirmMpin}
+                          onChange={(e) => setConfirmMpin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                          placeholder="••••"
+                          className="w-full rounded-xl bg-slate-950 border border-slate-700/80 px-3 py-2.5 text-center text-base font-mono font-black tracking-[0.35em] text-sky-200 placeholder-slate-600 outline-none focus:border-sky-400"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={savingMpin}
+                      className="jwala-press w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-105 text-slate-950 font-black text-sm py-2.5 shadow-lg shadow-sky-500/20 disabled:opacity-60"
+                    >
+                      {savingMpin ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                          <span>Updating mPIN...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-4 h-4" />
+                          <span>Update Shared mPIN</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+                </>
               )}
             </div>
           )}
