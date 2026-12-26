@@ -735,18 +735,25 @@ export function computeMarketSyncPlan(json, primaryRows, crossRows, market, opti
       }
       existingRowUpdates.push({ colIdx: c, cell: remoteCell, week: anchorWeek, tag: 'ADDED' });
     }
-    if (market.sundayHoliday && !isFinalRemoteWeek && market.cols > market.tradingCols) {
-      const sunCol = market.cols - 1;
-      const sunLocalVal = ((localLastRow[sunCol] && localLastRow[sunCol].val) || '').trim();
-      if (sunLocalVal === '') {
-        existingRowUpdates.push({
-          colIdx: sunCol,
-          cell: holidayPanaCell(),
-          week: anchorWeek,
-          tag: 'SUN_HOLIDAY',
-          isAutoSunHoliday: true
-        });
-      }
+  }
+
+  // 2b. Auto-fill Sunday holiday (**) immediately once Saturday is complete (or a newer week exists),
+  // even when anchor.isComplete is true (Mon-Sat already filled).
+  if (market.sundayHoliday && market.cols > market.tradingCols) {
+    const satCol = market.tradingCols - 1;
+    const satUpdate = existingRowUpdates.find((u) => u.colIdx === satCol);
+    const effectiveSatVal = ((satUpdate ? satUpdate.cell?.val : localLastRow[satCol]?.val) || '').trim();
+    const satDone = /^\d{2}$/.test(effectiveSatVal) || effectiveSatVal === '**';
+    const sunCol = market.cols - 1;
+    const sunLocalVal = ((localLastRow[sunCol] && localLastRow[sunCol].val) || '').trim();
+    if ((satDone || !isFinalRemoteWeek) && sunLocalVal === '') {
+      existingRowUpdates.push({
+        colIdx: sunCol,
+        cell: holidayPanaCell(),
+        week: anchorWeek,
+        tag: 'SUN_HOLIDAY',
+        isAutoSunHoliday: true
+      });
     }
   }
 
@@ -787,7 +794,9 @@ export function computeMarketSyncPlan(json, primaryRows, crossRows, market, opti
 
     if (addedInThisRow.length === 0) continue;
 
-    if (market.sundayHoliday && !isLast && market.cols > market.tradingCols) {
+    const satValNew = ((cellsToStore[market.tradingCols - 1] && cellsToStore[market.tradingCols - 1].val) || '').trim();
+    const satDoneNew = /^\d{2}$/.test(satValNew) || satValNew === '**';
+    if (market.sundayHoliday && (!isLast || satDoneNew) && market.cols > market.tradingCols) {
       cellsToStore[market.cols - 1] = holidayPanaCell();
     }
     newRowsToAppend.push({ week: wk, cells: cellsToStore, addedCells: addedInThisRow });

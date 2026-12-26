@@ -30,7 +30,9 @@ import {
   X,
   ArrowRight,
   ShieldCheck,
-  ClipboardCheck
+  ClipboardCheck,
+  RefreshCw,
+  AlertTriangle
 } from 'lucide-react';
 
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
@@ -53,7 +55,16 @@ const isPanaChartEntry = (key, ch) => {
 };
 
 export const JodiPredictor = ({ onOpenTesting } = {}) => {
-  const { charts = {}, activeChartName, setActiveChartName, activeChart, saveChart, customAIPatterns = [] } = useChart();
+  const {
+    charts = {},
+    activeChartName,
+    setActiveChartName,
+    activeChart,
+    saveChart,
+    syncLiveChart,
+    lastAutoSyncAt,
+    customAIPatterns = []
+  } = useChart();
 
   const profile = getJodiMarketProfile(activeChartName);
   const allSortedKeys = sortChartsByMarketTime(Object.keys(charts));
@@ -77,6 +88,24 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
   const [actualJodiInput, setActualJodiInput] = useState('');
   const [logError, setLogError] = useState('');
   const [logNotice, setLogNotice] = useState('');
+  const [isSyncingChart, setIsSyncingChart] = useState(false);
+
+  const handleQuickSync = useCallback(async () => {
+    if (!activeChartName || isSyncingChart) return;
+    setIsSyncingChart(true);
+    try {
+      const updated = await syncLiveChart(activeChartName);
+      if (updated) {
+        setLogNotice(`Synced ${getChartDisplayName(activeChartName, updated)} live!`);
+        setTimeout(() => setLogNotice(''), 3500);
+      }
+    } catch {
+      setLogNotice(`Could not reach live feed for ${getChartDisplayName(activeChartName, activeChart)}`);
+      setTimeout(() => setLogNotice(''), 3500);
+    } finally {
+      setIsSyncingChart(false);
+    }
+  }, [activeChartName, activeChart, isSyncingChart, syncLiveChart]);
 
   const clearScanTimers = useCallback(() => {
     scanTimersRef.current.forEach((id) => clearTimeout(id));
@@ -292,8 +321,19 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
   const colLabel = COL_HEADERS[Math.max(0, Math.min(COL_HEADERS.length - 1, (parseInt(targetCol, 10) || 1) - 1))];
   const audit = predictionResult?.recentAudit || null;
   const directAnyPass = audit?.anyDirect || 0;
-  const directAnyFail = Math.max(0, (audit?.n || 0) - directAnyPass);
   const directAnyPct = audit?.n ? Math.round((100 * directAnyPass) / audit.n) : 0;
+
+  const staleStatus = useMemo(() => {
+    if (!activeChart?.data?.length) return { isBehind: false, istDayLabel: '' };
+    const istNow = new Date(Date.now() + 5.5 * 3600 * 1000);
+    const istDayIdx = (istNow.getUTCDay() + 6) % 7; // 0=Mon..6=Sun
+    const istDayLabel = COL_HEADERS[istDayIdx] || 'Today';
+    const updatedMs = new Date(activeChart?.updatedAt || lastAutoSyncAt || 0).getTime();
+    const hoursOld = updatedMs > 0 ? (Date.now() - updatedMs) / 3600000 : 999;
+    const targetColIdx = Math.max(0, Math.min(6, (parseInt(targetCol, 10) || 1) - 1));
+    const isBehind = (hoursOld > 18 && istDayIdx <= 5 && targetColIdx < istDayIdx) || hoursOld > 36;
+    return { isBehind, istDayLabel, hoursOld };
+  }, [activeChart?.data?.length, activeChart?.updatedAt, lastAutoSyncAt, targetCol]);
 
   return (
     <div className="space-y-4 max-w-6xl mx-auto pb-8 font-poppins">
@@ -336,6 +376,16 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
             )}
             <button
               type="button"
+              onClick={handleQuickSync}
+              disabled={isSyncingChart}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-black border transition active:scale-95 bg-slate-900 border-sky-500/45 text-sky-300 hover:bg-sky-500/15 hover:text-sky-200 disabled:opacity-60"
+              title="Sync live result for this chart"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingChart ? 'animate-spin' : ''}`} />
+              <span>{isSyncingChart ? 'Syncing...' : 'Sync Live'}</span>
+            </button>
+            <button
+              type="button"
               onClick={openLogActual}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-black border transition active:scale-95 ${
                 showLogActual
@@ -368,6 +418,27 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
           <div className="flex items-center gap-2 bg-emerald-950/60 border border-emerald-500/50 text-emerald-200 px-3.5 py-2 rounded-xl text-[11px] font-mono font-bold">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{logNotice}</span>
+          </div>
+        )}
+
+        {/* Stale-Chart Warning Badge */}
+        {staleStatus.isBehind && (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-950/55 border border-amber-500/55 text-amber-200 px-3.5 py-2 rounded-xl text-[11px] font-mono">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                Chart may be behind (Target: <strong>{colLabel}</strong>, Today IST: <strong>{staleStatus.istDayLabel}</strong>) — sync before predicting
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleQuickSync}
+              disabled={isSyncingChart}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/60 text-amber-100 font-black hover:bg-amber-500/30 transition active:scale-95 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3 h-3 ${isSyncingChart ? 'animate-spin' : ''}`} />
+              <span>{isSyncingChart ? 'Syncing...' : 'Sync Live Now'}</span>
+            </button>
           </div>
         )}
 
@@ -702,96 +773,6 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   {copied ? 'Copied!' : 'Copy All'}
                 </button>
-              </div>
-            </div>
-          </div>
-
-          {/* 4-CARD CONDITION, PLUS/MINUS TOTAL & POSITION HEALTH STRIP */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {/* Condition (CN-C) */}
-            <div className="glass-panel p-3.5 rounded-2xl border border-indigo-500/35 bg-slate-950/60 space-y-2">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-black uppercase tracking-wider text-indigo-300">Condition (CN-C)</span>
-                <span className="text-[9px] font-mono text-slate-400">Top 2</span>
-              </div>
-              <div className="space-y-1.5">
-                {(predictionResult.topConditionPairs || []).slice(0, 2).map((cp, idx) => (
-                  <div
-                    key={cp.condPair}
-                    className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border font-mono ${
-                      idx === 0 ? 'bg-indigo-950/55 border-indigo-400/55 text-indigo-100' : 'bg-slate-900/80 border-slate-800 text-slate-200'
-                    }`}
-                  >
-                    <span className="text-sm font-black">{cp.condPair}</span>
-                    <span className="text-[10px] text-amber-300 font-bold">{cp.jodis.join('/')}</span>
-                    <span className="text-[9px] text-slate-400">{cp.matchPct}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Plus Total (+T) */}
-            <div className="glass-panel p-3.5 rounded-2xl border border-emerald-500/30 bg-slate-950/60 space-y-2">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300">Plus Total (+T)</span>
-                <span className="text-[9px] font-mono text-slate-400">(O+C)%10</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {(predictionResult.topPlusTotals || []).slice(0, 2).map((t, idx) => (
-                  <div
-                    key={`pt_${t.digit}`}
-                    className={`rounded-xl py-2 text-center border font-mono ${
-                      idx === 0 ? 'bg-emerald-950/55 border-emerald-400/55' : 'bg-slate-900/80 border-slate-800'
-                    }`}
-                  >
-                    <span className="block text-2xl font-black text-emerald-300 leading-none">{t.digit}</span>
-                    <span className="block text-[9px] text-slate-400 mt-1">{t.prob}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Minus Total (-T) */}
-            <div className="glass-panel p-3.5 rounded-2xl border border-rose-500/30 bg-slate-950/60 space-y-2">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-black uppercase tracking-wider text-rose-300">Minus Total (-T)</span>
-                <span className="text-[9px] font-mono text-slate-400">Diff</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {(predictionResult.topMinusTotals || []).slice(0, 2).map((t, idx) => (
-                  <div
-                    key={`mt_${t.digit}`}
-                    className={`rounded-xl py-2 text-center border font-mono ${
-                      idx === 0 ? 'bg-rose-950/55 border-rose-400/55' : 'bg-slate-900/80 border-slate-800'
-                    }`}
-                  >
-                    <span className="block text-2xl font-black text-rose-300 leading-none">{t.digit}</span>
-                    <span className="block text-[9px] text-slate-400 mt-1">{t.prob}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Position Health (Last 100 Draws) */}
-            <div className="glass-panel p-3.5 rounded-2xl border border-sky-500/35 bg-slate-950/60 space-y-2">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-black uppercase tracking-wider text-sky-300">Position Health</span>
-                <span className="text-[9px] font-mono text-slate-400">Last {audit?.n || 0}</span>
-              </div>
-              <div className="space-y-1 font-mono text-[10px]">
-                <div className="bg-slate-900/85 border border-slate-800 rounded-lg px-2 py-1 flex items-center justify-between">
-                  <span className="text-slate-400">Strict-3:</span>
-                  <span className={`font-black ${directAnyPct >= 55 ? 'text-emerald-300' : directAnyPct >= 50 ? 'text-amber-300' : 'text-rose-300'}`}>
-                    {directAnyPct}% ({directAnyPass}P/{directAnyFail}F)
-                  </span>
-                </div>
-                <div className="bg-slate-900/85 border border-slate-800 rounded-lg px-2 py-1 flex items-center justify-between gap-1">
-                  <span className="text-emerald-300">O→O {audit?.openDirect || 0}/{audit?.openRev || 0}</span>
-                  <span className="text-blue-300">C→C {audit?.closeDirect || 0}/{audit?.closeRev || 0}</span>
-                </div>
-                <div className="text-[9px] text-slate-400 truncate text-center">
-                  Lead: <strong className="text-emerald-300">{predictionResult.hedgeWeights?.topOpenModel}</strong> / <strong className="text-blue-300">{predictionResult.hedgeWeights?.topCloseModel}</strong>
-                </div>
               </div>
             </div>
           </div>

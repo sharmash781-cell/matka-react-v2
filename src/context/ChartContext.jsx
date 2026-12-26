@@ -16,7 +16,13 @@ import timeBazarPanaPreset from '../data/time_bazar_pana_preset.json';
 import kalyanPanaPreset from '../data/kalyan_pana_preset.json';
 import { EXTRA_PRESETS_CATALOG } from '../data/extra_presets_catalog';
 import { fetchLiveChartData, fetchGithubSyncManifest, fetchLatestGithubPreset } from '../utils/dpbossSync';
-import { isNativeAndroidApp, syncSingleChartNative, syncAllChartsNative } from '../utils/nativeLiveSync';
+import {
+  isNativeAndroidApp,
+  syncSingleChartNative,
+  syncAllChartsNative,
+  syncSingleChartWeb,
+  syncAllChartsWeb
+} from '../utils/nativeLiveSync';
 import { parsePanaChartText, createEmptyPanaCell } from '../utils/panaParser';
 import {
   idbSaveChart,
@@ -581,7 +587,7 @@ export const ChartProvider = ({ children }) => {
     } catch (e) { }
   }, [customAIPatterns]);
 
-  const saveChart = useCallback((name, rows, cols, data, chartType = null, dates = []) => {
+  const saveChart = useCallback((name, rows, cols, data, chartType = null, dates = [], options = {}) => {
     const rawClean = (name || '').trim().toUpperCase() || 'CUSTOM CHART';
     const hasPanaFields =
       data &&
@@ -625,7 +631,7 @@ export const ChartProvider = ({ children }) => {
       cols: finalCols,
       chartType: resolvedType,
       ...(presetVer ? { presetVersion: presetVer } : {}),
-      userModified: true,
+      ...(options?.markUserModified === false ? {} : { userModified: true }),
       updatedAt: new Date().toISOString(),
       data: data || [],
       dates: (dates && dates.length > 0) ? dates : []
@@ -716,9 +722,34 @@ export const ChartProvider = ({ children }) => {
     return merged;
   }, []);
 
+  const persistSyncedCharts = useCallback((entries) => {
+    const keys = Object.keys(entries || {});
+    if (keys.length === 0) return;
+    try {
+      const modStore = getStoredModifiedPresets();
+      const customStore = getStoredCustomCharts();
+      let modDirty = false;
+      let customDirty = false;
+      keys.forEach((key) => {
+        const entry = entries[key];
+        if (!entry) return;
+        if (BASE_CHART_NAMES.has(key)) {
+          modStore[key] = entry;
+          modDirty = true;
+        } else {
+          customStore[key] = entry;
+          customDirty = true;
+        }
+        idbSaveChart(key, entry);
+      });
+      if (modDirty) setStoredModifiedPresets(modStore);
+      if (customDirty) setStoredCustomCharts(customStore);
+    } catch (e) { }
+  }, []);
+
   // Automatic background sync:
-  // - Inside the private Android APK: fetches all 15 markets DIRECTLY on-phone (zero CORS, no GitHub needed!)
-  // - Inside a web browser: pulls verified updates from GitHub sync_manifest.json every 60s
+  // - Inside the private Android APK: fetches all 29 live markets DIRECTLY on-phone via CapacitorHttp
+  // - Inside a web browser (PC/mobile): pulls GitHub manifest updates AND runs direct live sync via Mumbai Supabase Edge
   useEffect(() => {
     let isMounted = true;
     let inFlight = false;
@@ -732,76 +763,74 @@ export const ChartProvider = ({ children }) => {
           const { updatedEntries, changedCount, syncedAt } = await syncAllChartsNative(chartsRef.current || {});
           if (!isMounted) return;
           if (changedCount > 0) {
-            try {
-              const modStore = getStoredModifiedPresets();
-              Object.keys(updatedEntries).forEach((key) => {
-                if (BASE_CHART_NAMES.has(key)) modStore[key] = updatedEntries[key];
-                idbSaveChart(key, updatedEntries[key]);
-              });
-              setStoredModifiedPresets(modStore);
-            } catch (e) { }
+            persistSyncedCharts(updatedEntries);
             setCharts((prev) => ({ ...prev, ...updatedEntries }));
           }
           setLastAutoSyncAt(syncedAt || new Date().toISOString());
           return;
         }
 
+        // Step A: Pull verified updates from GitHub sync_manifest.json if newer
+        let latestChartsMap = chartsRef.current || {};
         const manifest = await fetchGithubSyncManifest();
-        if (!isMounted || !manifest || !manifest.charts) return;
-
-        const deletedSet = new Set(getDeletedChartNames());
-        const currentCharts = chartsRef.current || {};
-        const keysToFetch = [];
-
-        Object.keys(manifest.charts).forEach((rawKey) => {
-          const cleanKey = rawKey.trim().toUpperCase();
-          if (REMOVED_CHARTS.has(cleanKey) || deletedSet.has(cleanKey)) return;
-          const entry = manifest.charts[rawKey];
-          if (!entry) return;
-          const cur = currentCharts[cleanKey];
-          const remoteVer = Number(entry.presetVersion || 0);
-          const curVer = Number(cur?.presetVersion || 0);
-          const remoteRows = Number(entry.rows || 0);
-          const curRows = Array.isArray(cur?.data) ? cur.data.length : 0;
-          const remoteUpdatedAt = new Date(entry.updatedAt || 0).getTime();
-          const curUpdatedAt = new Date(cur?.updatedAt || 0).getTime();
-          if (
-            !cur ||
-            remoteVer > curVer ||
-            remoteRows > curRows ||
-            (!cur?.userModified && remoteUpdatedAt > curUpdatedAt)
-          ) {
-            keysToFetch.push(cleanKey);
-          }
-        });
-
-        if (keysToFetch.length === 0) {
-          if (manifest.syncedAt) setLastAutoSyncAt(manifest.syncedAt);
-          return;
-        }
-
-        const fetched = await Promise.all(
-          keysToFetch.map(async (k) => ({ key: k, data: await fetchLatestGithubPreset(k) }))
-        );
         if (!isMounted) return;
 
-        const updates = fetched.filter((x) => x.data && Array.isArray(x.data.data));
-        if (updates.length === 0) return;
+        if (manifest && manifest.charts) {
+          const deletedSet = new Set(getDeletedChartNames());
+          const keysToFetch = [];
 
-        const modStore = getStoredModifiedPresets();
-        const mergedEntries = {};
-        updates.forEach(({ key, data }) => {
-          const merged = mergeRemotePresetWithLocal(data, chartsRef.current?.[key], key);
-          mergedEntries[key] = merged;
-          if (BASE_CHART_NAMES.has(key)) {
-            modStore[key] = merged;
+          Object.keys(manifest.charts).forEach((rawKey) => {
+            const cleanKey = rawKey.trim().toUpperCase();
+            if (REMOVED_CHARTS.has(cleanKey) || deletedSet.has(cleanKey)) return;
+            const entry = manifest.charts[rawKey];
+            if (!entry) return;
+            const cur = latestChartsMap[cleanKey];
+            const remoteVer = Number(entry.presetVersion || 0);
+            const curVer = Number(cur?.presetVersion || 0);
+            const remoteRows = Number(entry.rows || 0);
+            const curRows = Array.isArray(cur?.data) ? cur.data.length : 0;
+            const remoteUpdatedAt = new Date(entry.updatedAt || 0).getTime();
+            const curUpdatedAt = new Date(cur?.updatedAt || 0).getTime();
+            if (
+              !cur ||
+              remoteVer > curVer ||
+              remoteRows > curRows ||
+              remoteUpdatedAt > curUpdatedAt
+            ) {
+              keysToFetch.push(cleanKey);
+            }
+          });
+
+          if (keysToFetch.length > 0) {
+            const fetched = await Promise.all(
+              keysToFetch.map(async (k) => ({ key: k, data: await fetchLatestGithubPreset(k) }))
+            );
+            if (!isMounted) return;
+
+            const updates = fetched.filter((x) => x.data && Array.isArray(x.data.data));
+            if (updates.length > 0) {
+              const mergedEntries = {};
+              updates.forEach(({ key, data }) => {
+                mergedEntries[key] = mergeRemotePresetWithLocal(data, chartsRef.current?.[key], key);
+              });
+              persistSyncedCharts(mergedEntries);
+              latestChartsMap = { ...latestChartsMap, ...mergedEntries };
+              setCharts((prev) => ({ ...prev, ...mergedEntries }));
+              setLastAutoSyncAt(manifest.syncedAt || new Date().toISOString());
+            }
+          } else if (manifest.syncedAt) {
+            setLastAutoSyncAt(manifest.syncedAt);
           }
-          idbSaveChart(key, merged);
-        });
-        setStoredModifiedPresets(modStore);
+        }
 
-        setCharts((prev) => ({ ...prev, ...mergedEntries }));
-        setLastAutoSyncAt(manifest.syncedAt || new Date().toISOString());
+        // Step B: Direct live sync on PC/web through Mumbai Supabase Edge proxy (same parsers as APK!)
+        const { updatedEntries, changedCount, syncedAt } = await syncAllChartsWeb(latestChartsMap);
+        if (!isMounted) return;
+        if (changedCount > 0) {
+          persistSyncedCharts(updatedEntries);
+          setCharts((prev) => ({ ...prev, ...updatedEntries }));
+        }
+        setLastAutoSyncAt(syncedAt || new Date().toISOString());
       } catch (e) {
         // Silent fail while offline
       } finally {
@@ -810,7 +839,7 @@ export const ChartProvider = ({ children }) => {
     };
 
     const startTimer = setTimeout(pullRemoteUpdates, nativeMode ? 1500 : 1200);
-    const intervalId = setInterval(pullRemoteUpdates, nativeMode ? 120000 : 60000);
+    const intervalId = setInterval(pullRemoteUpdates, 120000);
     const onVisibility = () => {
       if (document.visibilityState === 'visible') pullRemoteUpdates();
     };
@@ -822,7 +851,7 @@ export const ChartProvider = ({ children }) => {
       clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [mergeRemotePresetWithLocal]);
+  }, [mergeRemotePresetWithLocal, persistSyncedCharts]);
 
   const syncLiveChart = useCallback(async (targetName) => {
     const chartName = (targetName || activeChartName).trim().toUpperCase();
@@ -835,16 +864,22 @@ export const ChartProvider = ({ children }) => {
       if (nativeRes && nativeRes.ok && nativeRes.chart) {
         const syncedChart = { ...nativeRes.chart, isLive: true };
         setCharts((prev) => ({ ...prev, [chartName]: syncedChart }));
-        try {
-          if (BASE_CHART_NAMES.has(chartName)) {
-            const mod = getStoredModifiedPresets();
-            mod[chartName] = syncedChart;
-            setStoredModifiedPresets(mod);
-          }
-        } catch (e) { }
-        idbSaveChart(chartName, syncedChart);
+        persistSyncedCharts({ [chartName]: syncedChart });
         setLastAutoSyncAt(syncedChart.updatedAt || new Date().toISOString());
         return syncedChart;
+      }
+    } else {
+      // On PC/web browser, try direct live sync via Mumbai Supabase Edge Function FIRST
+      const localTarget = chartsRef.current?.[chartName] || preset;
+      if (localTarget) {
+        const webRes = await syncSingleChartWeb(chartName, localTarget);
+        if (webRes && webRes.ok && webRes.chart) {
+          const syncedChart = { ...webRes.chart, isLive: true };
+          setCharts((prev) => ({ ...prev, [chartName]: syncedChart }));
+          persistSyncedCharts({ [chartName]: syncedChart });
+          setLastAutoSyncAt(syncedChart.updatedAt || new Date().toISOString());
+          return syncedChart;
+        }
       }
     }
 
@@ -1174,7 +1209,7 @@ export const ChartProvider = ({ children }) => {
 
     const rows = json.rows || json.data.length;
     const cols = json.cols || meta.cols || 7;
-    saveChart(meta.displayName || cleanKey, rows, cols, json.data, 'jodi', []);
+    saveChart(meta.displayName || cleanKey, rows, cols, json.data, 'jodi', [], { markUserModified: false });
     return { ok: true, name: meta.displayName || cleanKey, rows, cols };
   }, [saveChart]);
 

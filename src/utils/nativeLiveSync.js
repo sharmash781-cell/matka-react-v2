@@ -3,6 +3,7 @@
 // MatkaFun "3*" live Open extraction, and dual-source DPBoss homepage live Open detection.
 
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config/supabaseConfig';
 
 const TIMEOUT_MS = 12000;
 const SK_CROSSCHECK_START_ISO = '2026-11-16';
@@ -756,6 +757,7 @@ export async function syncSingleChartNative(chartKey, localChart, { customFetche
     let addedCount = 0;
     let closeUpgrades = 0;
     let corrections = 0;
+    let sunHolidayAdded = false;
 
     // 1. Live re-check & self-correction on the last 2 filled cells of the current final week
     if (isFinalRemoteWeek && anchor.lastFilledIdx >= 0) {
@@ -795,12 +797,19 @@ export async function syncSingleChartNative(chartKey, localChart, { customFetche
         localLastRow[c] = makeStoredCell(localLastIdx, c, remoteCell, market.kind);
         addedCount += 1;
       }
-      if (market.sundayHoliday && !isFinalRemoteWeek && market.cols > market.tradingCols) {
-        const sunCol = market.cols - 1;
-        const sunVal = ((localLastRow[sunCol] && localLastRow[sunCol].val) || '').toString().trim();
-        if (sunVal === '') {
-          localLastRow[sunCol] = makeStoredCell(localLastIdx, sunCol, holidayPanaCell(), market.kind);
-        }
+    }
+
+    // 2b. Auto-fill Sunday holiday (**) immediately once Saturday is complete (or a newer week exists),
+    // even when anchor.isComplete is true (Mon-Sat already filled).
+    if (market.sundayHoliday && market.cols > market.tradingCols) {
+      const satCol = market.tradingCols - 1;
+      const satVal = ((localLastRow[satCol] && localLastRow[satCol].val) || '').toString().trim();
+      const satDone = /^\d{2}$/.test(satVal) || satVal === '**';
+      const sunCol = market.cols - 1;
+      const sunVal = ((localLastRow[sunCol] && localLastRow[sunCol].val) || '').toString().trim();
+      if ((satDone || !isFinalRemoteWeek) && sunVal === '') {
+        localLastRow[sunCol] = makeStoredCell(localLastIdx, sunCol, holidayPanaCell(), market.kind);
+        sunHolidayAdded = true;
       }
     }
 
@@ -824,7 +833,9 @@ export async function syncSingleChartNative(chartKey, localChart, { customFetche
         addedInRow += 1;
       }
       if (addedInRow === 0) continue;
-      if (market.sundayHoliday && !isLast && market.cols > market.tradingCols) {
+      const satValNew = ((cellsToStore[market.tradingCols - 1] && cellsToStore[market.tradingCols - 1].val) || '').toString().trim();
+      const satDoneNew = /^\d{2}$/.test(satValNew) || satValNew === '**';
+      if (market.sundayHoliday && (!isLast || satDoneNew) && market.cols > market.tradingCols) {
         cellsToStore[market.cols - 1] = holidayPanaCell();
       }
       const rowIdx = cloned.data.length;
@@ -836,7 +847,7 @@ export async function syncSingleChartNative(chartKey, localChart, { customFetche
       appendedRows += 1;
     }
 
-    const changed = addedCount > 0 || closeUpgrades > 0 || corrections > 0 || appendedRows > 0;
+    const changed = addedCount > 0 || closeUpgrades > 0 || corrections > 0 || appendedRows > 0 || sunHolidayAdded;
     if (changed) {
       cloned.rows = cloned.data.length;
       cloned.presetVersion = Number(localChart.presetVersion || 0) + 1;
@@ -845,6 +856,13 @@ export async function syncSingleChartNative(chartKey, localChart, { customFetche
     }
     cloned.isLive = true;
 
+    const hasOtherChanges = addedCount > 0 || closeUpgrades > 0 || corrections > 0 || appendedRows > 0;
+    const note = changed
+      ? hasOtherChanges
+        ? `Added ${addedCount}, Close ${closeUpgrades}, Fixed ${corrections}${sunHolidayAdded ? ', Sun **' : ''}`
+        : 'Auto-filled Sunday **'
+      : 'Already up to date';
+
     return {
       ok: true,
       changed,
@@ -852,9 +870,8 @@ export async function syncSingleChartNative(chartKey, localChart, { customFetche
       addedCount,
       closeUpgrades,
       corrections,
-      note: changed
-        ? `Added ${addedCount}, Close ${closeUpgrades}, Fixed ${corrections}`
-        : 'Already up to date'
+      sunHolidayAdded,
+      note
     };
   } catch (err) {
     return { ok: false, changed: false, note: err?.message || 'Sync failed' };
@@ -892,4 +909,60 @@ export async function syncAllChartsNative(chartsMap, { customFetcher } = {}) {
     changedCount,
     syncedAt: new Date().toISOString()
   };
+}
+
+export async function webFetchHtml(url) {
+  // 1. Primary: allowlisted Supabase Edge Function in Mumbai (ap-south-1)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    const res = await fetch(
+      `${SUPABASE_URL}/functions/v1/jwala-live-fetch?url=${encodeURIComponent(url)}`,
+      {
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
+        cache: 'no-store',
+        signal: controller.signal
+      }
+    );
+    clearTimeout(timer);
+    if (res.ok) {
+      const text = await res.text();
+      if (typeof text === 'string' && /<tr\b/i.test(text) && !/cf-turnstile|<title>\s*Just a moment/i.test(text)) {
+        return text;
+      }
+    }
+  } catch {
+    // Fall through to public CORS proxy fallback race
+  }
+
+  // 2. Fallback: public CORS proxy race (4s each)
+  const fetchWithTimeout = async (proxyUrl, isJson = false) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const res = await fetch(proxyUrl, { cache: 'no-store', signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = isJson ? (await res.json())?.contents : await res.text();
+      if (typeof text === 'string' && /<tr\b/i.test(text) && !/cf-turnstile|<title>\s*Just a moment/i.test(text)) {
+        return text;
+      }
+      throw new Error('Invalid HTML');
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  return Promise.any([
+    fetchWithTimeout(`https://api.allorigins.win/get?url=${encodeURIComponent(url)}`, true),
+    fetchWithTimeout(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`, false),
+    fetchWithTimeout(`https://corsproxy.io/?${encodeURIComponent(url)}`, false)
+  ]);
+}
+
+export async function syncSingleChartWeb(chartKey, localChart, opts = {}) {
+  return syncSingleChartNative(chartKey, localChart, { ...opts, customFetcher: webFetchHtml });
+}
+
+export async function syncAllChartsWeb(chartsMap, opts = {}) {
+  return syncAllChartsNative(chartsMap, { ...opts, customFetcher: webFetchHtml });
 }

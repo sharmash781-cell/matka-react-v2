@@ -2,8 +2,8 @@ name: Auto-Sync Live Chart Results
 
 on:
   schedule:
-    # Off-peak minutes (:07, :22, :37, :52) every 15 min during active IST market hours (9:37 AM - 1:22 AM IST = 04:07 - 19:52 UTC)
-    - cron: '7,22,37,52 4-19 * * *'
+    # Off-peak minutes (:11, :41) every 30 min during active IST market hours (9:41 AM - 1:11 AM IST = 04:11 - 19:41 UTC)
+    - cron: '11,41 4-19 * * *'
   workflow_dispatch:
 
 concurrency:
