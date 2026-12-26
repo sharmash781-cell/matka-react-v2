@@ -2,8 +2,8 @@ name: Telegram Daily Brief
 
 on:
   schedule:
-    # 9:15 AM IST (03:45 UTC) — Morning Master Card for active Main 8 markets
-    - cron: '45 3 * * *'
+    # 5:35 AM IST (00:05 UTC) — Morning Master Card for active Main 8 markets (arrives before 6:00 AM IST)
+    - cron: '5 0 * * *'
     # 12:15 AM IST (18:45 UTC) — End-of-Night Final Scoreboard Recap
     - cron: '45 18 * * *'
   workflow_dispatch:
