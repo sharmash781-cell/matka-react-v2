@@ -631,11 +631,11 @@ function buildTodayMasterMessage(snapshot, istInfo) {
           `<blockquote><b>${num} ${bigName}</b>`,
           `✅ <b>${fmtKeycapJodi(l.val)}</b>  •  <b>${badge}</b>`,
           '',
-          `🟢 <b>O:</b>  ${fmtOneLineDigits(l.preOpens)}  ${l.openHit ? '🔥' : '❌'}`,
-          `🔵 <b>C:</b>  ${fmtOneLineDigits(l.preCloses)}  ${l.closeHit ? '🔥' : '❌'}`,
+          `🟢 <b>Open:</b> ${fmtOneLineDigits(l.preOpens)} ${l.openHit ? '🔥' : '❌'}`,
+          `🔵 <b>Close:</b> ${fmtOneLineDigits(l.preCloses)} ${l.closeHit ? '🔥' : '❌'}`,
           '',
-          `🟡 <b>T:</b>  <b>${l.preTotals.join(' · ')}</b>  ${l.totHit ? '🔥' : '❌'}`,
-          `🎯 <b>J:</b>  <b>${l.preJodis.join(' · ')}</b>  ${l.jodiHit ? '🔥🔥' : '❌'}</blockquote>`
+          `🟡 <b>Total:</b> <b>${l.preTotals.join(' · ')}</b> ${l.totHit ? '🔥' : '❌'}`,
+          `🎯 <b>Jodi:</b> <b>${l.preJodis.join(' · ')}</b> ${l.jodiHit ? '🔥🔥' : '❌'}</blockquote>`
         ].join('\n')
       );
       continue;
@@ -655,8 +655,8 @@ function buildTodayMasterMessage(snapshot, istInfo) {
           `🔵 <b>${toBigText('CLOSE')} (Locked)</b>`,
           fmtBigDigits(n.topCloses),
           '',
-          `🟡 <b>T:</b>  <b>${n.topTotals.join(' · ')}</b>`,
-          `🎯 <b>J:</b>  <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
+          `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
+          `🎯 <b>Jodi:</b> <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
         ].join('\n')
       );
       continue;
@@ -677,8 +677,8 @@ function buildTodayMasterMessage(snapshot, istInfo) {
           `🔵 <b>${toBigText('CLOSE')}</b>`,
           fmtBigDigits(n.topCloses),
           '',
-          `🟡 <b>T:</b>  <b>${n.topTotals.join(' · ')}</b>`,
-          `🎯 <b>J:</b>  <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
+          `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
+          `🎯 <b>Jodi:</b> <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
         ].join('\n')
       );
     } else {
@@ -741,8 +741,11 @@ function buildScoreboardMessage(snapshot, istInfo, isNightRecap = false) {
       if (l.totHit) totHits++;
       if (l.jodiHit) jodiHits++;
       const tag = l.openHit && l.closeHit ? '🔥🔥 BOTH' : dayHit ? '🔥 PASS' : '❌ FAIL';
-      const detail = `O:${l.openHit ? '🔥' : '❌'} C:${l.closeHit ? '🔥' : '❌'} T:${l.totHit ? '🔥' : '❌'} J:${l.jodiHit ? '🔥' : '❌'}`;
-      lines.push(`${num} ${name} — <b>${l.val}</b> • ${tag} <i>(${detail})</i>`);
+      lines.push(
+        `${num} ${name} — <b>${l.val}</b> • ${tag}\n` +
+          `  <i>Open:${l.openHit ? '🔥' : '❌'}  Close:${l.closeHit ? '🔥' : '❌'}</i>\n` +
+          `  <i>Total:${l.totHit ? '🔥' : '❌'}  Jodi:${l.jodiHit ? '🔥' : '❌'}</i>`
+      );
       continue;
     }
     if (state.status === 'LIVE_OPEN' && snap.next) {
@@ -761,7 +764,7 @@ function buildScoreboardMessage(snapshot, istInfo, isNightRecap = false) {
     `<blockquote>📊 <b>${toBigText('SUMMARY')}</b>\n` +
       `Day Pass: <b>${passed}/${completed}</b> (${pct(passed, completed)}%)\n` +
       `Open: <b>${openHits}/${completed}</b>  |  Close: <b>${closeHits}/${completed}</b>\n` +
-      `Totals: <b>${totHits}/${completed}</b>  |  Exact Jodi: <b>${jodiHits}/${completed}</b>\n` +
+      `Totals: <b>${totHits}/${completed}</b>  |  Jodi: <b>${jodiHits}/${completed}</b>\n` +
       `⏳ Waiting: <b>${waiting}</b>  |  🔴 Closed: <b>${closed}</b></blockquote>`
   );
   return lines.join('\n');
@@ -857,13 +860,13 @@ function buildSingleMarketCard(snap, istInfo) {
       [
         '<blockquote>' + headerLines.join('\n'),
         `✅ <b>${fmtKeycapJodi(l.val)}</b>  •  <b>${badge}</b>`,
-        `<i>O:${o} C:${cl} • +T:${pt}</i>`,
+        `<i>Open ${o} · Close ${cl} · Total ${pt}</i>`,
         '',
-        `🟢 <b>O:</b>  ${fmtOneLineDigits(l.preOpens)}  ${l.openHit ? '🔥' : '❌'}`,
-        `🔵 <b>C:</b>  ${fmtOneLineDigits(l.preCloses)}  ${l.closeHit ? '🔥' : '❌'}`,
+        `🟢 <b>Open:</b> ${fmtOneLineDigits(l.preOpens)} ${l.openHit ? '🔥' : '❌'}`,
+        `🔵 <b>Close:</b> ${fmtOneLineDigits(l.preCloses)} ${l.closeHit ? '🔥' : '❌'}`,
         '',
-        `🟡 <b>T:</b>  <b>${l.preTotals.join(' · ')}</b>  ${l.totHit ? '🔥' : '❌'}`,
-        `🎯 <b>J:</b>  <b>${l.preJodis.join(' · ')}</b>  ${l.jodiHit ? '🔥🔥' : '❌'}</blockquote>`
+        `🟡 <b>Total:</b> <b>${l.preTotals.join(' · ')}</b> ${l.totHit ? '🔥' : '❌'}`,
+        `🎯 <b>Jodi:</b> <b>${l.preJodis.join(' · ')}</b> ${l.jodiHit ? '🔥🔥' : '❌'}</blockquote>`
       ].join('\n')
     );
     if (n) {
@@ -877,8 +880,8 @@ function buildSingleMarketCard(snap, istInfo) {
           `🔵 <b>${toBigText('CLOSE')}</b>`,
           fmtBigDigits(n.topCloses),
           '',
-          `🟡 <b>T:</b>  <b>${n.topTotals.join(' · ')}</b>`,
-          `🎯 <b>J:</b>  <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
+          `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
+          `🎯 <b>Jodi:</b> <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
         ].join('\n')
       );
     }
@@ -898,8 +901,8 @@ function buildSingleMarketCard(snap, istInfo) {
               `🔵 <b>${toBigText('CLOSE')}</b>`,
               fmtBigDigits(n.topCloses),
               '',
-              `🟡 <b>T:</b>  <b>${n.topTotals.join(' · ')}</b>`,
-              `🎯 <b>J:</b>  <b>${n.top3Jodis.join(' · ')}</b>`
+              `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
+              `🎯 <b>Jodi:</b> <b>${n.top3Jodis.join(' · ')}</b>`
             ]
           : []),
         '</blockquote>'
@@ -968,7 +971,7 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', sna
     const lines = [
       '<blockquote>' + head.join('\n'),
       `🔓 <b>OPEN: ${toKeycap(val)}</b> ${openHit ? '(🔥 PASS)' : '(❌ Miss)'}`,
-      `🟢 <b>O:</b>  ${fmtOneLineDigits(packDigits(prePred.topOpens))}  ${openHit ? '🔥' : '❌'}`,
+      `🟢 <b>Open:</b> ${fmtOneLineDigits(packDigits(prePred.topOpens))} ${openHit ? '🔥' : '❌'}`,
       '⏳ <b>WAITING FOR CLOSE</b>'
     ];
     if (!lockedPred.empty) {
@@ -976,8 +979,8 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', sna
       lines.push(`🔵 <b>${toBigText('CLOSE')} (Locked)</b>`);
       lines.push(fmtBigDigits(lockedPred.topCloses));
       lines.push('');
-      lines.push(`🟡 <b>T:</b>  ${fmtTotals(lockedPred.topPlusTotals)}`);
-      lines.push(`🎯 <b>J:</b>  ${fmtJodis(lockedPred.top3)}`);
+      lines.push(`🟡 <b>Total:</b> ${fmtTotals(lockedPred.topPlusTotals)}`);
+      lines.push(`🎯 <b>Jodi:</b> ${fmtJodis(lockedPred.top3)}`);
     }
     lines.push('</blockquote>');
     blocks.push(lines.join('\n'));
@@ -1000,12 +1003,12 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', sna
       `<i>O:${o} C:${cl} • +T:${pt}</i>`,
       '',
       isCloseUpgrade
-        ? `🟢 <b>O:</b>  <b>${o}</b> <i>(locked)</i>`
-        : `🟢 <b>O:</b>  ${fmtOneLineDigits(packDigits(prePred.topOpens))}  ${openHit ? '🔥' : '❌'}`,
-      `🔵 <b>C:</b>  ${fmtOneLineDigits(packDigits(prePred.topCloses))}  ${closeHit ? '🔥' : '❌'}`,
+        ? `🟢 <b>Open:</b> <b>${o}</b> <i>(locked)</i>`
+        : `🟢 <b>Open:</b> ${fmtOneLineDigits(packDigits(prePred.topOpens))} ${openHit ? '🔥' : '❌'}`,
+      `🔵 <b>Close:</b> ${fmtOneLineDigits(packDigits(prePred.topCloses))} ${closeHit ? '🔥' : '❌'}`,
       '',
-      `🟡 <b>T:</b>  ${fmtTotals(prePred.topPlusTotals)}  ${totHit ? '🔥' : '❌'}`,
-      `🎯 <b>J:</b>  ${fmtJodis(prePred.top3)}  ${jodiHit ? '🔥🔥' : '❌'}</blockquote>`
+      `🟡 <b>Total:</b> ${fmtTotals(prePred.topPlusTotals)} ${totHit ? '🔥' : '❌'}`,
+      `🎯 <b>Jodi:</b> ${fmtJodis(prePred.top3)} ${jodiHit ? '🔥🔥' : '❌'}</blockquote>`
     ];
     blocks.push(lines.join('\n'));
 
@@ -1028,8 +1031,8 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', sna
           `🔵 <b>${toBigText('CLOSE')}</b>`,
           fmtBigDigits(nextPred.topCloses),
           '',
-          `🟡 <b>T:</b>  ${fmtTotals(nextPred.topPlusTotals)}`,
-          `🎯 <b>J:</b>  ${fmtJodis(nextPred.top3)}</blockquote>`
+          `🟡 <b>Total:</b> ${fmtTotals(nextPred.topPlusTotals)}`,
+          `🎯 <b>Jodi:</b> ${fmtJodis(nextPred.top3)}</blockquote>`
         ].join('\n')
       );
     }
