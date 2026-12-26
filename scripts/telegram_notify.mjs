@@ -472,32 +472,8 @@ function computeMarketSnapshot(m) {
     chartName: m.name,
     targetRow: nextTarget.rowNum,
     targetCol: nextTarget.colNum,
-    useLiveOpen
+    useLiveOpen: false
   });
-  let lockedByOpen = null;
-  if (mainMeta && !nextPred.empty && !useLiveOpen) {
-    lockedByOpen = {};
-    for (let d = 0; d <= 9; d++) {
-      const tempGrid = cloneGrid(grid);
-      while (tempGrid.length <= nextTarget.r) tempGrid.push([]);
-      tempGrid[nextTarget.r][nextTarget.c] = { val: String(d) };
-      const lp = computePositionStrictJodiPrediction({
-        grid: tempGrid,
-        cols,
-        chartName: m.name,
-        targetRow: nextTarget.rowNum,
-        targetCol: nextTarget.colNum,
-        useLiveOpen: true
-      });
-      if (!lp.empty) {
-        lockedByOpen[String(d)] = {
-          c: (lp.topCloses || []).map((x) => x.digit),
-          t: (lp.topPlusTotals || []).slice(0, 2).map((x) => x.digit),
-          j: (lp.top3 || []).map((x) => x.jodi)
-        };
-      }
-    }
-  }
 
   const next = nextPred.empty
     ? null
@@ -507,11 +483,11 @@ function computeMarketSnapshot(m) {
         c: nextTarget.c,
         day: DAYS[nextTarget.c] || `C${nextTarget.colNum}`,
         liveOpen: useLiveOpen ? nextTarget.val : null,
-        topOpens: useLiveOpen ? [] : packDigits(nextPred.topOpens),
+        openHit: useLiveOpen && latest && latest.val.length === 1 ? latest.openHit : null,
+        topOpens: packDigits(nextPred.topOpens),
         topCloses: packDigits(nextPred.topCloses),
         topTotals: (nextPred.topPlusTotals || []).slice(0, 2).map((x) => x.digit),
-        top3Jodis: (nextPred.top3 || []).map((x) => x.jodi),
-        ...(lockedByOpen ? { lockedByOpen } : {})
+        top3Jodis: (nextPred.top3 || []).map((x) => x.jodi)
       };
 
   const rolling = mainMeta ? computeRollingStats(grid, cols, m.name, 30) : { stats7d: null, stats30d: null };
@@ -644,15 +620,25 @@ function buildTodayMasterMessage(snapshot, istInfo) {
     if (state.status === 'LIVE_OPEN' && snap.next) {
       waiting++;
       const n = snap.next;
-      const openHit = snap.latest && snap.latest.val.length === 1 ? snap.latest.openHit : null;
+      const openHit =
+        typeof n.openHit === 'boolean'
+          ? n.openHit
+          : snap.latest && snap.latest.val.length === 1
+          ? snap.latest.openHit
+          : null;
       const openBadge = openHit === null ? '' : openHit ? ' (🔥 PASS)' : ' (❌ Miss)';
+      const origOpenLine =
+        Array.isArray(n.topOpens) && n.topOpens.length > 0 && openHit !== null
+          ? [`🟢 <b>Open:</b> ${fmtOneLineDigits(n.topOpens)} ${openHit ? '🔥' : '❌'}`]
+          : [];
       activeBlocks.push(
         [
           `<blockquote><b>${num} ${bigName}</b>`,
           `🔓 <b>OPEN: ${toKeycap(n.liveOpen)}</b>${openBadge}`,
+          ...origOpenLine,
           '⏳ <b>WAITING FOR CLOSE</b>',
           '',
-          `🔵 <b>${toBigText('CLOSE')} (Locked)</b>`,
+          `🔵 <b>${toBigText('CLOSE')}</b>`,
           fmtBigDigits(n.topCloses),
           '',
           `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
@@ -836,15 +822,21 @@ function buildSingleMarketCard(snap, istInfo) {
       ].join('\n')
     );
   } else if (state.status === 'LIVE_OPEN' && n) {
-    const openHit = l && l.val.length === 1 ? l.openHit : null;
+    const openHit =
+      typeof n.openHit === 'boolean' ? n.openHit : l && l.val.length === 1 ? l.openHit : null;
     const oBadge = openHit === null ? '' : openHit ? ' (🔥 PASS)' : ' (❌ Miss)';
+    const origOpenLine =
+      Array.isArray(n.topOpens) && n.topOpens.length > 0 && openHit !== null
+        ? [`🟢 <b>Open:</b> ${fmtOneLineDigits(n.topOpens)} ${openHit ? '🔥' : '❌'}`]
+        : [];
     blocks.push(
       [
         '<blockquote>' + headerLines.join('\n'),
         `🔓 <b>OPEN: ${toKeycap(n.liveOpen)}</b>${oBadge}`,
+        ...origOpenLine,
         '⏳ <b>WAITING FOR CLOSE</b>',
         '',
-        `🔵 <b>${toBigText('CLOSE')} (Locked)</b>`,
+        `🔵 <b>${toBigText('CLOSE')}</b>`,
         fmtBigDigits(n.topCloses),
         '',
         `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
@@ -935,11 +927,10 @@ function buildSingleMarketCard(snap, istInfo) {
 function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', snapshot = null, istInfo = null) {
   const day = DAYS[c] || `Col ${c + 1}`;
   const info = istInfo || getISTDateInfo(0);
-  const isCloseUpgrade = /^\d$/.test(prevVal) && /^\d{2}$/.test(val);
 
   const preGrid = cloneGrid(grid);
   if (!preGrid[r]) preGrid[r] = [];
-  preGrid[r][c] = isCloseUpgrade ? { val: prevVal } : { val: '' };
+  preGrid[r][c] = { val: '' };
 
   const prePred = computePositionStrictJodiPrediction({
     grid: preGrid,
@@ -947,7 +938,7 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', sna
     chartName: marketName,
     targetRow: r + 1,
     targetCol: c + 1,
-    useLiveOpen: isCloseUpgrade
+    useLiveOpen: false
   });
 
   const blocks = [];
@@ -960,27 +951,19 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', sna
   if (val.length === 1) {
     const openDigit = parseInt(val, 10);
     const openHit = expand4(prePred.topOpens).has(openDigit);
-    const lockedPred = computePositionStrictJodiPrediction({
-      grid,
-      cols,
-      chartName: marketName,
-      targetRow: r + 1,
-      targetCol: c + 1,
-      useLiveOpen: true
-    });
     const lines = [
       '<blockquote>' + head.join('\n'),
       `🔓 <b>OPEN: ${toKeycap(val)}</b> ${openHit ? '(🔥 PASS)' : '(❌ Miss)'}`,
       `🟢 <b>Open:</b> ${fmtOneLineDigits(packDigits(prePred.topOpens))} ${openHit ? '🔥' : '❌'}`,
       '⏳ <b>WAITING FOR CLOSE</b>'
     ];
-    if (!lockedPred.empty) {
+    if (!prePred.empty) {
       lines.push('');
-      lines.push(`🔵 <b>${toBigText('CLOSE')} (Locked)</b>`);
-      lines.push(fmtBigDigits(lockedPred.topCloses));
+      lines.push(`🔵 <b>${toBigText('CLOSE')}</b>`);
+      lines.push(fmtBigDigits(prePred.topCloses));
       lines.push('');
-      lines.push(`🟡 <b>Total:</b> ${fmtTotals(lockedPred.topPlusTotals)}`);
-      lines.push(`🎯 <b>Jodi:</b> ${fmtJodis(lockedPred.top3)}`);
+      lines.push(`🟡 <b>Total:</b> ${fmtTotals(prePred.topPlusTotals)}`);
+      lines.push(`🎯 <b>Jodi:</b> ${fmtJodis(prePred.top3)}`);
     }
     lines.push('</blockquote>');
     blocks.push(lines.join('\n'));
@@ -988,7 +971,7 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', sna
     const o = parseInt(val[0], 10);
     const cl = parseInt(val[1], 10);
     const pt = calculatePlusTotal(o, cl);
-    const openHit = isCloseUpgrade ? null : expand4(prePred.topOpens).has(o);
+    const openHit = expand4(prePred.topOpens).has(o);
     const closeHit = expand4(prePred.topCloses).has(cl);
     const top2Totals = (prePred.topPlusTotals || []).slice(0, 2).map((x) => x.digit);
     const totHit = top2Totals.includes(pt);
@@ -1002,9 +985,7 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', sna
       `✅ <b>${fmtKeycapJodi(val)}</b>  •  <b>${statusTxt}</b>`,
       `<i>O:${o} C:${cl} • +T:${pt}</i>`,
       '',
-      isCloseUpgrade
-        ? `🟢 <b>Open:</b> <b>${o}</b> <i>(locked)</i>`
-        : `🟢 <b>Open:</b> ${fmtOneLineDigits(packDigits(prePred.topOpens))} ${openHit ? '🔥' : '❌'}`,
+      `🟢 <b>Open:</b> ${fmtOneLineDigits(packDigits(prePred.topOpens))} ${openHit ? '🔥' : '❌'}`,
       `🔵 <b>Close:</b> ${fmtOneLineDigits(packDigits(prePred.topCloses))} ${closeHit ? '🔥' : '❌'}`,
       '',
       `🟡 <b>Total:</b> ${fmtTotals(prePred.topPlusTotals)} ${totHit ? '🔥' : '❌'}`,

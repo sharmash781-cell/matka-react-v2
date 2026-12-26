@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Fixed Live Open auto-sync for Kalyan & SK-checked markets (derives Open digit from live Open Pana)',
+    notes: 'Keep original Open & Close predictions unchanged when Live Open arrives (App & Telegram)',
     builtAt: new Date().toISOString()
   };
 

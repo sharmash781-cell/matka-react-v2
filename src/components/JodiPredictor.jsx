@@ -280,7 +280,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
     setLogNotice(
       clean.length === 2
         ? `Saved Week #${rIdx + 1} ${dayLbl} (${clean}) → Re-calibrating & Scanning Next Day...`
-        : `Saved Week #${rIdx + 1} ${dayLbl} Live Open (${clean}) → Scanning Close...`
+        : `Saved Week #${rIdx + 1} ${dayLbl} Live Open (${clean}) — Original Close preserved`
     );
     setTimeout(() => setLogNotice(''), 4500);
 
@@ -357,22 +357,22 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
 
           <div className="flex items-center gap-2 flex-wrap">
             {activeLiveOpen && (
-              <button
-                type="button"
-                onClick={handleToggleLiveOpen}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-black border transition active:scale-95 ${
-                  useLiveOpen
-                    ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
-                    : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+              <span
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-black border ${
+                  predictionResult?.detectedLiveOpen && typeof predictionResult.liveOpenHit === 'boolean'
+                    ? predictionResult.liveOpenHit
+                      ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
+                      : 'bg-rose-500/20 border-rose-400/70 text-rose-200'
+                    : 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
                 }`}
               >
-                {useLiveOpen ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                <Lock className="w-3.5 h-3.5" />
                 <span>
-                  {useLiveOpen
-                    ? `Live Open: ${activeLiveOpen.openDigit}`
-                    : `Lock Open ${activeLiveOpen.openDigit}`}
+                  {predictionResult?.detectedLiveOpen && typeof predictionResult.liveOpenHit === 'boolean'
+                    ? `Live Open: ${activeLiveOpen.openDigit} • ${predictionResult.liveOpenHit ? 'PASS' : 'FAIL'}`
+                    : `Live Open: ${activeLiveOpen.openDigit}`}
                 </span>
-              </button>
+              </span>
             )}
             <button
               type="button"
@@ -505,7 +505,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                     <span className="text-indigo-300 font-bold">CN {actualPreview.condPair}</span>
                   </>
                 ) : (
-                  <span className="text-slate-400">(Live Open Lock ready for Close)</span>
+                  <span className="text-slate-400">(Live Open recorded — Close stays unchanged)</span>
                 )}
               </div>
             )}
@@ -632,8 +632,8 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   Running Anti-Reversal Scan • {profile.marketKey} • Week #{targetRow}, {colLabel}
                 </h3>
                 <p className="text-[11px] text-slate-400 font-mono">
-                  {pendingLiveOpen && useLiveOpen
-                    ? `Live Open ${pendingLiveOpen.openDigit} locked — scanning strict Close transitions`
+                  {pendingLiveOpen
+                    ? `Live Open ${pendingLiveOpen.openDigit} recorded — keeping original Open & Close predictions unchanged`
                     : 'Calibrating 5 position-strict sub-models (Full, Med150, Short35, DoW, Markov)...'}
                 </p>
               </div>
@@ -697,7 +697,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
             <div>
               <span className="inline-flex items-center gap-1.5 bg-emerald-500/15 border border-emerald-400/50 text-emerald-200 px-3.5 py-1 rounded-full text-[11px] font-bold font-mono">
                 <Lock className="w-3.5 h-3.5 text-emerald-300" />
-                Live Open Detected: {pendingLiveOpen.openDigit} — Ready to scan Close
+                Live Open Recorded: {pendingLiveOpen.openDigit} — Original Open &amp; Close predictions preserved
               </span>
             </div>
           )}
@@ -780,9 +780,22 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
           {/* OPEN (TOP 3), CLOSE (TOP 3), AND CUT-PAIR OTC POOL */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="glass-panel p-4 rounded-2xl border border-emerald-500/30 space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h3 className="text-xs font-black uppercase tracking-wider text-emerald-400">Open (Top 3)</h3>
-                <span className="text-[9px] font-mono text-emerald-300/90">2 Mains + 1 Cut</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[9px] font-mono text-emerald-300/90">2 Mains + 1 Cut</span>
+                  {predictionResult.detectedLiveOpen && typeof predictionResult.liveOpenHit === 'boolean' && (
+                    <span
+                      className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded-full border ${
+                        predictionResult.liveOpenHit
+                          ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                          : 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                      }`}
+                    >
+                      Live {predictionResult.detectedLiveOpen.openDigit} • {predictionResult.liveOpenHit ? 'PASS' : 'FAIL'}
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {predictionResult.topOpens.map((item) => (

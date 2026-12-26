@@ -446,7 +446,8 @@ export const computePanaPrediction = ({
       };
     }
   }
-  const usedLiveOpen = Boolean(detectedLiveOpen && useLiveOpen);
+  // Keep original Open & Close predictions 100% unchanged when Live Open arrives
+  const usedLiveOpen = false;
 
   // Extract strictly ALL historical cells BEFORE (targetRowIdx, targetColIdx)
   const history = [];
@@ -473,6 +474,7 @@ export const computePanaPrediction = ({
       chartName,
       detectedLiveOpen,
       usedLiveOpen,
+      liveOpenHit: null,
       cellCountScanned: 0,
       panaCellCount: 0,
       executionTime: (tEnd - tStart).toFixed(2),
@@ -881,6 +883,12 @@ export const computePanaPrediction = ({
   auditNotes.push(`Hot Pana Digits: ${top3Digits}`);
   auditNotes.push(`Internal Patterns: DP→DP ${dpSameLift.toFixed(2)}x | PrevC-DP→O-DP ${dpPrevCloseToOpenLift.toFixed(2)}x | O-C 2+Digits ${sh2Lift.toFixed(2)}x | C-in-OP ${closeInOpLift.toFixed(2)}x | SD-Fam ${sameDayFamMult.toFixed(2)}x`);
 
+  if (detectedLiveOpen) {
+    auditNotes.push(
+      `Live Open Recorded: ${detectedLiveOpen.openPana} (Single ${detectedLiveOpen.openSingle}, ${detectedLiveOpen.openType}) — Original Open & Close predictions kept unchanged`
+    );
+  }
+
   if (usedLiveOpen && detectedLiveOpen) {
     const lockedO = detectedLiveOpen.openSingle;
     openSingleProb = Array.from({ length: 10 }, (_, d) => (d === lockedO ? 1.0 : 0.0));
@@ -1087,6 +1095,10 @@ export const computePanaPrediction = ({
         .sort((a, b) => openPanaProbs[PANA_INDEX[b]] - openPanaProbs[PANA_INDEX[a]])
         .slice(0, 3)
     }));
+
+  const liveOpenHit = detectedLiveOpen
+    ? topOpenSingles.some((s) => s.digit === detectedLiveOpen.openSingle)
+    : null;
 
   const topCloseSingles = Array.from({ length: 10 }, (_, digit) => digit)
     .sort((a, b) => closeSingleProb[b] - closeSingleProb[a])
@@ -1504,6 +1516,7 @@ export const computePanaPrediction = ({
     chartName,
     detectedLiveOpen,
     usedLiveOpen,
+    liveOpenHit,
     cellCountScanned: history.length,
     panaCellCount,
     executionTime: (tEnd - tStart).toFixed(2),

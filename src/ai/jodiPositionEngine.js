@@ -1591,7 +1591,8 @@ export const computePositionStrictJodiPrediction = ({
   if (/^\d$/.test(rawTargetVal)) {
     detectedLiveOpen = { openDigit: parseInt(rawTargetVal, 10) };
   }
-  const usedLiveOpen = Boolean(detectedLiveOpen && useLiveOpen);
+  // Keep original Open & Close predictions 100% unchanged when Live Open arrives (pass or fail)
+  const usedLiveOpen = false;
 
   // Extract strictly ALL valid 2-digit historical Jodis BEFORE (targetRowIdx, targetColIdx)
   const history = [];
@@ -1615,6 +1616,7 @@ export const computePositionStrictJodiPrediction = ({
       chartName,
       detectedLiveOpen,
       usedLiveOpen,
+      liveOpenHit: null,
       cellCountScanned: 0,
       executionTime: (tEnd - tStart).toFixed(2),
       targetRowDisplay: targetRowIdx + 1,
@@ -1657,20 +1659,6 @@ export const computePositionStrictJodiPrediction = ({
   let openSingleProb = [...singleRes.openSingleProb];
   let closeSingleProb = [...singleRes.closeSingleProb];
   const { pairCoupling, sameDayEqLift, sameDayCutLift = 1.0, hedgeWeights, jodiPatternHedge, lifts, recentAudit, lastCell, openReasons, closeReasons } = singleRes;
-
-  if (usedLiveOpen && detectedLiveOpen) {
-    const lockedO = detectedLiveOpen.openDigit;
-    const lockedCut = cutDigit(lockedO);
-    openSingleProb = Array.from({ length: 10 }, (_, d) => (d === lockedO ? 1.0 : 0.0));
-    const adjustedClose = closeSingleProb.map(
-      (p, c) =>
-        p *
-        pairCoupling[lockedO][c] *
-        (c === lockedO ? sameDayEqLift : 1.0) *
-        (c === lockedCut ? sameDayCutLift : 1.0)
-    );
-    closeSingleProb = normalize10(adjustedClose);
-  }
 
   // Gentle direct tie-breaker (max +3%) for user-marked custom visual patterns (never swaps Open/Close!)
   const customBoost = new Float64Array(100).fill(1.0);
@@ -1756,28 +1744,24 @@ export const computePositionStrictJodiPrediction = ({
   const top3 = top5.slice(0, 3);
   const top1 = top3[0] || null;
 
-  // Top Opens & Top Closes (strictly isolated positions, ALWAYS 2 Mains + 1 Cut)
-  let topOpens;
-  if (usedLiveOpen && detectedLiveOpen) {
-    const lockedO = detectedLiveOpen.openDigit;
-    const lockedCut = cutDigit(lockedO);
-    const nextBest = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-      .filter((d) => d !== lockedO && d !== lockedCut)
-      .sort((a, b) => closeSingleProb[b] - closeSingleProb[a])[0];
-    topOpens = [
-      { digit: lockedO, cutDigit: lockedCut, prob: parseFloat((openSingleProb[lockedO] * 100).toFixed(1)), role: 'MAIN', pairWith: lockedCut },
-      { digit: lockedCut, cutDigit: lockedO, prob: parseFloat((openSingleProb[lockedCut] * 100).toFixed(1)), role: 'CUT', pairWith: lockedO },
-      { digit: nextBest, cutDigit: cutDigit(nextBest), prob: parseFloat((openSingleProb[nextBest] * 100).toFixed(1)), role: 'MAIN', pairWith: null }
-    ];
-  } else {
-    const openSel = selectPairPlusOne(openSingleProb);
-    topOpens = openSel.digits.map((digit) => ({
-      digit,
-      cutDigit: cutDigit(digit),
-      prob: parseFloat((openSingleProb[digit] * 100).toFixed(1)),
-      role: digit === openSel.pairCut ? 'CUT' : 'MAIN',
-      pairWith: digit === openSel.pairMain || digit === openSel.pairCut ? cutDigit(digit) : null
-    }));
+  // Top Opens & Top Closes (strictly isolated positions, ALWAYS 2 Mains + 1 Cut, unchanged by Live Open)
+  const openSel = selectPairPlusOne(openSingleProb);
+  const topOpens = openSel.digits.map((digit) => ({
+    digit,
+    cutDigit: cutDigit(digit),
+    prob: parseFloat((openSingleProb[digit] * 100).toFixed(1)),
+    role: digit === openSel.pairCut ? 'CUT' : 'MAIN',
+    pairWith: digit === openSel.pairMain || digit === openSel.pairCut ? cutDigit(digit) : null
+  }));
+
+  let liveOpenHit = null;
+  if (detectedLiveOpen) {
+    const openSet4 = new Set();
+    for (const item of topOpens) {
+      openSet4.add(item.digit);
+      openSet4.add(cutDigit(item.digit));
+    }
+    liveOpenHit = openSet4.has(detectedLiveOpen.openDigit);
   }
 
   const closeSel = selectPairPlusOne(closeSingleProb);
@@ -1886,8 +1870,10 @@ export const computePositionStrictJodiPrediction = ({
     `Last ${recentAudit.n} Draws Top-3 Audit: Strict3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}% (${recentAudit.anyDirect}P/${recentAudit.n - recentAudit.anyDirect}F) | OTC3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.otc3Pass) / recentAudit.n).toFixed(0) : 0}% | O→O ${recentAudit.openDirect} vs O→C ${recentAudit.openRev} | C→C ${recentAudit.closeDirect} vs C→O ${recentAudit.closeRev}`,
     `Condition & Totals: Top Cond ${topConditionPairs[0]?.condPair} (${topConditionPairs[0]?.jodis.join('/')}) | +Total ${topPlusTotals[0]?.digit} (${topPlusTotals[0]?.prob}%) | -Total ${topMinusTotals[0]?.digit} (${topMinusTotals[0]?.prob}%)`
   ];
-  if (usedLiveOpen && detectedLiveOpen) {
-    auditNotes.push(`Live Open Lock ACTIVE: Open ${detectedLiveOpen.openDigit} locked — scoring Close strictly against Open ${detectedLiveOpen.openDigit}`);
+  if (detectedLiveOpen) {
+    auditNotes.push(
+      `Live Open Recorded: ${detectedLiveOpen.openDigit} (${liveOpenHit ? 'PASS' : 'FAIL'}) — Original Open & Close predictions kept unchanged`
+    );
   }
 
   const tEnd = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
@@ -1899,6 +1885,7 @@ export const computePositionStrictJodiPrediction = ({
     chartName,
     detectedLiveOpen,
     usedLiveOpen,
+    liveOpenHit,
     cellCountScanned: history.length,
     executionTime: (tEnd - tStart).toFixed(2),
     targetRowDisplay: targetRowIdx + 1,

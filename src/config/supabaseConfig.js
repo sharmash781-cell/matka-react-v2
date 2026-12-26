@@ -7,7 +7,7 @@ export const SUPABASE_PUBLISHABLE_KEY =
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
   'sb_publishable_BzA5Jjab0usbWfu-muDTgA_RMPbPNGg';
 
-export const JWALA_APP_VERSION = '2.3.3';
+export const JWALA_APP_VERSION = '2.3.4';
 
 export const OTA_MANIFEST_URL =
   'https://sharmash781-cell.github.io/matka-react-v2/ota-version.json';

@@ -321,7 +321,7 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
     setLogNotice(
       normC
         ? `Saved Week #${rIdx + 1} ${dayLbl} (${normO}-${val}-${normC}) → Scanning Next Day...`
-        : `Saved Week #${rIdx + 1} ${dayLbl} Live Open ${normO} (${o}) → Scanning Close...`
+        : `Saved Week #${rIdx + 1} ${dayLbl} Live Open ${normO} (${o}) — Original Close preserved`
     );
     setTimeout(() => setLogNotice(''), 4500);
 
@@ -360,22 +360,10 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
 
           <div className="flex items-center gap-2 flex-wrap">
             {activeLiveOpen && (
-              <button
-                type="button"
-                onClick={handleToggleLiveOpen}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-black border transition active:scale-95 ${
-                  useLiveOpen
-                    ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
-                    : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
-                }`}
-              >
-                {useLiveOpen ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                <span>
-                  {useLiveOpen
-                    ? `Live Open: ${activeLiveOpen.openPana} (${activeLiveOpen.openSingle})`
-                    : `Lock Open ${activeLiveOpen.openPana}`}
-                </span>
-              </button>
+              <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-black border bg-emerald-500/20 border-emerald-400/70 text-emerald-200">
+                <Lock className="w-3.5 h-3.5" />
+                <span>{`Live Open: ${activeLiveOpen.openPana} (${activeLiveOpen.openSingle})`}</span>
+              </span>
             )}
             <button
               type="button"
@@ -622,8 +610,8 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
                   Scanning {profile.marketKey} Patterns • Week #{targetRow}, {colLabel}
                 </h3>
                 <p className="text-[11px] text-slate-400 font-mono">
-                  {pendingLiveOpen && useLiveOpen
-                    ? `Live Open ${pendingLiveOpen.openPana} (${pendingLiveOpen.openSingle}) locked for Close scan`
+                  {pendingLiveOpen
+                    ? `Live Open ${pendingLiveOpen.openPana} (${pendingLiveOpen.openSingle}) recorded — keeping original Open & Close predictions unchanged`
                     : 'Running fresh full-history pattern analysis...'}
                 </p>
               </div>
@@ -686,7 +674,7 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
             <div>
               <span className="inline-flex items-center gap-1.5 bg-emerald-500/15 border border-emerald-400/50 text-emerald-200 px-3.5 py-1 rounded-full text-[11px] font-bold font-mono">
                 <Lock className="w-3.5 h-3.5 text-emerald-300" />
-                Live Open Detected: {pendingLiveOpen.openPana} (Single {pendingLiveOpen.openSingle}) — Ready to scan Close
+                Live Open Recorded: {pendingLiveOpen.openPana} (Single {pendingLiveOpen.openSingle}) — Original Open &amp; Close predictions preserved
               </span>
             </div>
           )}
@@ -891,7 +879,7 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
                 <Trophy className="w-4 h-4 text-amber-400" /> Top 2 Panas (Open or Close)
               </h3>
               <span className="text-[10px] text-slate-400 font-mono">
-                {predictionResult.usedLiveOpen ? 'Close-sharpened after Live Open' : 'Combined Open + Close rank'}
+                Combined Open + Close rank
               </span>
             </div>
 
