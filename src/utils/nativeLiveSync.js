@@ -342,6 +342,16 @@ function padRowCells(cells, cols) {
   return out;
 }
 
+function buildParsedPanelCell(openRaw, valRaw, closeRaw) {
+  const openPana = normalizePanaStr(openRaw);
+  let val = normalizeValStr(valRaw);
+  const closePana = normalizePanaStr(closeRaw);
+  if (!val && /^\d{3}$/.test(openPana) && !closePana) {
+    val = String(digitSumMod10(openPana));
+  }
+  return { openPana, val, closePana };
+}
+
 function parseKhabarLite(html, tradingCols, cols) {
   const rows = [];
   for (const tr of extractTrs(html)) {
@@ -366,11 +376,7 @@ function parseKhabarLite(html, tradingCols, cols) {
         } else if (isStarOrHoliday(valRaw) || (isStarOrHoliday(openRaw) && isStarOrHoliday(closeRaw))) {
           cells.push(holidayPanaCell());
         } else {
-          cells.push({
-            openPana: normalizePanaStr(openRaw),
-            val: normalizeValStr(valRaw),
-            closePana: normalizePanaStr(closeRaw)
-          });
+          cells.push(buildParsedPanelCell(openRaw, valRaw, closeRaw));
         }
         i += 3;
       } else {
@@ -406,11 +412,7 @@ function parsePanelThreeCol(html, tradingCols, cols) {
         } else if (isStarOrHoliday(valRaw) || (isStarOrHoliday(openRaw) && isStarOrHoliday(closeRaw))) {
           cells.push(holidayPanaCell());
         } else {
-          cells.push({
-            openPana: normalizePanaStr(openRaw),
-            val: normalizeValStr(valRaw),
-            closePana: normalizePanaStr(closeRaw)
-          });
+          cells.push(buildParsedPanelCell(openRaw, valRaw, closeRaw));
         }
         i += 3;
       } else {

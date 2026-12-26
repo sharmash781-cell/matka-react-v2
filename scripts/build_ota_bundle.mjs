@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Fixed 1-tap OTA updater, direct PC live sync, Sunday ** holiday auto-fill, stale-chart guard & cleaner Predictor UI',
+    notes: 'Fixed Live Open auto-sync for Kalyan & SK-checked markets (derives Open digit from live Open Pana)',
     builtAt: new Date().toISOString()
   };
 

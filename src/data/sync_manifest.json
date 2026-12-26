@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-26T11:29:53.737Z",
+  "syncedAt": "2026-12-26T11:55:46.877Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
@@ -40,8 +40,8 @@
       "file": "kalyan_pana_preset.json",
       "rows": 720,
       "cols": 6,
-      "presetVersion": 4,
-      "updatedAt": "2026-12-25T13:03:32.027Z"
+      "presetVersion": 5,
+      "updatedAt": "2026-12-26T11:55:38.065Z"
     },
     "SRIDEVI NIGHT": {
       "file": "sridevi_night_preset.json",
@@ -68,8 +68,8 @@
       "file": "milan_dayy_preset.json",
       "rows": 410,
       "cols": 7,
-      "presetVersion": 2,
-      "updatedAt": "2026-12-26T09:56:59.333Z"
+      "presetVersion": 3,
+      "updatedAt": "2026-12-26T11:55:43.600Z"
     },
     "MILAN NIGHTT": {
       "file": "milan_nightt_preset.json",
