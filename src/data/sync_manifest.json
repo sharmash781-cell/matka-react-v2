@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-26T16:23:09.137Z",
+  "syncedAt": "2026-12-26T20:28:45.692Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
@@ -75,8 +75,8 @@
       "file": "milan_nightt_preset.json",
       "rows": 410,
       "cols": 6,
-      "presetVersion": 4,
-      "updatedAt": "2026-12-26T16:23:04.710Z"
+      "presetVersion": 5,
+      "updatedAt": "2026-12-26T20:28:41.866Z"
     },
     "KALYAN NIGHT": {
       "file": "kalyan_night_preset.json",
@@ -103,8 +103,8 @@
       "file": "night_time_bazaar_preset.json",
       "rows": 432,
       "cols": 6,
-      "presetVersion": 4,
-      "updatedAt": "2026-12-26T16:23:08.773Z"
+      "presetVersion": 5,
+      "updatedAt": "2026-12-26T20:28:45.374Z"
     },
     "KARNATAKA DAY": {
       "file": "public/extra_charts/karnataka_day.json",
