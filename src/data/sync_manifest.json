@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-26T09:57:04.595Z",
+  "syncedAt": "2026-12-26T11:06:13.773Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
@@ -105,6 +105,13 @@
       "cols": 6,
       "presetVersion": 3,
       "updatedAt": "2026-12-25T21:53:26.225Z"
+    },
+    "KARNATAKA DAY": {
+      "file": "public/extra_charts/karnataka_day.json",
+      "rows": 317,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-26T11:06:13.771Z"
     }
   }
 }

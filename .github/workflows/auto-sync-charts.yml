@@ -35,7 +35,7 @@ jobs:
       - name: Check if chart data changed
         id: check_changes
         run: |
-          if [ -n "$(git status --porcelain src/data/)" ]; then
+          if [ -n "$(git status --porcelain src/data/ public/extra_charts/karnataka_day.json)" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -53,7 +53,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/data/*_preset.json src/data/sync_manifest.json src/data/latest_predictions.json
+          git add src/data/*_preset.json src/data/sync_manifest.json src/data/latest_predictions.json public/extra_charts/karnataka_day.json
           git commit -m "auto-sync: update verified live chart results [skip ci]"
           git push origin main
 

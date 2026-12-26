@@ -4,7 +4,12 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, '..');
 const DATA_DIR = path.resolve(__dirname, '../src/data');
+
+function resolveMarketPath(market) {
+  return market.relPath ? path.join(REPO_ROOT, market.relPath) : path.join(DATA_DIR, market.file);
+}
 
 const TIMEOUT_MS = 12000;
 const SK_CROSSCHECK_START_ISO = '2026-11-16';
@@ -159,6 +164,21 @@ const MARKETS = [
     crossCheck: { type: 'sk', label: 'DPBoss.boston', url: 'https://dpboss.boston/panel-chart-record/night-time-bazar.php' },
     liveOpenCheck: {
       marketLabel: 'NIGHT TIME BAZAR',
+      primaryUrl: 'https://dpbossss.com/',
+      crossUrl: 'https://dpboss.boston/'
+    }
+  },
+  {
+    name: 'KARNATAKA DAY',
+    file: 'public/extra_charts/karnataka_day.json',
+    relPath: 'public/extra_charts/karnataka_day.json',
+    kind: 'jodi',
+    cols: 7,
+    tradingCols: 7,
+    sundayHoliday: false,
+    primary: { type: 'sk', url: 'https://dpbossss.com/panel-chart-record/karnataka-day.php' },
+    liveOpenCheck: {
+      marketLabel: 'KARNATAKA DAY',
       primaryUrl: 'https://dpbossss.com/',
       crossUrl: 'https://dpboss.boston/'
     }
@@ -808,7 +828,7 @@ export function computeMarketSyncPlan(json, primaryRows, crossRows, market, opti
 function buildManifest(manifestPath, syncedAt) {
   const charts = {};
   for (const market of MARKETS) {
-    const filePath = path.join(DATA_DIR, market.file);
+    const filePath = resolveMarketPath(market);
     const j = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     charts[market.name] = {
       file: market.file,
@@ -828,7 +848,7 @@ export async function run() {
   let anyPresetChanged = false;
 
   for (const market of MARKETS) {
-    const filePath = path.join(DATA_DIR, market.file);
+    const filePath = resolveMarketPath(market);
     try {
       const json = JSON.parse(fs.readFileSync(filePath, 'utf8'));
       const primaryRows = await fetchParsedSource(market.primary, market);

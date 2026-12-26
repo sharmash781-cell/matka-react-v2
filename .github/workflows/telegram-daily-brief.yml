@@ -1,0 +1,68 @@
+name: Telegram Daily Brief
+
+on:
+  schedule:
+    # 9:15 AM IST (03:45 UTC) — Morning Master Card for active Main 8 markets
+    - cron: '45 3 * * *'
+    # 12:15 AM IST (18:45 UTC) — End-of-Night Final Scoreboard Recap
+    - cron: '45 18 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Brief mode to run'
+        required: true
+        default: 'morning'
+        type: choice
+        options:
+          - morning
+          - recap
+          - score
+          - setup-commands
+
+concurrency:
+  group: telegram-daily-brief
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  send-brief:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Best-effort live sync in runner workspace
+        run: node scripts/sync_charts.mjs || true
+
+      - name: Resolve brief mode
+        id: resolve
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "mode=${{ github.event.inputs.mode }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "45 18 * * *" ]; then
+            echo "mode=recap" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=morning" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Update Telegram slash command menu
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: node scripts/telegram_notify.mjs --setup-commands || true
+
+      - name: Send Telegram brief
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: node scripts/telegram_notify.mjs --${{ steps.resolve.outputs.mode }}

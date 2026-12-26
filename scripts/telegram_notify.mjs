@@ -15,6 +15,104 @@ const DATA_DIR = path.join(REPO_ROOT, 'src', 'data');
 const SNAPSHOT_PATH = path.join(DATA_DIR, 'latest_predictions.json');
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DAYS_FULL = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
+const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const NUM_EMOJIS = ['0️⃣', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣'];
+
+// Exact 8 Main Games in Morning -> Night serial order
+export const MAIN_8_GAMES = [
+  {
+    rank: 1,
+    name: 'KARNATAKA DAY',
+    short: 'Karnataka',
+    cmd: 'karnatakaday',
+    relPath: 'public/extra_charts/karnataka_day.json',
+    cols: 7,
+    tradingCols: 7,
+    openTime: '10:05 AM',
+    closeTime: '11:05 AM'
+  },
+  {
+    rank: 2,
+    name: 'SRIDEVI',
+    short: 'Sridevi',
+    cmd: 'sridevi',
+    relPath: 'src/data/sridevi_preset.json',
+    cols: 7,
+    tradingCols: 7,
+    openTime: '11:35 AM',
+    closeTime: '12:35 PM'
+  },
+  {
+    rank: 3,
+    name: 'TIME BAZAR',
+    short: 'Time Bazar',
+    cmd: 'timebazar',
+    relPath: 'src/data/time_bazar_preset.json',
+    cols: 7,
+    tradingCols: 6,
+    openTime: '01:00 PM',
+    closeTime: '02:00 PM'
+  },
+  {
+    rank: 4,
+    name: 'KALYAN',
+    short: 'Kalyan',
+    cmd: 'kalyan',
+    relPath: 'src/data/kalyan_preset.json',
+    cols: 6,
+    tradingCols: 6,
+    openTime: '03:45 PM',
+    closeTime: '05:45 PM'
+  },
+  {
+    rank: 5,
+    name: 'SRIDEVI NIGHT',
+    short: 'Sridevi N',
+    cmd: 'sridevinight',
+    relPath: 'src/data/sridevi_night_preset.json',
+    cols: 7,
+    tradingCols: 7,
+    openTime: '07:00 PM',
+    closeTime: '08:00 PM'
+  },
+  {
+    rank: 6,
+    name: 'KALYAN NIGHT',
+    short: 'Kalyan N',
+    cmd: 'kalyannight',
+    relPath: 'src/data/kalyan_night_preset.json',
+    cols: 5,
+    tradingCols: 5,
+    openTime: '09:25 PM',
+    closeTime: '11:30 PM'
+  },
+  {
+    rank: 7,
+    name: 'RAJADHANI NIGHT',
+    short: 'Rajdhani N',
+    cmd: 'rajdhaninight',
+    relPath: 'src/data/raja_dhani_night_preset.json',
+    cols: 5,
+    tradingCols: 5,
+    openTime: '09:30 PM',
+    closeTime: '11:45 PM'
+  },
+  {
+    rank: 8,
+    name: 'MAIN BAZAR',
+    short: 'Main Bazar',
+    cmd: 'mainbazar',
+    relPath: 'src/data/main_bazar_preset.json',
+    cols: 5,
+    tradingCols: 5,
+    openTime: '09:40 PM',
+    closeTime: '12:05 AM'
+  }
+];
+
+const MAIN_8_MAP = new Map(MAIN_8_GAMES.map((g) => [g.name, g]));
+const MAIN_ORDER = MAIN_8_GAMES.map((g) => g.name);
 
 const CORE_MARKETS = [
   { name: 'SRIDEVI', relPath: 'src/data/sridevi_preset.json', cols: 7, tradingCols: 7, core: true, major: true },
@@ -34,7 +132,7 @@ const CORE_MARKETS = [
 const EXTRA_MARKETS = [
   { name: 'PUSHPA MORNING', relPath: 'public/extra_charts/pushpa_morning.json', cols: 7 },
   { name: 'RAJA-RANI MORNING', relPath: 'public/extra_charts/raja_rani_morning.json', cols: 7 },
-  { name: 'KARNATAKA DAY', relPath: 'public/extra_charts/karnataka_day.json', cols: 7 },
+  { name: 'KARNATAKA DAY', relPath: 'public/extra_charts/karnataka_day.json', cols: 7, tradingCols: 7 },
   { name: 'MADHUR DAY', relPath: 'public/extra_charts/madhur_day.json', cols: 7 },
   { name: 'RAJDHANI DAY', relPath: 'public/extra_charts/rajdhani_day.json', cols: 6 },
   { name: 'STAR DAY', relPath: 'public/extra_charts/star_day.json', cols: 7 },
@@ -61,6 +159,115 @@ const esc = (s) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 
+function toBigText(str) {
+  let out = '';
+  for (const ch of String(str ?? '')) {
+    const code = ch.charCodeAt(0);
+    if (code >= 65 && code <= 90) {
+      out += String.fromCodePoint(0x1d5d4 + (code - 65));
+    } else if (code >= 97 && code <= 122) {
+      out += String.fromCodePoint(0x1d5ee + (code - 97));
+    } else if (code >= 48 && code <= 57) {
+      out += String.fromCodePoint(0x1d7ec + (code - 48));
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function toKeycap(d) {
+  const n = Number(d);
+  return n >= 0 && n <= 9 ? NUM_EMOJIS[n] : String(d ?? '');
+}
+
+function fmtKeycapJodi(val) {
+  return String(val ?? '')
+    .split('')
+    .map((ch) => (/\d/.test(ch) ? toKeycap(ch) : ch))
+    .join('');
+}
+
+function fmtBigDigits(arr = []) {
+  return arr
+    .map((x) => {
+      const d = typeof x.d === 'number' ? x.d : x.digit;
+      const isCut = x.r === 'C' || x.role === 'CUT';
+      return `${toKeycap(d)}${isCut ? '<i>(c)</i>' : ''}`;
+    })
+    .join('  ');
+}
+
+function compactDigits(arr = []) {
+  return arr
+    .map((x) => {
+      const d = typeof x.d === 'number' ? x.d : x.digit;
+      const isCut = x.r === 'C' || x.role === 'CUT';
+      return `${d}${isCut ? 'c' : ''}`;
+    })
+    .join('·');
+}
+
+function fmtTop3(arr = []) {
+  return arr
+    .map((x) => (x.role === 'CUT' ? `<b>${x.digit}</b><i>(c)</i>` : `<b>${x.digit}</b>`))
+    .join(' · ');
+}
+
+function fmtTotals(arr = []) {
+  return arr
+    .slice(0, 2)
+    .map((x) => `<b>${typeof x === 'object' ? x.digit : x}</b>`)
+    .join(' · ');
+}
+
+function fmtJodis(arr = []) {
+  return arr
+    .slice(0, 3)
+    .map((x) => `<b>${typeof x === 'object' ? x.jodi : x}</b>`)
+    .join(' · ');
+}
+
+function getISTDateInfo(offsetHours = 0) {
+  const nowMs = Date.now();
+  const ist = new Date(nowMs + (5.5 + offsetHours) * 3600 * 1000);
+  const iso = ist.toISOString().slice(0, 10);
+  const utcDay = ist.getUTCDay(); // 0=Sun..6=Sat
+  const colIdx = (utcDay + 6) % 7; // 0=Mon..6=Sun
+  const dayNum = String(ist.getUTCDate()).padStart(2, '0');
+  const monShort = MONTHS_SHORT[ist.getUTCMonth()] || '';
+  return {
+    iso,
+    colIdx,
+    dayFull: DAYS_FULL[colIdx],
+    dayShort: DAYS[colIdx],
+    dateLabel: `${dayNum} ${monShort}`,
+    nowMs
+  };
+}
+
+function resolveTodayState(snap, istInfo) {
+  const tradingCols = snap.tradingCols || snap.cols || 7;
+  if (istInfo.colIdx >= tradingCols) {
+    return { status: 'CLOSED' };
+  }
+  const ageHours = snap.updatedAt ? (Date.now() - Date.parse(snap.updatedAt)) / 3600000 : 999;
+  if (snap.next && snap.next.c === istInfo.colIdx && snap.next.liveOpen) {
+    return { status: 'LIVE_OPEN' };
+  }
+  if (snap.latest && snap.latest.c === istInfo.colIdx && snap.latest.val.length === 2 && ageHours < 40) {
+    return { status: 'DONE' };
+  }
+  if (snap.lastHolidayCol && snap.lastHolidayCol.c === istInfo.colIdx && ageHours < 40) {
+    return { status: 'HOLIDAY' };
+  }
+  return { status: 'WAITING' };
+}
+
+function pct(hit, total) {
+  return total > 0 ? Math.round((hit / total) * 100) : 0;
+}
+
 function cloneGrid(grid) {
   return (grid || []).map((row) =>
     Array.isArray(row) ? row.map((c) => (c && typeof c === 'object' ? { ...c } : { val: '' })) : []
@@ -78,26 +285,6 @@ function expand4(topArr = []) {
 
 function packDigits(arr = []) {
   return arr.map((x) => ({ d: x.digit, r: x.role === 'CUT' ? 'C' : 'M' }));
-}
-
-function fmtTop3(arr = []) {
-  return arr
-    .map((x) => (x.role === 'CUT' ? `<b>${x.digit}</b><i>(c)</i>` : `<b>${x.digit}</b>`))
-    .join(' · ');
-}
-
-function fmtTotals(arr = []) {
-  return arr
-    .slice(0, 2)
-    .map((x) => `<b>${x.digit}</b>`)
-    .join(' · ');
-}
-
-function fmtJodis(arr = []) {
-  return arr
-    .slice(0, 3)
-    .map((x) => `<b>${x.jodi}</b>`)
-    .join(' · ');
 }
 
 function findNextTarget(grid, cols) {
@@ -134,6 +321,84 @@ function findLatestNumericCell(grid, cols) {
   return null;
 }
 
+function findLastHolidayCol(grid, cols) {
+  for (let r = grid.length - 1; r >= 0; r--) {
+    const row = grid[r];
+    if (!Array.isArray(row)) continue;
+    for (let c = Math.min(cols, row.length) - 1; c >= 0; c--) {
+      const v = (row[c]?.val || '').toString().trim();
+      if (!v) continue;
+      if (v === '**') {
+        return { row: r + 1, c, day: DAYS[c] || `C${c + 1}` };
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+function computeRollingStats(grid, cols, marketName, maxWindow = 30) {
+  const targets = [];
+  for (let r = grid.length - 1; r >= 0 && targets.length < maxWindow; r--) {
+    const row = grid[r];
+    if (!Array.isArray(row)) continue;
+    for (let c = Math.min(cols, row.length) - 1; c >= 0 && targets.length < maxWindow; c--) {
+      const v = (row[c]?.val || '').toString().trim();
+      if (/^\d{2}$/.test(v)) {
+        targets.push({ r, c, val: v });
+      }
+    }
+  }
+
+  const s7 = { n: 0, dayPass: 0, openPass: 0, closePass: 0, totPass: 0, jodiPass: 0 };
+  const s30 = { n: 0, dayPass: 0, openPass: 0, closePass: 0, totPass: 0, jodiPass: 0 };
+  const workGrid = cloneGrid(grid);
+
+  // targets is newest -> oldest; blanking progressively keeps every prior draw strictly leak-free
+  for (let i = 0; i < targets.length; i++) {
+    const { r, c, val } = targets[i];
+    if (workGrid[r] && workGrid[r][c]) {
+      workGrid[r][c] = { val: '' };
+    }
+    const pred = computePositionStrictJodiPrediction({
+      grid: workGrid,
+      cols,
+      chartName: marketName,
+      targetRow: r + 1,
+      targetCol: c + 1,
+      useLiveOpen: false
+    });
+    if (pred.empty) continue;
+
+    const o = parseInt(val[0], 10);
+    const cl = parseInt(val[1], 10);
+    const pt = calculatePlusTotal(o, cl);
+    const openHit = expand4(pred.topOpens).has(o);
+    const closeHit = expand4(pred.topCloses).has(cl);
+    const dayHit = openHit || closeHit;
+    const totHit = (pred.topPlusTotals || []).slice(0, 2).some((x) => x.digit === pt);
+    const jodiHit = (pred.top3 || []).some((x) => x.jodi === val);
+
+    s30.n++;
+    if (dayHit) s30.dayPass++;
+    if (openHit) s30.openPass++;
+    if (closeHit) s30.closePass++;
+    if (totHit) s30.totPass++;
+    if (jodiHit) s30.jodiPass++;
+
+    if (i < 7) {
+      s7.n++;
+      if (dayHit) s7.dayPass++;
+      if (openHit) s7.openPass++;
+      if (closeHit) s7.closePass++;
+      if (totHit) s7.totPass++;
+      if (jodiHit) s7.jodiPass++;
+    }
+  }
+
+  return { stats7d: s7, stats30d: s30 };
+}
+
 function computeMarketSnapshot(m) {
   const fullPath = path.join(REPO_ROOT, m.relPath);
   if (!fs.existsSync(fullPath)) return null;
@@ -141,6 +406,8 @@ function computeMarketSnapshot(m) {
   const grid = chartJson.data;
   if (!Array.isArray(grid) || grid.length === 0) return null;
   const cols = chartJson.cols || m.cols;
+  const mainMeta = MAIN_8_MAP.get(m.name) || null;
+  const tradingCols = mainMeta ? mainMeta.tradingCols : m.tradingCols || cols;
 
   const latestCell = findLatestNumericCell(grid, cols);
   let latest = null;
@@ -162,6 +429,7 @@ function computeMarketSnapshot(m) {
       latest = {
         row: latestCell.r + 1,
         col: latestCell.c + 1,
+        c: latestCell.c,
         day: DAYS[latestCell.c] || `C${latestCell.c + 1}`,
         val,
         preOpens: packDigits(pre.topOpens),
@@ -176,6 +444,7 @@ function computeMarketSnapshot(m) {
       latest = {
         row: latestCell.r + 1,
         col: latestCell.c + 1,
+        c: latestCell.c,
         day: DAYS[latestCell.c] || `C${latestCell.c + 1}`,
         val,
         preOpens: packDigits(pre.topOpens),
@@ -205,6 +474,7 @@ function computeMarketSnapshot(m) {
     : {
         row: nextTarget.rowNum,
         col: nextTarget.colNum,
+        c: nextTarget.c,
         day: DAYS[nextTarget.c] || `C${nextTarget.colNum}`,
         liveOpen: useLiveOpen ? nextTarget.val : null,
         topOpens: useLiveOpen ? [] : packDigits(nextPred.topOpens),
@@ -213,17 +483,27 @@ function computeMarketSnapshot(m) {
         top3Jodis: (nextPred.top3 || []).map((x) => x.jodi)
       };
 
+  const rolling = mainMeta ? computeRollingStats(grid, cols, m.name, 30) : { stats7d: null, stats30d: null };
+
   return {
     name: m.name,
     core: Boolean(m.core),
-    major: Boolean(m.major),
+    major: Boolean(mainMeta || m.major),
+    mainRank: mainMeta ? mainMeta.rank : null,
+    openTime: mainMeta ? mainMeta.openTime : null,
+    closeTime: mainMeta ? mainMeta.closeTime : null,
+    cols,
+    tradingCols,
     updatedAt: chartJson.updatedAt || null,
+    lastHolidayCol: findLastHolidayCol(grid, cols),
     latest,
-    next
+    next,
+    stats7d: rolling.stats7d,
+    stats30d: rolling.stats30d
   };
 }
 
-function writeSnapshot() {
+function buildSnapshotObject() {
   const markets = {};
   let count = 0;
   for (const m of ALL_MARKETS) {
@@ -233,18 +513,349 @@ function writeSnapshot() {
       count++;
     }
   }
-  const payload = {
+  return {
     generatedAt: new Date().toISOString(),
     count,
+    mainOrder: MAIN_ORDER,
     markets
   };
-  fs.writeFileSync(SNAPSHOT_PATH, JSON.stringify(payload) + '\n', 'utf8');
-  const kb = (fs.statSync(SNAPSHOT_PATH).size / 1024).toFixed(1);
-  console.log(`[telegram_notify] Snapshot written: ${SNAPSHOT_PATH} (${count} markets, ${kb} KB).`);
 }
 
-function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '') {
+function writeSnapshot() {
+  const t0 = Date.now();
+  const payload = buildSnapshotObject();
+  fs.writeFileSync(SNAPSHOT_PATH, JSON.stringify(payload) + '\n', 'utf8');
+  const kb = (fs.statSync(SNAPSHOT_PATH).size / 1024).toFixed(1);
+  const secs = ((Date.now() - t0) / 1000).toFixed(2);
+  console.log(`[telegram_notify] Snapshot written: ${SNAPSHOT_PATH} (${payload.count} markets, ${kb} KB, ${secs}s).`);
+  return payload;
+}
+
+function buildMainKeyboard() {
+  return {
+    inline_keyboard: [
+      [
+        { text: '🔄 Refresh Today', callback_data: 'act:today' },
+        { text: '📈 Score', callback_data: 'act:score' },
+        { text: '📉 Stats', callback_data: 'act:stats' }
+      ],
+      [
+        { text: 'Karnataka', callback_data: 'mkt:KARNATAKA DAY' },
+        { text: 'Sridevi', callback_data: 'mkt:SRIDEVI' },
+        { text: 'Time Bazar', callback_data: 'mkt:TIME BAZAR' },
+        { text: 'Kalyan', callback_data: 'mkt:KALYAN' }
+      ],
+      [
+        { text: 'Sridevi N', callback_data: 'mkt:SRIDEVI NIGHT' },
+        { text: 'Kalyan N', callback_data: 'mkt:KALYAN NIGHT' },
+        { text: 'Rajdhani N', callback_data: 'mkt:RAJADHANI NIGHT' },
+        { text: 'Main Bazar', callback_data: 'mkt:MAIN BAZAR' }
+      ]
+    ]
+  };
+}
+
+function buildTodayMasterMessage(snapshot, istInfo) {
+  const header = [
+    `☀️ <b>${toBigText('JWALA TODAY')} • ${toBigText(`${istInfo.dayFull}, ${istInfo.dateLabel}`)}</b>`,
+    '<i>Main 8 Markets (Morning → Night Serial)</i>'
+  ].join('\n');
+
+  const activeBlocks = [];
+  const closedNames = [];
+  let passed = 0;
+  let completed = 0;
+  let waiting = 0;
+
+  for (const g of MAIN_8_GAMES) {
+    const snap = snapshot.markets[g.name];
+    if (!snap) continue;
+    const state = resolveTodayState(snap, istInfo);
+    const num = toKeycap(g.rank);
+    const bigName = toBigText(g.name);
+
+    if (state.status === 'CLOSED') {
+      closedNames.push(g.name);
+      continue;
+    }
+
+    if (state.status === 'HOLIDAY') {
+      activeBlocks.push(`<blockquote><b>${num} ${bigName}</b>  •  ⭐ <b>HOLIDAY (**)</b></blockquote>`);
+      continue;
+    }
+
+    if (state.status === 'DONE' && snap.latest) {
+      const l = snap.latest;
+      completed++;
+      const dayHit = Boolean(l.openHit || l.closeHit);
+      if (dayHit) passed++;
+      const badge = l.openHit && l.closeHit ? '🔥🔥 BOTH' : dayHit ? '🔥 PASS' : '❌ FAIL';
+      activeBlocks.push(
+        [
+          `<blockquote><b>${num} ${bigName}</b>  •  ✅ <b>RESULT: ${fmtKeycapJodi(l.val)}</b>  •  <b>${badge}</b>`,
+          `🟢 Open: ${compactDigits(l.preOpens)} ${l.openHit ? '🔥' : '❌'}  |  🔵 Close: ${compactDigits(l.preCloses)} ${l.closeHit ? '🔥' : '❌'}`,
+          `🟡 Total: ${l.preTotals.join('·')} ${l.totHit ? '🔥' : '❌'}  |  🎯 Jodi: ${l.preJodis.join('·')} ${l.jodiHit ? '🔥🔥' : '❌'}</blockquote>`
+        ].join('\n')
+      );
+      continue;
+    }
+
+    if (state.status === 'LIVE_OPEN' && snap.next) {
+      waiting++;
+      const n = snap.next;
+      const openHit = snap.latest && snap.latest.val.length === 1 ? snap.latest.openHit : null;
+      const openBadge = openHit === null ? '' : openHit ? ' (🔥 PASS)' : ' (❌ Miss)';
+      activeBlocks.push(
+        [
+          `<blockquote><b>${num} ${bigName}</b>  •  🔓 <b>OPEN ${toKeycap(n.liveOpen)}</b>${openBadge} • ⏳ <b>WAITING CLOSE</b>`,
+          `🔵 <b>${toBigText('CLOSE (Locked)')}:</b>  ${fmtBigDigits(n.topCloses)}`,
+          `🟡 Total: <b>${n.topTotals.join(' · ')}</b>  |  🎯 Jodi: <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
+        ].join('\n')
+      );
+      continue;
+    }
+
+    // WAITING
+    waiting++;
+    const n = snap.next;
+    if (n) {
+      activeBlocks.push(
+        [
+          `<blockquote><b>${num} ${bigName}</b>  <i>(${g.openTime})</i>  •  ⏳ <b>WAITING</b>`,
+          `🟢 <b>${toBigText('OPEN')} :</b>  ${fmtBigDigits(n.topOpens)}`,
+          `🔵 <b>${toBigText('CLOSE')}:</b>  ${fmtBigDigits(n.topCloses)}`,
+          `🟡 Total: <b>${n.topTotals.join(' · ')}</b>  |  🎯 Jodi: <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
+        ].join('\n')
+      );
+    } else {
+      activeBlocks.push(`<blockquote><b>${num} ${bigName}</b>  <i>(${g.openTime})</i>  •  ⏳ <b>WAITING</b></blockquote>`);
+    }
+  }
+
+  const parts = [header, ...activeBlocks];
+  if (closedNames.length > 0) {
+    parts.push(
+      `🔴 <b>CLOSED TODAY (${istInfo.dayFull}):</b>\n• ${closedNames.join(', ')} <i>(Next: Mon)</i>`
+    );
+  }
+  const closedCount = closedNames.length;
+  parts.push(
+    `📊 <b>Today Progress:</b> ${passed}/${completed} Passed  •  ⏳ ${waiting} Waiting${closedCount ? `  •  🔴 ${closedCount} Closed` : ''}`
+  );
+  return parts.join('\n\n');
+}
+
+function buildScoreboardMessage(snapshot, istInfo, isNightRecap = false) {
+  const title = isNightRecap ? 'NIGHT RECAP' : 'LIVE SCOREBOARD';
+  const lines = [
+    `${isNightRecap ? '🌙' : '📈'} <b>${toBigText(title)} • ${toBigText(`${istInfo.dayFull}, ${istInfo.dateLabel}`)}</b>`,
+    ''
+  ];
+
+  let passed = 0;
+  let completed = 0;
+  let openHits = 0;
+  let closeHits = 0;
+  let totHits = 0;
+  let jodiHits = 0;
+  let waiting = 0;
+  let closed = 0;
+
+  for (const g of MAIN_8_GAMES) {
+    const snap = snapshot.markets[g.name];
+    if (!snap) continue;
+    const state = resolveTodayState(snap, istInfo);
+    const num = toKeycap(g.rank);
+    const name = `<b>${esc(g.name)}</b>`;
+
+    if (state.status === 'CLOSED') {
+      closed++;
+      lines.push(`${num} ${name} — 🔴 Closed`);
+      continue;
+    }
+    if (state.status === 'HOLIDAY') {
+      lines.push(`${num} ${name} — ⭐ Holiday (**)`);
+      continue;
+    }
+    if (state.status === 'DONE' && snap.latest) {
+      const l = snap.latest;
+      completed++;
+      const dayHit = Boolean(l.openHit || l.closeHit);
+      if (dayHit) passed++;
+      if (l.openHit) openHits++;
+      if (l.closeHit) closeHits++;
+      if (l.totHit) totHits++;
+      if (l.jodiHit) jodiHits++;
+      const tag = l.openHit && l.closeHit ? '🔥🔥 BOTH' : dayHit ? '🔥 PASS' : '❌ FAIL';
+      const detail = `O:${l.openHit ? '🔥' : '❌'} C:${l.closeHit ? '🔥' : '❌'} T:${l.totHit ? '🔥' : '❌'} J:${l.jodiHit ? '🔥' : '❌'}`;
+      lines.push(`${num} ${name} — <b>${l.val}</b> • ${tag} <i>(${detail})</i>`);
+      continue;
+    }
+    if (state.status === 'LIVE_OPEN' && snap.next) {
+      waiting++;
+      const openHit = snap.latest && snap.latest.val.length === 1 ? snap.latest.openHit : null;
+      const oBadge = openHit === null ? '' : openHit ? '🔥' : '❌';
+      lines.push(`${num} ${name} — 🔓 Open <b>${snap.next.liveOpen}</b> ${oBadge} • ⏳ Close`);
+      continue;
+    }
+    waiting++;
+    lines.push(`${num} ${name} — ⏳ Waiting <i>(${g.openTime})</i>`);
+  }
+
+  lines.push('');
+  lines.push(
+    `<blockquote>📊 <b>${toBigText('SUMMARY')}</b>\n` +
+      `Day Pass: <b>${passed}/${completed}</b> (${pct(passed, completed)}%)\n` +
+      `Open: <b>${openHits}/${completed}</b>  |  Close: <b>${closeHits}/${completed}</b>\n` +
+      `Totals: <b>${totHits}/${completed}</b>  |  Exact Jodi: <b>${jodiHits}/${completed}</b>\n` +
+      `⏳ Waiting: <b>${waiting}</b>  |  🔴 Closed: <b>${closed}</b></blockquote>`
+  );
+  return lines.join('\n');
+}
+
+function buildCompactScoreBlock(snapshot, istInfo) {
+  const rows = [];
+  let passed = 0;
+  let completed = 0;
+  let waiting = 0;
+
+  for (const g of MAIN_8_GAMES) {
+    const snap = snapshot.markets[g.name];
+    if (!snap) continue;
+    const state = resolveTodayState(snap, istInfo);
+    if (state.status === 'CLOSED') {
+      rows.push(`🔴 ${g.short}: Closed`);
+    } else if (state.status === 'HOLIDAY') {
+      rows.push(`⭐ ${g.short}: **`);
+    } else if (state.status === 'DONE' && snap.latest) {
+      completed++;
+      const hit = Boolean(snap.latest.openHit || snap.latest.closeHit);
+      if (hit) passed++;
+      rows.push(`${hit ? '🔥' : '❌'} ${g.short}: <b>${snap.latest.val}</b>`);
+    } else if (state.status === 'LIVE_OPEN' && snap.next) {
+      waiting++;
+      rows.push(`🔓 ${g.short}: Open ${snap.next.liveOpen}`);
+    } else {
+      waiting++;
+      rows.push(`⏳ ${g.short}: ${g.openTime}`);
+    }
+  }
+
+  return [
+    `<blockquote>📊 <b>${toBigText('TODAY SCOREBOARD')}</b>  <i>(${passed}/${completed} Passed • ${waiting} Waiting)</i>`,
+    ...rows,
+    '</blockquote>'
+  ].join('\n');
+}
+
+function buildSingleMarketCard(snap, istInfo) {
+  const state = resolveTodayState(snap, istInfo);
+  const timeRange = snap.openTime && snap.closeTime ? `<i>${snap.openTime} – ${snap.closeTime}</i>` : '';
+  const blocks = [];
+
+  const headerLines = [
+    `<b>📌 ${toBigText(snap.name)}</b>`,
+    `<b>📅 ${toBigText(`${istInfo.dayFull} • ${istInfo.dateLabel}`)}</b>${timeRange ? `  ${timeRange}` : ''}`
+  ];
+
+  const l = snap.latest;
+  const n = snap.next;
+
+  if (state.status === 'WAITING' && n) {
+    blocks.push(
+      [
+        '<blockquote>' + headerLines.join('\n'),
+        '⏳ <b>WAITING FOR RESULT</b>',
+        '',
+        `🟢 <b>${toBigText('OPEN')}</b>\n${fmtBigDigits(n.topOpens)}`,
+        `🔵 <b>${toBigText('CLOSE')}</b>\n${fmtBigDigits(n.topCloses)}`,
+        '',
+        `🟡 Total: <b>${n.topTotals.join(' · ')}</b>  |  🎯 Jodi: <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
+      ].join('\n')
+    );
+  } else if (state.status === 'LIVE_OPEN' && n) {
+    const openHit = l && l.val.length === 1 ? l.openHit : null;
+    const oBadge = openHit === null ? '' : openHit ? ' → 🔥 <b>OPEN PASS!</b>' : ' → ❌ Miss';
+    blocks.push(
+      [
+        '<blockquote>' + headerLines.join('\n'),
+        `🔓 <b>LIVE OPEN:</b>  ${toKeycap(n.liveOpen)}${oBadge}`,
+        '⏳ <b>WAITING FOR CLOSE</b>',
+        '',
+        `🔵 <b>${toBigText('CLOSE (Locked)')}</b>\n${fmtBigDigits(n.topCloses)}`,
+        '',
+        `🟡 Total: <b>${n.topTotals.join(' · ')}</b>  |  🎯 Jodi: <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
+      ].join('\n')
+    );
+  } else if (state.status === 'DONE' && l) {
+    const o = l.val[0];
+    const cl = l.val[1];
+    const pt = (Number(o) + Number(cl)) % 10;
+    const badge = l.openHit && l.closeHit ? '🔥🔥 BOTH PASS!' : l.openHit || l.closeHit ? '🔥 PASS!' : '❌ FAIL';
+    blocks.push(
+      [
+        '<blockquote>' + headerLines.join('\n'),
+        `✅ <b>TODAY RESULT:</b>  ${fmtKeycapJodi(l.val)}  <i>(O:${o} C:${cl} • +T:${pt})</i>`,
+        `Open (4d): ${compactDigits(l.preOpens)} → ${l.openHit ? '🔥 <b>PASS</b>' : '❌ Miss'}`,
+        `Close (4d): ${compactDigits(l.preCloses)} → ${l.closeHit ? '🔥 <b>PASS</b>' : '❌ Miss'}`,
+        `Totals: ${l.preTotals.join('·')} → ${l.totHit ? '🔥 <b>PASS</b>' : '❌ Miss'}  |  Jodi: ${l.preJodis.join('·')} → ${l.jodiHit ? '🔥🔥 <b>EXACT!</b>' : '❌ Miss'}`,
+        `Status: <b>${badge}</b></blockquote>`
+      ].join('\n')
+    );
+    if (n) {
+      blocks.push(
+        [
+          `<blockquote>⏭ <b>${toBigText(`NEXT (${n.day.toUpperCase()})`)}</b>`,
+          `🟢 <b>${toBigText('OPEN')}</b>\n${fmtBigDigits(n.topOpens)}`,
+          `🔵 <b>${toBigText('CLOSE')}</b>\n${fmtBigDigits(n.topCloses)}`,
+          `🟡 Total: <b>${n.topTotals.join(' · ')}</b>  |  🎯 Jodi: <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
+        ].join('\n')
+      );
+    }
+  } else if (state.status === 'CLOSED') {
+    blocks.push(
+      [
+        '<blockquote>' + headerLines.join('\n'),
+        `🔴 <b>CLOSED TODAY (${istInfo.dayFull})</b>`,
+        ...(n
+          ? [
+              '',
+              `⏭ <b>${toBigText(`NEXT: ${n.day.toUpperCase()}`)}</b>`,
+              `🟢 <b>${toBigText('OPEN')}</b>\n${fmtBigDigits(n.topOpens)}`,
+              `🔵 <b>${toBigText('CLOSE')}</b>\n${fmtBigDigits(n.topCloses)}`,
+              `🟡 Total: <b>${n.topTotals.join(' · ')}</b>  |  🎯 Jodi: <b>${n.top3Jodis.join(' · ')}</b>`
+            ]
+          : []),
+        '</blockquote>'
+      ].join('\n')
+    );
+  } else {
+    blocks.push(`<blockquote>${headerLines.join('\n')}\n⭐ <b>HOLIDAY TODAY (**)</b></blockquote>`);
+  }
+
+  // Compact previous result footnote when not already shown as today's result
+  if (l && state.status !== 'DONE') {
+    const prevTxt =
+      l.val.length === 1
+        ? `Open ${l.openHit ? '🔥' : '❌'}`
+        : `Open ${l.openHit ? '🔥' : '❌'} / Close ${l.closeHit ? '🔥' : '❌'}`;
+    blocks.push(`🕘 <i>Prev ${l.day}: <b>${l.val}</b> • ${prevTxt}</i>`);
+  }
+
+  if (snap.stats7d && snap.stats7d.n > 0 && snap.stats30d && snap.stats30d.n > 0) {
+    const s7 = snap.stats7d;
+    const s30 = snap.stats30d;
+    blocks.push(
+      `📈 <i>Recent: 7d ${s7.dayPass}/${s7.n} (${pct(s7.dayPass, s7.n)}%) • 30d ${s30.dayPass}/${s30.n} (${pct(s30.dayPass, s30.n)}%)</i>`
+    );
+  }
+
+  return blocks.join('\n\n');
+}
+
+function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', snapshot = null, istInfo = null) {
   const day = DAYS[c] || `Col ${c + 1}`;
+  const info = istInfo || getISTDateInfo(0);
   const isCloseUpgrade = /^\d$/.test(prevVal) && /^\d{2}$/.test(val);
 
   const preGrid = cloneGrid(grid);
@@ -260,19 +871,15 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '') {
     useLiveOpen: isCloseUpgrade
   });
 
-  const lines = [];
-  lines.push(`<b>📊 ${esc(marketName)}</b> — Wk #${r + 1} ${day}`);
+  const blocks = [];
+  const head = [
+    `<b>📌 ${toBigText(marketName)}</b>`,
+    `<b>📅 ${toBigText(`${info.dayFull} • ${info.dateLabel}`)}</b>  <i>(Wk #${r + 1} ${day})</i>`
+  ];
 
   if (val.length === 1) {
     const openDigit = parseInt(val, 10);
     const openHit = expand4(prePred.topOpens).has(openDigit);
-    lines.push(`LIVE OPEN: <b>${val}</b>`);
-    lines.push(
-      openHit
-        ? `Open (4d): ${fmtTop3(prePred.topOpens)} → 🔥 <b>OPEN PASS!</b>`
-        : `Open (4d): ${fmtTop3(prePred.topOpens)} → ❌ Miss`
-    );
-
     const lockedPred = computePositionStrictJodiPrediction({
       grid,
       cols,
@@ -281,64 +888,72 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '') {
       targetCol: c + 1,
       useLiveOpen: true
     });
+    const lines = [
+      '<blockquote>' + head.join('\n'),
+      `🔓 <b>LIVE OPEN:</b>  ${toKeycap(val)}  →  ${openHit ? '🔥 <b>OPEN PASS!</b>' : '❌ Miss'}`,
+      `Open (4d): ${fmtTop3(prePred.topOpens)}`,
+      '⏳ <b>WAITING FOR CLOSE</b>'
+    ];
     if (!lockedPred.empty) {
       lines.push('');
-      lines.push(`🔒 <b>Close Readout (Open ${val} Locked)</b>`);
-      lines.push(`Close (Top 3): ${fmtTop3(lockedPred.topCloses)}`);
-      lines.push(`Top 2 Totals: ${fmtTotals(lockedPred.topPlusTotals)}`);
-      lines.push(`Top 3 Jodis: ${fmtJodis(lockedPred.top3)}`);
+      lines.push(`🔵 <b>${toBigText('CLOSE (Locked)')}</b>\n${fmtBigDigits(lockedPred.topCloses)}`);
+      lines.push(`🟡 Total: ${fmtTotals(lockedPred.topPlusTotals)}  |  🎯 Jodi: ${fmtJodis(lockedPred.top3)}`);
     }
-    return lines.join('\n');
-  }
-
-  const o = parseInt(val[0], 10);
-  const cl = parseInt(val[1], 10);
-  const pt = calculatePlusTotal(o, cl);
-  const openHit = isCloseUpgrade ? null : expand4(prePred.topOpens).has(o);
-  const closeHit = expand4(prePred.topCloses).has(cl);
-  const top2Totals = (prePred.topPlusTotals || []).slice(0, 2).map((x) => x.digit);
-  const totHit = top2Totals.includes(pt);
-  const top3Jodis = (prePred.top3 || []).map((x) => x.jodi);
-  const jodiHit = top3Jodis.includes(val);
-
-  lines.push(`RESULT: <b>${val}</b> (O:${o} C:${cl} • +T:${pt})`);
-  if (!isCloseUpgrade) {
-    lines.push(`Open (4d): ${fmtTop3(prePred.topOpens)} → ${openHit ? '🔥 <b>PASS</b>' : '❌ Miss'}`);
+    lines.push('</blockquote>');
+    blocks.push(lines.join('\n'));
   } else {
-    lines.push(`Open: <b>${o}</b> <i>(locked live)</i>`);
-  }
-  lines.push(`Close (4d): ${fmtTop3(prePred.topCloses)} → ${closeHit ? '🔥 <b>PASS</b>' : '❌ Miss'}`);
-  lines.push(`Totals (Top 2): ${fmtTotals(prePred.topPlusTotals)} → ${totHit ? '🔥 <b>PASS</b>' : '❌ Miss'}`);
-  lines.push(`Jodis (Top 3): ${fmtJodis(prePred.top3)} → ${jodiHit ? '🔥🔥 <b>EXACT JODI PASS!</b>' : '❌ Miss'}`);
+    const o = parseInt(val[0], 10);
+    const cl = parseInt(val[1], 10);
+    const pt = calculatePlusTotal(o, cl);
+    const openHit = isCloseUpgrade ? null : expand4(prePred.topOpens).has(o);
+    const closeHit = expand4(prePred.topCloses).has(cl);
+    const top2Totals = (prePred.topPlusTotals || []).slice(0, 2).map((x) => x.digit);
+    const totHit = top2Totals.includes(pt);
+    const top3Jodis = (prePred.top3 || []).map((x) => x.jodi);
+    const jodiHit = top3Jodis.includes(val);
+    const statusTxt =
+      openHit && closeHit ? '🔥🔥 BOTH PASS!' : openHit || closeHit ? '🔥 PASS!' : '❌ FAIL';
 
-  if (openHit && closeHit) {
-    lines.push('Status: <b>🔥🔥 BOTH PASS!</b>');
-  } else if (openHit || closeHit) {
-    lines.push('Status: <b>🔥 PASS!</b>');
-  } else {
-    lines.push('Status: <b>❌ FAIL</b>');
+    const lines = [
+      '<blockquote>' + head.join('\n'),
+      `🎯 <b>RESULT:</b>  ${fmtKeycapJodi(val)}  <i>(O:${o} C:${cl} • +T:${pt})</i>`,
+      isCloseUpgrade
+        ? `Open: <b>${o}</b> <i>(locked live)</i>`
+        : `Open (4d): ${fmtTop3(prePred.topOpens)} → ${openHit ? '🔥 <b>PASS</b>' : '❌ Miss'}`,
+      `Close (4d): ${fmtTop3(prePred.topCloses)} → ${closeHit ? '🔥 <b>PASS</b>' : '❌ Miss'}`,
+      `Totals (Top 2): ${fmtTotals(prePred.topPlusTotals)} → ${totHit ? '🔥 <b>PASS</b>' : '❌ Miss'}`,
+      `Jodis (Top 3): ${fmtJodis(prePred.top3)} → ${jodiHit ? '🔥🔥 <b>EXACT JODI PASS!</b>' : '❌ Miss'}`,
+      `Status: <b>${statusTxt}</b></blockquote>`
+    ];
+    blocks.push(lines.join('\n'));
+
+    const next = findNextTarget(grid, cols);
+    const nextPred = computePositionStrictJodiPrediction({
+      grid,
+      cols,
+      chartName: marketName,
+      targetRow: next.rowNum,
+      targetCol: next.colNum,
+      useLiveOpen: /^\d$/.test(next.val)
+    });
+    if (!nextPred.empty) {
+      const nextDay = DAYS[next.c] || `Col ${next.colNum}`;
+      blocks.push(
+        [
+          `<blockquote>⏭ <b>${toBigText(`NEXT: ${nextDay.toUpperCase()}`)}</b> <i>(Wk #${next.rowNum}${next.val ? ` • Open ${next.val} Locked` : ''})</i>`,
+          ...(!next.val ? [`🟢 <b>${toBigText('OPEN')}</b>\n${fmtBigDigits(nextPred.topOpens)}`] : []),
+          `🔵 <b>${toBigText('CLOSE')}</b>\n${fmtBigDigits(nextPred.topCloses)}`,
+          `🟡 Total: ${fmtTotals(nextPred.topPlusTotals)}  |  🎯 Jodi: ${fmtJodis(nextPred.top3)}</blockquote>`
+        ].join('\n')
+      );
+    }
   }
 
-  const next = findNextTarget(grid, cols);
-  const nextPred = computePositionStrictJodiPrediction({
-    grid,
-    cols,
-    chartName: marketName,
-    targetRow: next.rowNum,
-    targetCol: next.colNum,
-    useLiveOpen: /^\d$/.test(next.val)
-  });
-  if (!nextPred.empty) {
-    const nextDay = DAYS[next.c] || `Col ${next.colNum}`;
-    lines.push('');
-    lines.push(`⏭ <b>Next: Wk #${next.rowNum} ${nextDay}${next.val ? ` (Open ${next.val} Locked)` : ''}</b>`);
-    if (!next.val) lines.push(`Open (Top 3): ${fmtTop3(nextPred.topOpens)}`);
-    lines.push(`Close (Top 3): ${fmtTop3(nextPred.topCloses)}`);
-    lines.push(`Top 2 Totals: ${fmtTotals(nextPred.topPlusTotals)}`);
-    lines.push(`Top 3 Jodis: ${fmtJodis(nextPred.top3)}`);
+  if (snapshot) {
+    blocks.push(buildCompactScoreBlock(snapshot, info));
   }
 
-  return lines.join('\n');
+  return blocks.join('\n\n');
 }
 
 function loadHeadJson(relPath) {
@@ -354,16 +969,18 @@ function loadHeadJson(relPath) {
   }
 }
 
-async function sendTelegram(token, chatId, htmlText) {
+async function sendTelegram(token, chatId, htmlText, replyMarkup = null) {
+  const body = {
+    chat_id: chatId,
+    text: htmlText,
+    parse_mode: 'HTML',
+    disable_web_page_preview: true
+  };
+  if (replyMarkup) body.reply_markup = replyMarkup;
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text: htmlText,
-      parse_mode: 'HTML',
-      disable_web_page_preview: true
-    })
+    body: JSON.stringify(body)
   });
   const json = await res.json();
   if (!res.ok || !json.ok) {
@@ -372,8 +989,36 @@ async function sendTelegram(token, chatId, htmlText) {
   return json.result;
 }
 
+async function setupCommands(token) {
+  const commands = [
+    { command: 'today', description: 'Today Main 8 markets (Morning to Night)' },
+    { command: 'score', description: 'Live today pass/fail scoreboard' },
+    { command: 'stats', description: '7-day & 30-day accuracy stats (Main 8)' },
+    { command: 'karnatakaday', description: 'Karnataka Day card (10:05 AM)' },
+    { command: 'sridevi', description: 'Sridevi card (11:35 AM)' },
+    { command: 'timebazar', description: 'Time Bazar card (01:00 PM)' },
+    { command: 'kalyan', description: 'Kalyan card (03:45 PM)' },
+    { command: 'sridevinight', description: 'Sridevi Night card (07:00 PM)' },
+    { command: 'kalyannight', description: 'Kalyan Night card (09:25 PM)' },
+    { command: 'rajdhaninight', description: 'Rajadhani Night card (09:30 PM)' },
+    { command: 'mainbazar', description: 'Main Bazar card (09:40 PM)' },
+    { command: 'charts', description: 'List all 31 supported charts' }
+  ];
+  const res = await fetch(`https://api.telegram.org/bot${token}/setMyCommands`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ commands })
+  });
+  const json = await res.json();
+  if (!res.ok || !json.ok) {
+    throw new Error(`Telegram setMyCommands failed: ${json.description || res.status}`);
+  }
+  console.log(`[telegram_notify] Registered ${commands.length} bot slash commands.`);
+}
+
 async function main() {
   const args = process.argv.slice(2);
+  const dryRun = args.includes('--dry-run');
 
   // Snapshot-only mode (no Telegram token required)
   if (args.includes('--write-snapshot')) {
@@ -384,65 +1029,112 @@ async function main() {
   const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
   const chatId = (process.env.TELEGRAM_CHAT_ID || '').trim();
 
+  if (args.includes('--setup-commands')) {
+    if (!token) {
+      console.log('[telegram_notify] Missing TELEGRAM_BOT_TOKEN for --setup-commands.');
+      return;
+    }
+    await setupCommands(token);
+    return;
+  }
+
+  if (args.includes('--morning')) {
+    const snap = buildSnapshotObject();
+    const msg = buildTodayMasterMessage(snap, getISTDateInfo(0));
+    if (dryRun) {
+      console.log(`[DRY-RUN morning] length=${msg.length}`);
+      console.log(msg);
+      return;
+    }
+    if (!token || !chatId) {
+      console.log('[telegram_notify] Missing token/chatId for --morning.');
+      return;
+    }
+    await sendTelegram(token, chatId, msg, buildMainKeyboard());
+    console.log(`[telegram_notify] Morning Master Card sent (${msg.length} chars).`);
+    return;
+  }
+
+  if (args.includes('--recap') || args.includes('--score')) {
+    const isRecap = args.includes('--recap');
+    const snap = buildSnapshotObject();
+    const istInfo = getISTDateInfo(isRecap ? -4 : 0);
+    const msg = buildScoreboardMessage(snap, istInfo, isRecap);
+    if (dryRun) {
+      console.log(`[DRY-RUN ${isRecap ? 'recap' : 'score'}] length=${msg.length}`);
+      console.log(msg);
+      return;
+    }
+    if (!token || !chatId) {
+      console.log(`[telegram_notify] Missing token/chatId for --${isRecap ? 'recap' : 'score'}.`);
+      return;
+    }
+    await sendTelegram(token, chatId, msg, buildMainKeyboard());
+    console.log(`[telegram_notify] ${isRecap ? 'Night Recap' : 'Live Scoreboard'} sent (${msg.length} chars).`);
+    return;
+  }
+
   if (args.includes('--welcome')) {
     if (!token || !chatId) {
       console.log('[telegram_notify] Missing token/chatId for --welcome.');
       return;
     }
     const msg = [
-      '🔥 <b>Jwala Live Bot is Connected!</b>',
+      `🔥 <b>${toBigText('JWALA LIVE BOT READY')}</b>`,
       '',
       'Works <b>24/7 even when your PC &amp; phone are offline</b>.',
-      '• Auto-posts every newly synced live Open/Close/Jodi result with honest Pass/Fail checks.',
-      '• Type any chart name or command anytime for instant replies:',
+      '• <b>9:15 AM IST</b> — Morning Master Card (Main 8 games, serial order)',
+      '• <b>Live Results</b> — Auto-posts Open/Close/Jodi + running scoreboard',
+      '• <b>12:15 AM IST</b> — Night Final Recap',
       '',
-      '<code>/today</code> — All 6 major markets snapshot',
-      '<code>/sridevi</code> • <code>/timebazar</code> • <code>/milanday</code>',
-      '<code>/kalyan</code> • <code>/sridevinight</code> • <code>/mainbazar</code>',
-      '<code>/charts</code> — List all 31 supported charts',
-      '',
-      '<i>(Also works by just typing the chart name, e.g. <b>kalyan</b> or <b>tb</b>.)</i>'
+      '<code>/today</code> • <code>/score</code> • <code>/stats</code> • <code>/charts</code>'
     ].join('\n');
-    await sendTelegram(token, chatId, msg);
+    await sendTelegram(token, chatId, msg, buildMainKeyboard());
     console.log('[telegram_notify] Welcome message sent.');
     return;
   }
 
   const chartFlagIdx = args.indexOf('--chart');
   if (chartFlagIdx !== -1 && args[chartFlagIdx + 1]) {
-    if (!token || !chatId) {
-      console.log('[telegram_notify] Missing token/chatId for --chart.');
-      return;
-    }
     const reqName = args[chartFlagIdx + 1].trim().toUpperCase();
     const m = ALL_MARKETS.find((x) => x.name === reqName);
     if (!m) {
       console.error(`[telegram_notify] Unknown chart: ${reqName}`);
       process.exit(1);
     }
-    const json = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, m.relPath), 'utf8'));
-    const cols = json.cols || m.cols;
-    const latest = findLatestNumericCell(json.data, cols);
-    if (!latest) {
-      console.log(`[telegram_notify] No numeric cells in ${m.name}`);
+    const snap = buildSnapshotObject();
+    const mSnap = snap.markets[m.name];
+    if (!mSnap) {
+      console.error(`[telegram_notify] Snapshot missing for ${m.name}`);
+      process.exit(1);
+    }
+    const msg = buildSingleMarketCard(mSnap, getISTDateInfo(0));
+    if (dryRun) {
+      console.log(`[DRY-RUN chart ${m.name}] length=${msg.length}`);
+      console.log(msg);
       return;
     }
-    const text = buildUpdateMessage(m.name, json.data, cols, latest.r, latest.c, latest.val, '');
-    await sendTelegram(token, chatId, text);
-    console.log(`[telegram_notify] Sent snapshot for ${m.name} (Wk #${latest.r + 1} C${latest.c + 1} = ${latest.val}).`);
+    if (!token || !chatId) {
+      console.log('[telegram_notify] Missing token/chatId for --chart.');
+      return;
+    }
+    await sendTelegram(token, chatId, msg, buildMainKeyboard());
+    console.log(`[telegram_notify] Sent big-font card for ${m.name} (${msg.length} chars).`);
     return;
   }
 
-  // Default: Auto-Sync Mode — ALWAYS refresh latest_predictions.json first, then broadcast diffs
-  writeSnapshot();
+  // Default: Auto-Sync Mode — ALWAYS refresh latest_predictions.json for all 31 markets,
+  // then broadcast live diffs ONLY for the 8 Main Games.
+  const snapshot = writeSnapshot();
 
   if (!token || !chatId) {
     console.log('[telegram_notify] TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set — snapshot saved, skipping alerts.');
     return;
   }
 
+  const istInfo = getISTDateInfo(0);
   let sentCount = 0;
-  for (const m of CORE_MARKETS) {
+  for (const m of MAIN_8_GAMES) {
     const filePath = path.join(REPO_ROOT, m.relPath);
     if (!fs.existsSync(filePath)) continue;
     const prevJson = loadHeadJson(m.relPath);
@@ -467,8 +1159,8 @@ async function main() {
     }
 
     for (const ch of changes) {
-      const msg = buildUpdateMessage(m.name, curJson.data, cols, ch.r, ch.c, ch.val, ch.prevVal);
-      await sendTelegram(token, chatId, msg);
+      const msg = buildUpdateMessage(m.name, curJson.data, cols, ch.r, ch.c, ch.val, ch.prevVal, snapshot, istInfo);
+      await sendTelegram(token, chatId, msg, buildMainKeyboard());
       sentCount++;
       console.log(`[telegram_notify] Broadcasted ${m.name} Wk #${ch.r + 1} C${ch.c + 1} (${ch.prevVal || 'empty'} -> ${ch.val}).`);
     }

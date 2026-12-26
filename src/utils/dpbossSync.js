@@ -97,7 +97,7 @@ export const fetchLatestGithubPreset = async (chartKey, { preferApi = false } = 
 
   // On manual Refresh / Reset Latest clicks, hit GitHub Contents API first (no 5-min raw CDN lag)
   if (preferApi) {
-    const fileMatch = rawUrl.match(/\/main\/(src\/data\/[^/?#]+\.json)/);
+    const fileMatch = rawUrl.match(/\/main\/((?:src\/data|public\/extra_charts)\/[^/?#]+\.json)/);
     if (fileMatch) {
       try {
         const controller = new AbortController();
