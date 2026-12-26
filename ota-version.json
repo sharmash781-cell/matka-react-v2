@@ -1,7 +1,7 @@
 {
-  "version": "2.3.3",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.3.3",
-  "checksum": "585083c9fe0a06f7119399dd999a121da711fac039442e31e66f0a5c6d8a8510",
-  "notes": "Fixed Live Open auto-sync for Kalyan & SK-checked markets (derives Open digit from live Open Pana)",
-  "builtAt": "2026-12-26T11:56:47.774Z"
+  "version": "2.3.4",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.3.4",
+  "checksum": "8937c249e2cfc24a30e9f05a76094103f0b6ae2cc9a69b62a57f9758322affa0",
+  "notes": "Keep original Open & Close predictions unchanged when Live Open arrives (App & Telegram)",
+  "builtAt": "2026-12-26T12:18:56.694Z"
 }
