@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-26T11:55:46.877Z",
+  "syncedAt": "2026-12-26T16:23:09.137Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
@@ -33,22 +33,22 @@
       "file": "kalyan_preset.json",
       "rows": 720,
       "cols": 6,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-26T11:29:49.275Z"
+      "presetVersion": 4,
+      "updatedAt": "2026-12-26T16:23:02.288Z"
     },
     "KALYAN (PANA)": {
       "file": "kalyan_pana_preset.json",
       "rows": 720,
       "cols": 6,
-      "presetVersion": 5,
-      "updatedAt": "2026-12-26T11:55:38.065Z"
+      "presetVersion": 6,
+      "updatedAt": "2026-12-26T16:23:02.308Z"
     },
     "SRIDEVI NIGHT": {
       "file": "sridevi_night_preset.json",
       "rows": 408,
       "cols": 7,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-25T16:29:06.057Z"
+      "presetVersion": 4,
+      "updatedAt": "2026-12-26T16:23:02.926Z"
     },
     "MAIN BAZAR": {
       "file": "main_bazar_preset.json",
@@ -75,8 +75,8 @@
       "file": "milan_nightt_preset.json",
       "rows": 410,
       "cols": 6,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-25T21:53:22.040Z"
+      "presetVersion": 4,
+      "updatedAt": "2026-12-26T16:23:04.710Z"
     },
     "KALYAN NIGHT": {
       "file": "kalyan_night_preset.json",
@@ -89,8 +89,8 @@
       "file": "sita_night_preset.json",
       "rows": 230,
       "cols": 7,
-      "presetVersion": 2,
-      "updatedAt": "2026-12-25T16:29:11.730Z"
+      "presetVersion": 3,
+      "updatedAt": "2026-12-26T16:23:06.502Z"
     },
     "STAR TARA MORNING": {
       "file": "star_tara_morning_preset.json",
@@ -103,8 +103,8 @@
       "file": "night_time_bazaar_preset.json",
       "rows": 432,
       "cols": 6,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-25T21:53:26.225Z"
+      "presetVersion": 4,
+      "updatedAt": "2026-12-26T16:23:08.773Z"
     },
     "KARNATAKA DAY": {
       "file": "public/extra_charts/karnataka_day.json",
