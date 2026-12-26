@@ -1,7 +1,7 @@
 {
-  "version": "2.3.1",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.3.1",
-  "checksum": "b6c28055896fe8366b8346175914aac54a7914ab6d77d5e9adc5f65025b7b9a5",
-  "notes": "Launch intro, YONO-style mPIN, Back arrow, 19 high-pass charts & single-device fix",
-  "builtAt": "2026-12-26T10:00:24.341Z"
+  "version": "2.3.2",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.3.2",
+  "checksum": "b39a3b90d7039fc8a67451db16ad169dd7b32966ad18622b4b426f02c0f9b6e1",
+  "notes": "Fixed 1-tap OTA updater, direct PC live sync, Sunday ** holiday auto-fill, stale-chart guard & cleaner Predictor UI",
+  "builtAt": "2026-12-26T10:10:48.157Z"
 }
