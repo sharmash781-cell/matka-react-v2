@@ -831,8 +831,8 @@ function buildSingleMarketCard(snap, istInfo) {
         `🔵 <b>${toBigText('CLOSE')}</b>`,
         fmtBigDigits(n.topCloses),
         '',
-        `🟡 <b>T:</b>  <b>${n.topTotals.join(' · ')}</b>`,
-        `🎯 <b>J:</b>  <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
+        `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
+        `🎯 <b>Jodi:</b> <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
       ].join('\n')
     );
   } else if (state.status === 'LIVE_OPEN' && n) {
@@ -847,8 +847,8 @@ function buildSingleMarketCard(snap, istInfo) {
         `🔵 <b>${toBigText('CLOSE')} (Locked)</b>`,
         fmtBigDigits(n.topCloses),
         '',
-        `🟡 <b>T:</b>  <b>${n.topTotals.join(' · ')}</b>`,
-        `🎯 <b>J:</b>  <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
+        `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
+        `🎯 <b>Jodi:</b> <b>${n.top3Jodis.join(' · ')}</b></blockquote>`
       ].join('\n')
     );
   } else if (state.status === 'DONE' && l) {
