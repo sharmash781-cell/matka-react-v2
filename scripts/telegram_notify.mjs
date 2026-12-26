@@ -192,8 +192,7 @@ function fmtBigDigits(arr = []) {
   return arr
     .map((x) => {
       const d = typeof x.d === 'number' ? x.d : x.digit;
-      const isCut = x.r === 'C' || x.role === 'CUT';
-      return `${toKeycap(d)}${isCut ? '<i>(c)</i>' : ''}`;
+      return toKeycap(d);
     })
     .join('\u2002 ');
 }
@@ -202,8 +201,7 @@ function fmtOneLineDigits(arr = []) {
   return arr
     .map((x) => {
       const d = typeof x.d === 'number' ? x.d : x.digit;
-      const isCut = x.r === 'C' || x.role === 'CUT';
-      return `<b>${d}</b>${isCut ? '<i>(c)</i>' : ''}`;
+      return `<b>${d}</b>`;
     })
     .join(' · ');
 }
@@ -212,16 +210,13 @@ function compactDigits(arr = []) {
   return arr
     .map((x) => {
       const d = typeof x.d === 'number' ? x.d : x.digit;
-      const isCut = x.r === 'C' || x.role === 'CUT';
-      return `${d}${isCut ? 'c' : ''}`;
+      return String(d);
     })
     .join('·');
 }
 
 function fmtTop3(arr = []) {
-  return arr
-    .map((x) => (x.role === 'CUT' ? `<b>${x.digit}</b><i>(c)</i>` : `<b>${x.digit}</b>`))
-    .join(' · ');
+  return arr.map((x) => `<b>${x.digit}</b>`).join(' · ');
 }
 
 function fmtTotals(arr = []) {
@@ -479,6 +474,31 @@ function computeMarketSnapshot(m) {
     targetCol: nextTarget.colNum,
     useLiveOpen
   });
+  let lockedByOpen = null;
+  if (mainMeta && !nextPred.empty && !useLiveOpen) {
+    lockedByOpen = {};
+    for (let d = 0; d <= 9; d++) {
+      const tempGrid = cloneGrid(grid);
+      while (tempGrid.length <= nextTarget.r) tempGrid.push([]);
+      tempGrid[nextTarget.r][nextTarget.c] = { val: String(d) };
+      const lp = computePositionStrictJodiPrediction({
+        grid: tempGrid,
+        cols,
+        chartName: m.name,
+        targetRow: nextTarget.rowNum,
+        targetCol: nextTarget.colNum,
+        useLiveOpen: true
+      });
+      if (!lp.empty) {
+        lockedByOpen[String(d)] = {
+          c: (lp.topCloses || []).map((x) => x.digit),
+          t: (lp.topPlusTotals || []).slice(0, 2).map((x) => x.digit),
+          j: (lp.top3 || []).map((x) => x.jodi)
+        };
+      }
+    }
+  }
+
   const next = nextPred.empty
     ? null
     : {
@@ -490,7 +510,8 @@ function computeMarketSnapshot(m) {
         topOpens: useLiveOpen ? [] : packDigits(nextPred.topOpens),
         topCloses: packDigits(nextPred.topCloses),
         topTotals: (nextPred.topPlusTotals || []).slice(0, 2).map((x) => x.digit),
-        top3Jodis: (nextPred.top3 || []).map((x) => x.jodi)
+        top3Jodis: (nextPred.top3 || []).map((x) => x.jodi),
+        ...(lockedByOpen ? { lockedByOpen } : {})
       };
 
   const rolling = mainMeta ? computeRollingStats(grid, cols, m.name, 30) : { stats7d: null, stats30d: null };
@@ -545,20 +566,24 @@ function buildMainKeyboard(refreshRef = 'ref:today') {
   return {
     inline_keyboard: [
       [
-        { text: '🔄 Refresh Today', callback_data: refreshRef },
+        { text: '🔄 Refresh', callback_data: refreshRef },
         { text: '📈 Score', callback_data: 'act:score' },
         { text: '📉 Stats', callback_data: 'act:stats' }
       ],
       [
-        { text: 'Karnataka', callback_data: 'mkt:KARNATAKA DAY' },
-        { text: 'Sridevi', callback_data: 'mkt:SRIDEVI' },
+        { text: 'Karnataka Day', callback_data: 'mkt:KARNATAKA DAY' },
+        { text: 'Sridevi', callback_data: 'mkt:SRIDEVI' }
+      ],
+      [
         { text: 'Time Bazar', callback_data: 'mkt:TIME BAZAR' },
         { text: 'Kalyan', callback_data: 'mkt:KALYAN' }
       ],
       [
-        { text: 'Sridevi N', callback_data: 'mkt:SRIDEVI NIGHT' },
-        { text: 'Kalyan N', callback_data: 'mkt:KALYAN NIGHT' },
-        { text: 'Rajdhani N', callback_data: 'mkt:RAJADHANI NIGHT' },
+        { text: 'Sridevi Night', callback_data: 'mkt:SRIDEVI NIGHT' },
+        { text: 'Kalyan Night', callback_data: 'mkt:KALYAN NIGHT' }
+      ],
+      [
+        { text: 'Rajdhani Night', callback_data: 'mkt:RAJADHANI NIGHT' },
         { text: 'Main Bazar', callback_data: 'mkt:MAIN BAZAR' }
       ]
     ]

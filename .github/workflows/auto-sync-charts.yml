@@ -41,12 +41,9 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Send Telegram live result & engine update
+      - name: Refresh prediction snapshot for bot & app
         if: steps.check_changes.outputs.changed == 'true'
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: node scripts/telegram_notify.mjs
+        run: node scripts/telegram_notify.mjs --write-snapshot
 
       - name: Commit & push updated charts to main
         if: steps.check_changes.outputs.changed == 'true'

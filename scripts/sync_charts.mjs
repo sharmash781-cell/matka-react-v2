@@ -23,7 +23,8 @@ const MARKETS = [
     tradingCols: 7,
     sundayHoliday: false,
     primary: { type: 'khabar', url: 'https://khabar.bet/sridevi-matka-chart-lite' },
-    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/sridevi-panel-chart' }
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/sridevi-panel-chart' },
+    liveOpenCheck: { marketLabel: 'SRIDEVI', primaryUrl: 'https://dpbossss.com/', crossUrl: 'https://dpboss.boston/' }
   },
   {
     name: 'SRIDEVI (PANA)',
@@ -43,7 +44,8 @@ const MARKETS = [
     tradingCols: 6,
     sundayHoliday: true,
     primary: { type: 'khabar', url: 'https://khabar.bet/time-bazar-matka-chart-lite' },
-    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/timebazar-panel-chart' }
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/timebazar-panel-chart' },
+    liveOpenCheck: { marketLabel: 'TIME BAZAR', primaryUrl: 'https://dpbossss.com/', crossUrl: 'https://dpboss.boston/' }
   },
   {
     name: 'TIME BAZAR (PANA)',
@@ -63,7 +65,8 @@ const MARKETS = [
     tradingCols: 6,
     sundayHoliday: false,
     primary: { type: 'khabar', url: 'https://khabar.bet/kalyan-matka-chart-lite' },
-    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/kalyan-panel-chart' }
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/kalyan-panel-chart' },
+    liveOpenCheck: { marketLabel: 'KALYAN', primaryUrl: 'https://dpbossss.com/', crossUrl: 'https://dpboss.boston/' }
   },
   {
     name: 'KALYAN (PANA)',
@@ -83,7 +86,8 @@ const MARKETS = [
     tradingCols: 7,
     sundayHoliday: false,
     primary: { type: 'khabar', url: 'https://khabar.bet/sridevi-night-matka-chart-lite' },
-    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/sridevinight-panel-chart' }
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/sridevinight-panel-chart' },
+    liveOpenCheck: { marketLabel: 'SRIDEVI NIGHT', primaryUrl: 'https://dpbossss.com/', crossUrl: 'https://dpboss.boston/' }
   },
   {
     name: 'MAIN BAZAR',
@@ -93,7 +97,8 @@ const MARKETS = [
     tradingCols: 5,
     sundayHoliday: false,
     primary: { type: 'khabar', url: 'https://khabar.bet/main-bazar-matka-chart-lite' },
-    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/mainbazar-panel-chart' }
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/mainbazar-panel-chart' },
+    liveOpenCheck: { marketLabel: 'MAIN BAZAR', primaryUrl: 'https://dpbossss.com/', crossUrl: 'https://dpboss.boston/' }
   },
   {
     name: 'RAJADHANI NIGHT',
@@ -103,7 +108,8 @@ const MARKETS = [
     tradingCols: 5,
     sundayHoliday: false,
     primary: { type: 'khabar', url: 'https://khabar.bet/rajdhani-night-matka-chart-lite' },
-    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/rajdhaninight-panel-chart' }
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/rajdhaninight-panel-chart' },
+    liveOpenCheck: { marketLabel: 'RAJDHANI NIGHT', primaryUrl: 'https://dpbossss.com/', crossUrl: 'https://dpboss.boston/' }
   },
   {
     name: 'MILAN DAYY',
@@ -133,7 +139,8 @@ const MARKETS = [
     tradingCols: 5,
     sundayHoliday: false,
     primary: { type: 'khabar', url: 'https://khabar.bet/kalyan-night-matka-chart-lite' },
-    optionalCrossCheck: { type: 'matkafun_jodi', label: 'MatkaFun', url: 'https://matkafunapk.com/jodi/game19/kalyan-night' }
+    optionalCrossCheck: { type: 'matkafun_jodi', label: 'MatkaFun', url: 'https://matkafunapk.com/jodi/game19/kalyan-night' },
+    liveOpenCheck: { marketLabel: 'KALYAN NIGHT', primaryUrl: 'https://dpbossss.com/', crossUrl: 'https://dpboss.boston/' }
   },
   {
     name: 'SITA NIGHT',
@@ -859,13 +866,15 @@ export async function run() {
         const todayIST = getTodayIST();
         const lastWk = primaryRows[primaryRows.length - 1];
         const coversToday = lastWk && lastWk.startISO <= todayIST.iso && todayIST.iso <= lastWk.endISO;
-        const canFillCol =
-          coversToday &&
-          todayIST.colIdx < market.tradingCols &&
-          lastWk.cells[todayIST.colIdx] &&
-          lastWk.cells[todayIST.colIdx].val === '' &&
-          (todayIST.colIdx === 0 || (lastWk.cells[todayIST.colIdx - 1] && lastWk.cells[todayIST.colIdx - 1].val !== ''));
-        if (canFillCol) {
+        const primaryCell = coversToday && todayIST.colIdx < market.tradingCols ? lastWk.cells[todayIST.colIdx] : null;
+        const crossLastForCheck = crossRows && lastWk ? crossRows.find((r) => r.startISO === lastWk.startISO) : null;
+        const crossCell = crossLastForCheck ? crossLastForCheck.cells[todayIST.colIdx] : null;
+        const needPrimary = Boolean(primaryCell && primaryCell.val === '');
+        const needCross = Boolean(primaryCell && /^\d$/.test(primaryCell.val) && crossCell && crossCell.val === '');
+        const prevFilled =
+          todayIST.colIdx === 0 ||
+          (lastWk.cells[todayIST.colIdx - 1] && lastWk.cells[todayIST.colIdx - 1].val !== '');
+        if (coversToday && todayIST.colIdx < market.tradingCols && prevFilled && (needPrimary || needCross)) {
           try {
             const [pHome, cHome] = await Promise.all([
               fetchHtml(market.liveOpenCheck.primaryUrl),
@@ -874,12 +883,16 @@ export async function run() {
             const pOpen = extractHomepageLiveOpen(pHome, market.liveOpenCheck.marketLabel);
             const cOpen = extractHomepageLiveOpen(cHome, market.liveOpenCheck.marketLabel);
             if (pOpen && cOpen && pOpen.openPana === cOpen.openPana && pOpen.val === cOpen.val) {
-              lastWk.cells[todayIST.colIdx] = { ...pOpen };
-              if (crossRows) {
-                const crossLast = crossRows.find((r) => r.startISO === lastWk.startISO);
-                if (crossLast && crossLast.cells[todayIST.colIdx] && crossLast.cells[todayIST.colIdx].val === '') {
-                  crossLast.cells[todayIST.colIdx] = { ...cOpen };
-                }
+              if (needPrimary) {
+                lastWk.cells[todayIST.colIdx] = { ...pOpen };
+              }
+              if (
+                crossLastForCheck &&
+                crossCell &&
+                crossCell.val === '' &&
+                (needPrimary || (primaryCell.val === cOpen.val && (!primaryCell.openPana || primaryCell.openPana === cOpen.openPana)))
+              ) {
+                crossLastForCheck.cells[todayIST.colIdx] = { ...cOpen };
               }
             }
           } catch {

@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-26T11:06:13.773Z",
+  "syncedAt": "2026-12-26T11:29:53.737Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
@@ -33,8 +33,8 @@
       "file": "kalyan_preset.json",
       "rows": 720,
       "cols": 6,
-      "presetVersion": 2,
-      "updatedAt": "2026-12-25T13:03:32.009Z"
+      "presetVersion": 3,
+      "updatedAt": "2026-12-26T11:29:49.275Z"
     },
     "KALYAN (PANA)": {
       "file": "kalyan_pana_preset.json",
