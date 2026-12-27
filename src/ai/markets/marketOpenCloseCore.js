@@ -52,7 +52,7 @@ const softmax10Into = (logits, out) => {
   for (let d = 0; d < 10; d++) out[d] *= inv;
 };
 
-const createSideState = (l2Grid, lrGrid) => {
+const createSideState = (l2Grid, lrGrid, totalFeats) => {
   const K = l2Grid.length;
   return {
     K,
@@ -74,8 +74,8 @@ const createSideState = (l2Grid, lrGrid) => {
     c35: new Int32Array(10),
     last: new Int32Array(10).fill(-999),
     models: l2Grid.map(() => ({
-      theta: new Float64Array(NUM_FEATS),
-      g2: new Float64Array(NUM_FEATS).fill(1.0),
+      theta: new Float64Array(totalFeats),
+      g2: new Float64Array(totalFeats).fill(1.0),
       exW: new Float64Array(5),
       exG2: new Float64Array(5).fill(1.0),
       lastProbs: new Float64Array(10).fill(0.1)
@@ -136,18 +136,27 @@ export const createPerMarketOpenCloseEngine = (config = {}) => {
     enableArith = true,
     enableCold35 = true,
     warmupDraws = 50,
+    customPatterns = [],
     signature = ''
   } = config;
 
+  const extraCount = Array.isArray(customPatterns) ? customPatterns.length : 0;
+  const totalFeats = NUM_FEATS + extraCount;
+  const allFeatLabels = extraCount > 0
+    ? [...OC_FEAT_LABELS, ...customPatterns.map((cp) => cp.label || 'Custom Pattern')]
+    : OC_FEAT_LABELS;
+
   const dE1 = Math.pow(0.5, 1 / ewmaHlShort);
   const dE2 = Math.pow(0.5, 1 / ewmaHlLong);
-  const activeFeat = buildFeatureMask({ ...config, enableArith });
+  const baseMask = buildFeatureMask({ ...config, enableArith });
+  const activeFeat = extraCount > 0 ? new Uint8Array(totalFeats).fill(1) : baseMask;
+  if (extraCount > 0) activeFeat.set(baseMask, 0);
 
-  const sO = createSideState(l2Grid, lrGrid);
-  const sC = createSideState(l2Grid, lrGrid);
+  const sO = createSideState(l2Grid, lrGrid, totalFeats);
+  const sC = createSideState(l2Grid, lrGrid, totalFeats);
 
-  const bufO = new Int32Array(NUM_FEATS);
-  const bufC = new Int32Array(NUM_FEATS);
+  const bufO = new Int32Array(totalFeats);
+  const bufC = new Int32Array(totalFeats);
   const swOB = new Int32Array(10);
   const swCB = new Int32Array(10);
 
@@ -328,6 +337,12 @@ export const createPerMarketOpenCloseEngine = (config = {}) => {
         if (p1.cl !== null && p1.cl !== undefined) buf[k + 7] = (p1.cl & 1) ? 0b1010101010 : 0b0101010101;
       }
     }
+    if (extraCount > 0) {
+      const isOpen = st === sO;
+      for (let cpIdx = 0; cpIdx < extraCount; cpIdx++) {
+        buf[NUM_FEATS + cpIdx] = customPatterns[cpIdx].evalMask(hist, gIdx, maxR, cols, targetIdx, targetR, targetC, isOpen) | 0;
+      }
+    }
   };
 
   const predictSide = (st, hist, targetIdx, isOpen, buf) => {
@@ -370,7 +385,7 @@ export const createPerMarketOpenCloseEngine = (config = {}) => {
     for (let mi = 0; mi < st.K; mi++) {
       const m = st.models[mi];
       logits.fill(0);
-      for (let f = 0; f < NUM_FEATS; f++) {
+      for (let f = 0; f < totalFeats; f++) {
         if (!activeFeat[f]) continue;
         const mask = buf[f];
         const w = m.theta[f];
@@ -427,7 +442,7 @@ export const createPerMarketOpenCloseEngine = (config = {}) => {
         const l2 = st.l2Grid[mi];
         const lr = st.lrGrid[mi];
         const p = m.lastProbs;
-        for (let f = 0; f < NUM_FEATS; f++) {
+        for (let f = 0; f < totalFeats; f++) {
           if (!activeFeat[f]) continue;
           const mask = buf[f];
           if (mask) {
@@ -513,17 +528,17 @@ export const createPerMarketOpenCloseEngine = (config = {}) => {
   const buildReasonMap = (st, buf) => {
     const reasons = Array.from({ length: 10 }, () => ({}));
     const topLearned = [];
-    for (let f = 0; f < NUM_FEATS; f++) {
+    for (let f = 0; f < totalFeats; f++) {
       if (!activeFeat[f]) continue;
       let wEff = 0;
       for (let mi = 0; mi < st.K; mi++) wEff += st.effWeights[mi] * st.models[mi].theta[f];
       if (Math.abs(wEff) < 0.025) continue;
-      topLearned.push({ feat: OC_FEAT_LABELS[f], w: wEff });
+      topLearned.push({ feat: allFeatLabels[f], w: wEff });
       const mask = buf[f];
       if (!mask) continue;
       const pts = Math.round(wEff * 100);
       const sign = wEff >= 0 ? '+' : '';
-      const lbl = `${OC_FEAT_LABELS[f]} (${sign}${wEff.toFixed(2)})`;
+      const lbl = `${allFeatLabels[f]} (${sign}${wEff.toFixed(2)})`;
       for (let d = 0; d < 10; d++) {
         if ((mask >> d) & 1) {
           reasons[d][lbl] = (reasons[d][lbl] || 0) + pts;

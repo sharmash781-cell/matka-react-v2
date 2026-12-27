@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Upgraded to 50/50 Blend (Dedicated Multi-L2 + 5-Model Hedge) verified on 12,500 draws + honest Signal Confidence badge (High/Normal/Weak), 2-Fam %, MaxF & Log-Loss; keeps 4 cards, 2M+1C & Live Open freeze',
+    notes: 'Added self-weighted Mon(+Total)->Sat Close rule to SRIDEVI only (+6 Sat passes, zero regressions across 7 windows); keeps 50/50 Blend, Signal badge, 4 cards, 2M+1C & Live Open freeze',
     builtAt: new Date().toISOString()
   };
 
