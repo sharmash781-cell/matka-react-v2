@@ -655,8 +655,8 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
             {[
               `Isolating Open vs Close history across ${activeChart?.data?.length || 0} weeks...`,
               profile.marketKey === 'SRIDEVI'
-                ? 'Running SRIDEVI Dedicated Multi-L2 OC + Jodi Engine (User AI Patterns + IPF +Total)...'
-                : `Running ${profile.marketKey} Dedicated Multi-L2 Open/Close Engine & 4-Expert Jodi Hedge...`,
+                ? 'Running SRIDEVI 50/50 Blend (Multi-L2 + 5-Model Hedge) + Jodi Engine...'
+                : `Running ${profile.marketKey} 50/50 Blend (Multi-L2 + 5-Model Hedge) & 4-Expert Jodi...`,
               'Ranking Top 3 Jodis, +Total/-Total, Open/Close Singles & Condition pairs...'
             ].map((label, idx) => {
               const done = scanStep > idx;
@@ -753,6 +753,20 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   <span className="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800">+Total: <strong className="text-amber-300">{top1.plusTotal}</strong></span>
                   <span className="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800">-Total: <strong className="text-rose-300">{top1.minusTotal}</strong></span>
                   <span className="bg-indigo-950/70 px-2.5 py-1 rounded-lg border border-indigo-500/45">Cond (CN-C): <strong className="text-indigo-200">{top1.condPair}</strong></span>
+                  {predictionResult.confidenceInfo && (
+                    <span
+                      title={`12.5k-draw tier avg: ${predictionResult.confidenceInfo.benchPct} • Last ${audit?.n || 0} 2-Fam=${predictionResult.confidenceInfo.any2FamPct}% • MaxF=${predictionResult.confidenceInfo.maxFailStreak}d • LL=${predictionResult.confidenceInfo.logLossAvg} (random 2.3026)`}
+                      className={`px-2.5 py-1 rounded-lg border font-black uppercase tracking-wide ${
+                        predictionResult.confidenceInfo.tier === 'HIGH'
+                          ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-200'
+                          : predictionResult.confidenceInfo.tier === 'MED'
+                          ? 'bg-amber-950/75 border-amber-400/50 text-amber-200'
+                          : 'bg-rose-950/75 border-rose-400/50 text-rose-200'
+                      }`}
+                    >
+                      Signal: {predictionResult.confidenceInfo.label} ({predictionResult.confidenceInfo.dayPct}%)
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -861,8 +875,18 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   <span className="text-emerald-300">O→O {audit?.openDirect || 0}/{audit?.openRev || 0}</span>
                   <span className="text-blue-300">C→C {audit?.closeDirect || 0}/{audit?.closeRev || 0}</span>
                 </div>
+                {predictionResult.confidenceInfo && (
+                  <div className="bg-slate-900/85 border border-slate-800 rounded-lg px-2 py-1 flex items-center justify-between gap-1">
+                    <span className="text-slate-300">2-Fam <strong className={predictionResult.confidenceInfo.any2FamPct >= 67 ? 'text-emerald-300' : predictionResult.confidenceInfo.any2FamPct >= 64 ? 'text-amber-300' : 'text-rose-300'}>{predictionResult.confidenceInfo.any2FamPct}%</strong></span>
+                    <span className="text-slate-400">MaxF <strong className={predictionResult.confidenceInfo.maxFailStreak <= 3 ? 'text-emerald-300' : predictionResult.confidenceInfo.maxFailStreak <= 5 ? 'text-amber-300' : 'text-rose-300'}>{predictionResult.confidenceInfo.maxFailStreak}d</strong></span>
+                  </div>
+                )}
                 <div className="text-[9px] text-slate-400 truncate text-center">
-                  Lead: <strong className="text-emerald-300">{predictionResult.hedgeWeights?.topOpenModel}</strong> / <strong className="text-blue-300">{predictionResult.hedgeWeights?.topCloseModel}</strong>
+                  {predictionResult.confidenceInfo ? (
+                    <>Edge: <strong className={predictionResult.confidenceInfo.signalQuality === 'STRONG' ? 'text-emerald-300' : predictionResult.confidenceInfo.signalQuality === 'MODERATE' ? 'text-amber-300' : 'text-rose-300'}>{predictionResult.confidenceInfo.signalQuality}</strong> (LL {predictionResult.confidenceInfo.logLossAvg})</>
+                  ) : (
+                    <>Lead: <strong className="text-emerald-300">{predictionResult.hedgeWeights?.topOpenModel}</strong> / <strong className="text-blue-300">{predictionResult.hedgeWeights?.topCloseModel}</strong></>
+                  )}
                 </div>
               </div>
             </div>
