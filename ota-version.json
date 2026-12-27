@@ -1,7 +1,7 @@
 {
-  "version": "2.3.4",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.3.4",
-  "checksum": "21bab5ad500a3708a9995c0b121dcace9a56366c3aaf788313d2f5e95b8d3d00",
-  "notes": "Keep original Open & Close predictions unchanged when Live Open arrives (App & Telegram)",
-  "builtAt": "2026-12-26T20:29:00.068Z"
+  "version": "2.3.5",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.3.5",
+  "checksum": "6feaf8e50808d17a5d08155326064759c92f200e5924a7400e77d44d66daead8",
+  "notes": "Restored pre-v2.3.1 Open/Close Top-3 pattern (2 Mains + 1 Cut) & 4 cards (CN-C, +T, -T, Position Health); keeps Live Open freeze & all sync updates",
+  "builtAt": "2026-12-27T05:40:29.952Z"
 }
