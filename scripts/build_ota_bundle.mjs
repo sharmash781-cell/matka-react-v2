@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Restored pre-v2.3.1 Open/Close Top-3 pattern (2 Mains + 1 Cut) & 4 cards (CN-C, +T, -T, Position Health); keeps Live Open freeze & all sync updates',
+    notes: 'Upgraded to 16 dedicated per-market Multi-L2 Open/Close prediction engines (plus isolated extra-chart engines); keeps 4 cards, 2M+1C & Live Open freeze',
     builtAt: new Date().toISOString()
   };
 

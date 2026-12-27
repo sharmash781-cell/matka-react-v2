@@ -9,6 +9,7 @@
 //   Short35, DayOfWeek, Markov), and applies 12 shrunk signed lag/cross/cut/weekly lifts.
 
 import { createSrideviJodiEngine, SRIDEVI_JODI_ENGINE_META } from './markets/srideviJodiEngine.js';
+import { createMarketOCEngine, getMarketOCEngineMeta } from './markets/index.js';
 
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 const RED_PAIR_CUT = { 0: 5, 1: 6, 2: 7, 3: 8, 4: 9, 5: 0, 6: 1, 7: 2, 8: 3, 9: 4 };
@@ -231,23 +232,36 @@ export const JODI_MARKET_PROFILES = {
 
 export const getJodiMarketProfile = (chartName) => {
   const base = stripPanaSuffix(chartName) || 'CUSTOM';
-  if (JODI_MARKET_PROFILES[base]) return JODI_MARKET_PROFILES[base];
-  if (base.includes('RAJADHANI')) return { ...JODI_MARKET_PROFILES['RAJADHANI NIGHT'], title: `${base} Predictor` };
-  if (base.includes('STAR TARA')) return { ...JODI_MARKET_PROFILES['STAR TARA MORNING'], title: `${base} Predictor` };
-  if (base.includes('SITA NIGHT')) return { ...JODI_MARKET_PROFILES['SITA NIGHT'], title: `${base} Predictor` };
-  if (base.includes('NIGHT TIME')) return { ...JODI_MARKET_PROFILES['NIGHT TIME BAZAAR'], title: `${base} Predictor` };
-  if (base.includes('SRIDEVI NIGHT')) return { ...JODI_MARKET_PROFILES['SRIDEVI NIGHT'], title: `${base} Predictor` };
-  if (base.includes('SRIDEVI')) return { ...JODI_MARKET_PROFILES['SRIDEVI'], title: `${base} Predictor` };
-  if (base === 'TIME BAZAAR') return { ...JODI_MARKET_PROFILES['TIME BAZAR'], title: `${base} Predictor` };
-  if (base.includes('MILAN DAY')) return { ...JODI_MARKET_PROFILES['MILAN DAYY'], title: `${base} Predictor` };
-  if (base.includes('MILAN NIGHT')) return { ...JODI_MARKET_PROFILES['MILAN NIGHTT'], title: `${base} Predictor` };
-  if (base === 'MAIN BAZAAR') return { ...JODI_MARKET_PROFILES['MAIN BAZAR'], title: `${base} Predictor` };
-  if (base.includes('KALYAN NIGHT')) return { ...JODI_MARKET_PROFILES['KALYAN NIGHT'], title: `${base} Predictor` };
-  if (base.includes('KALYAN')) return { ...JODI_MARKET_PROFILES['KALYAN'], title: `${base} Predictor` };
+  const ocMeta = getMarketOCEngineMeta(base);
+  const resolved = (key) => {
+    const prof = JODI_MARKET_PROFILES[key];
+    return {
+      ...prof,
+      title: `${base} Predictor`,
+      badge: ocMeta.badge || prof.badge,
+      ocEngineName: ocMeta.engineName,
+      ocSignature: ocMeta.signature
+    };
+  };
+  if (JODI_MARKET_PROFILES[base]) return resolved(base);
+  if (base.includes('RAJADHANI')) return resolved('RAJADHANI NIGHT');
+  if (base.includes('STAR TARA')) return resolved('STAR TARA MORNING');
+  if (base.includes('SITA NIGHT')) return resolved('SITA NIGHT');
+  if (base.includes('NIGHT TIME')) return resolved('NIGHT TIME BAZAAR');
+  if (base.includes('SRIDEVI NIGHT')) return resolved('SRIDEVI NIGHT');
+  if (base.includes('SRIDEVI')) return resolved('SRIDEVI');
+  if (base === 'TIME BAZAAR') return resolved('TIME BAZAR');
+  if (base.includes('MILAN DAY')) return resolved('MILAN DAYY');
+  if (base.includes('MILAN NIGHT')) return resolved('MILAN NIGHTT');
+  if (base === 'MAIN BAZAAR') return resolved('MAIN BAZAR');
+  if (base.includes('KALYAN NIGHT')) return resolved('KALYAN NIGHT');
+  if (base.includes('KALYAN')) return resolved('KALYAN');
   return {
     marketKey: base,
     title: `${base} Predictor`,
-    badge: 'Position-Strict Anti-Reversal Engine'
+    badge: ocMeta.badge,
+    ocEngineName: ocMeta.engineName,
+    ocSignature: ocMeta.signature
   };
 };
 
@@ -314,6 +328,7 @@ export const computePositionStrictSingleProbs = ({
   }
   const marketFactory = includeJodiHedge && marketKey ? MARKET_JODI_ENGINES[marketKey] : null;
   const marketJodiEngine = marketFactory ? marketFactory({ history, jMeta, jGridIdx, maxRow, cols }) : null;
+  const marketOCEngine = createMarketOCEngine(marketKey || 'CUSTOM', cols);
 
   // Position-strict running accumulators
   const oFull = new Float64Array(10);
@@ -1067,6 +1082,9 @@ export const computePositionStrictSingleProbs = ({
   for (let i = 0; i < nHist; i++) {
     const cur = history[i];
 
+    // Strictly causal dedicated Per-Market Multi-L2 Open/Close Engine step BEFORE observing cur
+    const ocStep = marketOCEngine.predictStep(history, jGridIdx, maxRow, cols, i);
+
     // Strictly causal Online Anti-Reversal Hedge step BEFORE updating accumulators with cur
     if (i >= hedgeStart && cur.o !== null && cur.cl !== null) {
       const p1 = history[i - 1];
@@ -1077,13 +1095,8 @@ export const computePositionStrictSingleProbs = ({
       let aO = null;
       let aC = null;
       if (needAC) {
-        const p3 = i >= 3 ? history[i - 3] : null;
-        const p6 = i >= 6 ? history[i - 6] : null;
-        const upIdxA = cur.r > 0 && cur.r - 1 <= maxRow && cur.c >= 0 && cur.c < cols ? jGridIdx[(cur.r - 1) * cols + cur.c] : -1;
-        const upA = upIdxA >= 0 ? history[upIdxA] : null;
-        const combined = applyLiftsAndCombine(subsO, subsC, p1, p2, p3, p6, upA, i, false);
-        aO = combined.probO;
-        aC = combined.probC;
+        aO = ocStep.openProbs;
+        aC = ocStep.closeProbs;
       }
 
       if (i >= auditStart) {
@@ -1422,6 +1435,9 @@ export const computePositionStrictSingleProbs = ({
       }
       }
     }
+
+    // Update dedicated Per-Market Open/Close Engine strictly after observing cur
+    marketOCEngine.observeStep(history, i);
   }
 
   const lastCell = nHist > 0 ? history[nHist - 1] : null;
@@ -1432,17 +1448,16 @@ export const computePositionStrictSingleProbs = ({
   const upCell = upTargetIdx >= 0 ? history[upTargetIdx] : null;
 
   const { subsO, subsC } = buildSubModels(clampedTargetCol, lastCell, prev2Cell);
-  const baseOpenP = subsO[0];
-  const baseCloseP = subsC[0];
-  const {
-    probO: openSingleProb,
-    probC: closeSingleProb,
-    effWO,
-    effWC,
-    lifts,
-    openReasons,
-    closeReasons
-  } = applyLiftsAndCombine(subsO, subsC, lastCell, prev2Cell, prev3Cell, prev6Cell, upCell, nHist, true);
+  const { lifts } = applyLiftsAndCombine(subsO, subsC, lastCell, prev2Cell, prev3Cell, prev6Cell, upCell, nHist, false);
+
+  const ocFinal = marketOCEngine.predictTarget(history, jGridIdx, maxRow, cols, targetRowIdx, clampedTargetCol);
+  const openSingleProb = ocFinal.openSingleProb;
+  const closeSingleProb = ocFinal.closeSingleProb;
+  const baseOpenP = ocFinal.baseOpenP;
+  const baseCloseP = ocFinal.baseCloseP;
+  const openReasons = ocFinal.openReasons;
+  const closeReasons = ocFinal.closeReasons;
+  const ocEngineMeta = ocFinal.engineMeta;
 
   // Add DoW affinity notes for top reason traces
   let dOsTarget = 0, dCsTarget = 0;
@@ -1472,13 +1487,6 @@ export const computePositionStrictSingleProbs = ({
   }
   const sameDayEqLift = shrinkLift(sameDayEqH, sameDayEqN, 25, 0.80, 1.28);
   const sameDayCutLift = shrinkLift(sameDayCutH, sameDayEqN, 25, 0.80, 1.20);
-
-  let topOpenIdx = 0;
-  let topCloseIdx = 0;
-  for (let m = 1; m < 5; m++) {
-    if (effWO[m] > effWO[topOpenIdx]) topOpenIdx = m;
-    if (effWC[m] > effWC[topCloseIdx]) topCloseIdx = m;
-  }
 
   let jodiPatternHedge = null;
   if (includeJodiHedge) {
@@ -1548,12 +1556,13 @@ export const computePositionStrictSingleProbs = ({
     sameDayEqLift,
     sameDayCutLift,
     hedgeWeights: {
-      labels: HEDGE_SUBMODEL_LABELS,
-      open: effWO.map((v) => parseFloat(v.toFixed(3))),
-      close: effWC.map((v) => parseFloat(v.toFixed(3))),
-      topOpenModel: HEDGE_SUBMODEL_LABELS[topOpenIdx],
-      topCloseModel: HEDGE_SUBMODEL_LABELS[topCloseIdx]
+      labels: ocEngineMeta.labels,
+      open: ocEngineMeta.openWeights,
+      close: ocEngineMeta.closeWeights,
+      topOpenModel: ocEngineMeta.topOpenModel,
+      topCloseModel: ocEngineMeta.topCloseModel
     },
+    ocEngineMeta,
     jodiPatternHedge,
     lifts,
     recentAudit,
@@ -1641,6 +1650,7 @@ export const computePositionStrictJodiPrediction = ({
       topConditionPairs: [],
       recentAudit: null,
       hedgeWeights: null,
+      ocEngineMeta: null,
       jodiPatternHedge: null,
       lifts: null,
       candidateLogs: {},
@@ -1659,7 +1669,7 @@ export const computePositionStrictJodiPrediction = ({
 
   let openSingleProb = [...singleRes.openSingleProb];
   let closeSingleProb = [...singleRes.closeSingleProb];
-  const { pairCoupling, sameDayEqLift, sameDayCutLift = 1.0, hedgeWeights, jodiPatternHedge, lifts, recentAudit, lastCell, openReasons, closeReasons } = singleRes;
+  const { pairCoupling, sameDayEqLift, sameDayCutLift = 1.0, hedgeWeights, ocEngineMeta, jodiPatternHedge, lifts, recentAudit, lastCell, openReasons, closeReasons } = singleRes;
 
   // Gentle direct tie-breaker (max +3%) for user-marked custom visual patterns (never swaps Open/Close!)
   const customBoost = new Float64Array(100).fill(1.0);
@@ -1863,8 +1873,11 @@ export const computePositionStrictJodiPrediction = ({
       ];
 
   const auditNotes = [
+    `Dedicated Engine: ${ocEngineMeta?.engineName || profile.ocEngineName || profile.title} — ${ocEngineMeta?.signature || ''}`,
+    `Top Learned Open Signals: ${(ocEngineMeta?.topLearnedOpen || []).join(', ') || 'Shrunk to baseline'}`,
+    `Top Learned Close Signals: ${(ocEngineMeta?.topLearnedClose || []).join(', ') || 'Shrunk to baseline'}`,
     `Auto-Learned Last Draw: ${lastCell?.v || '--'} (${COL_HEADERS[lastCell?.c] || `Col ${(lastCell?.c || 0) + 1}`}) → Predicting Week #${targetRowIdx + 1}, ${colHeaderDisplay}`,
-    `Anti-Reversal Hedge Leading Models: Open=${hedgeWeights.topOpenModel} | Close=${hedgeWeights.topCloseModel} (strictly isolated Open vs Close)`,
+    `Per-Market Multi-L2 Scale: Open=${hedgeWeights.topOpenModel} | Close=${hedgeWeights.topCloseModel} (strictly isolated Open vs Close)`,
     ...auditJodiLines,
     `Last ${recentAudit.n} Draws Audit: Top3 Jodi=${recentAudit.top3JodiPass}P/${recentAudit.n - recentAudit.top3JodiPass}F (+${recentAudit.top3JodiRev} Rev) | Top3 +Total=${recentAudit.top3TotalPass}/${recentAudit.n} | Strict3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}%`,
     `Position Lifts: O→O ${lifts.oo1Lift.toFixed(2)}x (2d ${lifts.oo2Lift.toFixed(2)}x) | C→O ${lifts.co1Lift.toFixed(2)}x | C→C ${lifts.cc1Lift.toFixed(2)}x (2d ${lifts.cc2Lift.toFixed(2)}x) | O→C ${lifts.oc1Lift.toFixed(2)}x | EqDouble ${sameDayEqLift.toFixed(2)}x`,
@@ -1910,6 +1923,7 @@ export const computePositionStrictJodiPrediction = ({
     topConditionPairs,
     recentAudit,
     hedgeWeights,
+    ocEngineMeta,
     jodiPatternHedge: {
       labels: jodiPatternHedge.labels,
       weights: jodiPatternHedge.weights,

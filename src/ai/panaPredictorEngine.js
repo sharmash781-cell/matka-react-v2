@@ -850,7 +850,8 @@ export const computePanaPrediction = ({
     history: singleHistory,
     targetColIdx,
     safeCols,
-    targetRowIdx
+    targetRowIdx,
+    marketKey: profile.marketKey
   });
   let openSingleProb = [...hedgeRes.openSingleProb];
   let closeSingleProb = [...hedgeRes.closeSingleProb];

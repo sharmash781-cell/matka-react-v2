@@ -655,8 +655,8 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
             {[
               `Isolating Open vs Close history across ${activeChart?.data?.length || 0} weeks...`,
               profile.marketKey === 'SRIDEVI'
-                ? 'Running Dedicated SRIDEVI Jodi Engine (User AI Patterns + IPF +Total Alignment)...'
-                : 'Updating Online Anti-Reversal & 4-Expert Jodi Pattern Hedge (OC-Ref + Same-Week + EMA)...',
+                ? 'Running SRIDEVI Dedicated Multi-L2 OC + Jodi Engine (User AI Patterns + IPF +Total)...'
+                : `Running ${profile.marketKey} Dedicated Multi-L2 Open/Close Engine & 4-Expert Jodi Hedge...`,
               'Ranking Top 3 Jodis, +Total/-Total, Open/Close Singles & Condition pairs...'
             ].map((label, idx) => {
               const done = scanStep > idx;
