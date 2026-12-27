@@ -90,6 +90,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
 
   const [mode, setMode] = useState(initialMode === 'pana' && panaKeys.length > 0 ? 'pana' : 'jodi');
   const [windowDays, setWindowDays] = useState(50);
+  const [viewScope, setViewScope] = useState('all'); // 'all' | 'individual'
   const [selectedChartKey, setSelectedChartKey] = useState(null);
   const [resultsMap, setResultsMap] = useState({});
   const [isRunning, setIsRunning] = useState(false);
@@ -102,7 +103,10 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
 
   useEffect(() => {
     if (isActive && selectedChartKey) {
-      registerBackHandler('testing-detail', () => setSelectedChartKey(null));
+      registerBackHandler('testing-detail', () => {
+        setSelectedChartKey(null);
+        setViewScope('all');
+      });
       return () => unregisterBackHandler('testing-detail');
     }
     unregisterBackHandler('testing-detail');
@@ -119,6 +123,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
   useEffect(() => {
     if (selectedChartKey && !activeKeys.includes(selectedChartKey)) {
       setSelectedChartKey(null);
+      setViewScope('all');
     }
   }, [activeKeys, selectedChartKey]);
 
@@ -134,21 +139,25 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
         return;
       }
 
+      // In Individual view, run ONLY the selected chart instantly (zero wait for other charts!)
       const orderedKeys =
-        selectedChartKey && activeKeys.includes(selectedChartKey)
+        viewScope === 'individual' && selectedChartKey && activeKeys.includes(selectedChartKey)
+          ? [selectedChartKey]
+          : selectedChartKey && activeKeys.includes(selectedChartKey)
           ? [selectedChartKey, ...activeKeys.filter((k) => k !== selectedChartKey)]
           : activeKeys;
 
       setIsRunning(true);
       setProgress({ currentName: getChartDisplayName(orderedKeys[0], charts[orderedKeys[0]]), done: 0, total: orderedKeys.length });
 
-      const nextMap = {};
+      // Smooth batch state flushing (yields to paint every chart, zero UI freeze)
+      let pendingUpdates = {};
+      let lastFlush = typeof performance !== 'undefined' ? performance.now() : Date.now();
       for (let idx = 0; idx < orderedKeys.length; idx++) {
         if (cancelled) return;
         const key = orderedKeys[idx];
         const ch = charts[key];
         const disp = getChartDisplayName(key, ch);
-        setProgress({ currentName: disp, done: idx, total: orderedKeys.length });
 
         const res =
           mode === 'pana'
@@ -167,8 +176,16 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
               });
 
         if (cancelled || !res) return;
-        nextMap[key] = res;
-        setResultsMap((prev) => ({ ...prev, [key]: res }));
+        pendingUpdates[key] = res;
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (idx === orderedKeys.length - 1 || idx === 0 || now - lastFlush >= 60) {
+          const flush = pendingUpdates;
+          pendingUpdates = {};
+          lastFlush = now;
+          setResultsMap((prev) => ({ ...prev, ...flush }));
+          setProgress({ currentName: disp, done: idx + 1, total: orderedKeys.length });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
       }
 
       if (!cancelled) {
@@ -181,15 +198,33 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
     return () => {
       cancelled = true;
     };
-  }, [mode, windowDays, charts, customAIPatterns, refreshTick, isActive]);
+  }, [mode, windowDays, viewScope, selectedChartKey, charts, customAIPatterns, refreshTick, isActive]);
 
   const handleSwitchMode = (nextMode) => {
     if (nextMode === mode) return;
     if (nextMode === 'pana' && panaKeys.length === 0) return;
     setResultsMap({});
     setSelectedChartKey(null);
+    setViewScope('all');
     setRowFilter('ALL');
     setMode(nextMode);
+  };
+
+  const handleSwitchScope = (nextScope) => {
+    if (nextScope === 'all') {
+      setViewScope('all');
+      setSelectedChartKey(null);
+      setRowFilter('ALL');
+    } else {
+      const target =
+        (selectedChartKey && activeKeys.includes(selectedChartKey) && selectedChartKey) ||
+        (initialChartKey && activeKeys.includes(initialChartKey) && initialChartKey) ||
+        activeKeys[0] ||
+        null;
+      setViewScope('individual');
+      setSelectedChartKey(target);
+      setRowFilter('ALL');
+    }
   };
 
   const handleWindowChange = (days) => {
@@ -391,7 +426,31 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="inline-flex items-center gap-1 bg-slate-950/90 border border-slate-800 p-0.5 rounded-xl mr-1">
+              <button
+                type="button"
+                onClick={() => handleSwitchScope('all')}
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wide transition active:scale-95 ${
+                  viewScope === 'all' && !selectedChartKey
+                    ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/50'
+                    : 'text-slate-400 hover:text-white border border-transparent'
+                }`}
+              >
+                All Charts
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchScope('individual')}
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wide transition active:scale-95 ${
+                  viewScope === 'individual' || selectedChartKey
+                    ? 'bg-blue-500/25 text-blue-200 border border-blue-400/50'
+                    : 'text-slate-400 hover:text-white border border-transparent'
+                }`}
+              >
+                Individual
+              </button>
+            </div>
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Window:</span>
             {[50, 25, 10].map((d) => (
               <button
@@ -577,6 +636,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                           key={key}
                           onClick={() => {
                             setRowFilter('ALL');
+                            setViewScope('individual');
                             setSelectedChartKey(key);
                           }}
                           className="cursor-pointer hover:bg-slate-900/80 transition group"
@@ -639,6 +699,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                         key={key}
                         onClick={() => {
                           setRowFilter('ALL');
+                          setViewScope('individual');
                           setSelectedChartKey(key);
                         }}
                         className="cursor-pointer hover:bg-slate-900/80 transition group"
@@ -725,6 +786,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                   type="button"
                   onClick={() => {
                     setRowFilter('ALL');
+                    setViewScope('individual');
                     setSelectedChartKey(key);
                   }}
                   className="text-left glass-panel rounded-2xl border border-slate-800 hover:border-emerald-400/50 p-4 space-y-2.5 transition active:scale-[0.99]"
@@ -813,6 +875,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
               <button
                 type="button"
                 onClick={() => {
+                  setViewScope('all');
                   setSelectedChartKey(null);
                   setRowFilter('ALL');
                 }}

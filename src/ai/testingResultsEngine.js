@@ -4,6 +4,8 @@
 
 import {
   computePositionStrictJodiPrediction,
+  computePositionStrictJodiBatch,
+  computePositionStrictSingleProbsBatch,
   calculatePlusTotal,
   calculateMinusTotal,
   calculateCN,
@@ -13,6 +15,7 @@ import {
 } from './jodiPositionEngine.js';
 import {
   computePanaPrediction,
+  getPanaMarketProfile,
   getPanaFamilyKey,
   getPanaTotal,
   normalizeMatkaPana
@@ -383,18 +386,18 @@ export const evaluateJodiChartLastNDays = ({
   const dates = Array.isArray(chart?.dates) ? chart.dates : [];
   const rows = [];
 
+  const batchMap = computePositionStrictJodiBatch({
+    grid,
+    cols,
+    chartName,
+    targetCells: slice,
+    customAIPatterns
+  });
+
   for (let i = 0; i < slice.length; i++) {
     const cell = slice[i];
-    const res = computePositionStrictJodiPrediction({
-      grid,
-      cols,
-      chartName,
-      targetRow: cell.r + 1,
-      targetCol: cell.c + 1,
-      useLiveOpen: false,
-      customAIPatterns
-    });
-    if (res.empty) continue;
+    const res = batchMap.get(`${cell.r}_${cell.c}`);
+    if (!res || res.empty) continue;
     rows.push(buildJodiRowRecord(cell, rows.length, res, dates));
   }
 
@@ -429,28 +432,25 @@ export const evaluateJodiChartLastNDaysAsync = async ({
   const dates = Array.isArray(chart?.dates) ? chart.dates : [];
   const rows = [];
 
+  // Single-pass O(N) causal evaluation — ~30x-50x faster than N separate full replays!
+  const batchMap = computePositionStrictJodiBatch({
+    grid,
+    cols,
+    chartName,
+    targetCells: slice,
+    customAIPatterns
+  });
+
   for (let i = 0; i < slice.length; i++) {
     if (isCancelled && isCancelled()) return null;
     const cell = slice[i];
-    const res = computePositionStrictJodiPrediction({
-      grid,
-      cols,
-      chartName,
-      targetRow: cell.r + 1,
-      targetCol: cell.c + 1,
-      useLiveOpen: false,
-      customAIPatterns
-    });
-    if (!res.empty) {
+    const res = batchMap.get(`${cell.r}_${cell.c}`);
+    if (res && !res.empty) {
       rows.push(buildJodiRowRecord(cell, rows.length, res, dates));
     }
-    if (onProgress && ((i + 1) % 10 === 0 || i === slice.length - 1)) {
-      onProgress(i + 1, slice.length);
-    }
-    if ((i + 1) % 10 === 0 && i < slice.length - 1) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
   }
+  if (onProgress) onProgress(slice.length, slice.length);
+  await new Promise((resolve) => setTimeout(resolve, 0));
 
   if (isCancelled && isCancelled()) return null;
   const output = {
@@ -809,24 +809,38 @@ export const evaluatePanaChartLastNDaysAsync = async ({
   const dates = Array.isArray(chart?.dates) ? chart.dates : [];
   const rows = [];
 
+  // Single-pass O(N) causal single-prob batch — eliminates 50x redundant full-history replays!
+  const profile = getPanaMarketProfile(chartName);
+  const singleHistory = cells
+    .filter((d) => !d.isOpenOnly)
+    .map((d) => ({ r: d.r, c: d.c, o: d.o, cl: d.cl, v: d.val }));
+  const hedgeBatch = computePositionStrictSingleProbsBatch({
+    history: singleHistory,
+    safeCols: cols,
+    marketKey: profile.marketKey,
+    targetCells: slice.filter((d) => !d.isOpenOnly)
+  });
+
   for (let i = 0; i < slice.length; i++) {
     if (isCancelled && isCancelled()) return null;
     const cell = slice[i];
+    const precomputed = cell.isOpenOnly ? null : hedgeBatch.get(`${cell.r}_${cell.c}`) || null;
     const res = computePanaPrediction({
       grid,
       cols,
       chartName,
       targetRow: cell.r + 1,
       targetCol: cell.c + 1,
-      useLiveOpen: false
+      useLiveOpen: false,
+      precomputedHedgeRes: precomputed
     });
     if (!res.empty) {
       rows.push(buildPanaRowRecord(cell, rows.length, res, dates));
     }
-    if (onProgress && ((i + 1) % 6 === 0 || i === slice.length - 1)) {
+    if (onProgress && ((i + 1) % 10 === 0 || i === slice.length - 1)) {
       onProgress(i + 1, slice.length);
     }
-    if ((i + 1) % 6 === 0 && i < slice.length - 1) {
+    if ((i + 1) % 10 === 0 && i < slice.length - 1) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }

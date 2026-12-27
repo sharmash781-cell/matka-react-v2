@@ -420,7 +420,8 @@ export const computePanaPrediction = ({
   targetRow = 1,
   targetCol = 1,
   chartName = 'PANA CHART',
-  useLiveOpen = true
+  useLiveOpen = true,
+  precomputedHedgeRes = null
 }) => {
   const tStart = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
   const profile = getPanaMarketProfile(chartName);
@@ -846,13 +847,15 @@ export const computePanaPrediction = ({
     cl: cur.close,
     v: cur.jodi
   }));
-  const hedgeRes = computePositionStrictSingleProbs({
-    history: singleHistory,
-    targetColIdx,
-    safeCols,
-    targetRowIdx,
-    marketKey: profile.marketKey
-  });
+  const hedgeRes =
+    precomputedHedgeRes ||
+    computePositionStrictSingleProbs({
+      history: singleHistory,
+      targetColIdx,
+      safeCols,
+      targetRowIdx,
+      marketKey: profile.marketKey
+    });
   let openSingleProb = [...hedgeRes.openSingleProb];
   let closeSingleProb = [...hedgeRes.closeSingleProb];
   const {

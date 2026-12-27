@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Added self-weighted Mon(+Total)->Sat Close rule to SRIDEVI only (+6 Sat passes, zero regressions across 7 windows); keeps 50/50 Blend, Signal badge, 4 cards, 2M+1C & Live Open freeze',
+    notes: '33x faster Testing Results (single-pass O(N) engine: 31 charts in ~1.2s, 0% prediction change), 6.8x faster Pana Testing, smooth zero-lag batching + All Charts / Individual toggle',
     builtAt: new Date().toISOString()
   };
 

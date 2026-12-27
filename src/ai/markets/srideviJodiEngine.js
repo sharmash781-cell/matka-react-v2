@@ -1122,9 +1122,36 @@ export const createSrideviJodiEngine = ({ history, jMeta, jGridIdx, maxRow, cols
     };
   };
 
+  const snapshotCausal = () => {
+    const src = emaRaw || finalBuf;
+    const out = new Array(100);
+    let outSum = 0;
+    for (let j = 0; j < 100; j++) {
+      const v = src[j] > 0 ? src[j] : 0;
+      out[j] = v;
+      outSum += v;
+    }
+    if (outSum > 0) {
+      const inv = 1 / outSum;
+      for (let j = 0; j < 100; j++) out[j] *= inv;
+    }
+    fPTBuf.fill(0);
+    for (let j = 0; j < 100; j++) {
+      const o = (j / 10) | 0;
+      const c = j % 10;
+      fPTBuf[o + c >= 10 ? o + c - 10 : o + c] += out[j];
+    }
+    const [topPT1, topPT2] = getTop2Digits(fPTBuf);
+    return {
+      jodiProbs: out,
+      rankedIndices: buildTotalAlignedRanking(out, topPT1, topPT2)
+    };
+  };
+
   return {
     stepCausal,
     observe,
-    buildFinalJodiProbs
+    buildFinalJodiProbs,
+    snapshotCausal
   };
 };
