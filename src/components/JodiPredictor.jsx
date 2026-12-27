@@ -321,6 +321,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
   const colLabel = COL_HEADERS[Math.max(0, Math.min(COL_HEADERS.length - 1, (parseInt(targetCol, 10) || 1) - 1))];
   const audit = predictionResult?.recentAudit || null;
   const directAnyPass = audit?.anyDirect || 0;
+  const directAnyFail = Math.max(0, (audit?.n || 0) - directAnyPass);
   const directAnyPct = audit?.n ? Math.round((100 * directAnyPass) / audit.n) : 0;
 
   const staleStatus = useMemo(() => {
@@ -773,6 +774,96 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   {copied ? 'Copied!' : 'Copy All'}
                 </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 4-CARD CONDITION, PLUS/MINUS TOTAL & POSITION HEALTH STRIP */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {/* Condition (CN-C) */}
+            <div className="glass-panel p-3.5 rounded-2xl border border-indigo-500/35 bg-slate-950/60 space-y-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-indigo-300">Condition (CN-C)</span>
+                <span className="text-[9px] font-mono text-slate-400">Top 2</span>
+              </div>
+              <div className="space-y-1.5">
+                {(predictionResult.topConditionPairs || []).slice(0, 2).map((cp, idx) => (
+                  <div
+                    key={cp.condPair}
+                    className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border font-mono ${
+                      idx === 0 ? 'bg-indigo-950/55 border-indigo-400/55 text-indigo-100' : 'bg-slate-900/80 border-slate-800 text-slate-200'
+                    }`}
+                  >
+                    <span className="text-sm font-black">{cp.condPair}</span>
+                    <span className="text-[10px] text-amber-300 font-bold">{cp.jodis.join('/')}</span>
+                    <span className="text-[9px] text-slate-400">{cp.matchPct}%</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Plus Total (+T) */}
+            <div className="glass-panel p-3.5 rounded-2xl border border-emerald-500/30 bg-slate-950/60 space-y-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300">Plus Total (+T)</span>
+                <span className="text-[9px] font-mono text-slate-400">(O+C)%10</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(predictionResult.topPlusTotals || []).slice(0, 2).map((t, idx) => (
+                  <div
+                    key={`pt_${t.digit}`}
+                    className={`rounded-xl py-2 text-center border font-mono ${
+                      idx === 0 ? 'bg-emerald-950/55 border-emerald-400/55' : 'bg-slate-900/80 border-slate-800'
+                    }`}
+                  >
+                    <span className="block text-2xl font-black text-emerald-300 leading-none">{t.digit}</span>
+                    <span className="block text-[9px] text-slate-400 mt-1">{t.prob}%</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Minus Total (-T) */}
+            <div className="glass-panel p-3.5 rounded-2xl border border-rose-500/30 bg-slate-950/60 space-y-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-rose-300">Minus Total (-T)</span>
+                <span className="text-[9px] font-mono text-slate-400">Diff</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(predictionResult.topMinusTotals || []).slice(0, 2).map((t, idx) => (
+                  <div
+                    key={`mt_${t.digit}`}
+                    className={`rounded-xl py-2 text-center border font-mono ${
+                      idx === 0 ? 'bg-rose-950/55 border-rose-400/55' : 'bg-slate-900/80 border-slate-800'
+                    }`}
+                  >
+                    <span className="block text-2xl font-black text-rose-300 leading-none">{t.digit}</span>
+                    <span className="block text-[9px] text-slate-400 mt-1">{t.prob}%</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Position Health (Last 100 Draws) */}
+            <div className="glass-panel p-3.5 rounded-2xl border border-sky-500/35 bg-slate-950/60 space-y-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-sky-300">Position Health</span>
+                <span className="text-[9px] font-mono text-slate-400">Last {audit?.n || 0}</span>
+              </div>
+              <div className="space-y-1 font-mono text-[10px]">
+                <div className="bg-slate-900/85 border border-slate-800 rounded-lg px-2 py-1 flex items-center justify-between">
+                  <span className="text-slate-400">Strict-3:</span>
+                  <span className={`font-black ${directAnyPct >= 55 ? 'text-emerald-300' : directAnyPct >= 50 ? 'text-amber-300' : 'text-rose-300'}`}>
+                    {directAnyPct}% ({directAnyPass}P/{directAnyFail}F)
+                  </span>
+                </div>
+                <div className="bg-slate-900/85 border border-slate-800 rounded-lg px-2 py-1 flex items-center justify-between gap-1">
+                  <span className="text-emerald-300">O→O {audit?.openDirect || 0}/{audit?.openRev || 0}</span>
+                  <span className="text-blue-300">C→C {audit?.closeDirect || 0}/{audit?.closeRev || 0}</span>
+                </div>
+                <div className="text-[9px] text-slate-400 truncate text-center">
+                  Lead: <strong className="text-emerald-300">{predictionResult.hedgeWeights?.topOpenModel}</strong> / <strong className="text-blue-300">{predictionResult.hedgeWeights?.topCloseModel}</strong>
+                </div>
               </div>
             </div>
           </div>

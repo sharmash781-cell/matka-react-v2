@@ -85,7 +85,8 @@ const topKIndices = (probs, k) =>
 
 const top3Indices = (probs) => topKIndices(probs, 3);
 
-// Family-aware Pair+1 selector (alpha=0.7): keeps exact 2 Mains + 1 Cut while avoiding cold implied 4th cuts.
+// Selects the highest-probability 2-family triple: 1 Cut-Pair {f, f+5} + 1 Main digit outside that pair.
+// Guarantees Open/Close Top 3 NEVER show 3 unrelated digits.
 const selectPairPlusOne = (probs) => {
   let best = null;
   let bestSum = -1;
@@ -98,7 +99,7 @@ const selectPairPlusOne = (probs) => {
     const pairSum = probs[a] + probs[ac];
     for (let b = 0; b < 10; b++) {
       if (b === a || b === ac) continue;
-      const tot = pairSum + probs[b] + 0.7 * probs[cutDigit(b)];
+      const tot = pairSum + probs[b];
       if (tot > bestSum) {
         bestSum = tot;
         best = [a, ac, b];
