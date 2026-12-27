@@ -1,7 +1,7 @@
 {
-  "version": "2.4.1",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.1",
-  "checksum": "e249e3d03a83cf17b1b62a6de0eb05223c5e26fad9eabcc2f8f86ae605250e7b",
-  "notes": "Upgraded to 50/50 Blend (Dedicated Multi-L2 + 5-Model Hedge) verified on 12,500 draws + honest Signal Confidence badge (High/Normal/Weak), 2-Fam %, MaxF & Log-Loss; keeps 4 cards, 2M+1C & Live Open freeze",
-  "builtAt": "2026-12-27T09:57:57.959Z"
+  "version": "2.4.2",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.2",
+  "checksum": "967b63317f75785e03c7dae8104dc7fa042db6cc9e99c7aae0472b3f1d1c4185",
+  "notes": "Added self-weighted Mon(+Total)->Sat Close rule to SRIDEVI only (+6 Sat passes, zero regressions across 7 windows); keeps 50/50 Blend, Signal badge, 4 cards, 2M+1C & Live Open freeze",
+  "builtAt": "2026-12-27T10:54:54.912Z"
 }
