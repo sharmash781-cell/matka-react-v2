@@ -1,7 +1,7 @@
 {
-  "version": "2.4.0",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.0",
-  "checksum": "70f796d0925567d5f39d4edefbe91a6afcff378cccf5b90c793358ca33810cf6",
-  "notes": "Upgraded to 16 dedicated per-market Multi-L2 Open/Close prediction engines (plus isolated extra-chart engines); keeps 4 cards, 2M+1C & Live Open freeze",
-  "builtAt": "2026-12-27T06:00:01.385Z"
+  "version": "2.4.1",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.1",
+  "checksum": "e249e3d03a83cf17b1b62a6de0eb05223c5e26fad9eabcc2f8f86ae605250e7b",
+  "notes": "Upgraded to 50/50 Blend (Dedicated Multi-L2 + 5-Model Hedge) verified on 12,500 draws + honest Signal Confidence badge (High/Normal/Weak), 2-Fam %, MaxF & Log-Loss; keeps 4 cards, 2M+1C & Live Open freeze",
+  "builtAt": "2026-12-27T09:57:57.959Z"
 }
