@@ -1,19 +1,19 @@
 {
-  "syncedAt": "2026-12-26T20:28:45.692Z",
+  "syncedAt": "2026-12-27T11:09:23.556Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
       "rows": 455,
       "cols": 7,
-      "presetVersion": 4,
-      "updatedAt": "2026-12-26T09:56:54.190Z"
+      "presetVersion": 5,
+      "updatedAt": "2026-12-27T11:09:15.712Z"
     },
     "SRIDEVI (PANA)": {
       "file": "sridevi_pana_preset.json",
       "rows": 455,
       "cols": 7,
-      "presetVersion": 6,
-      "updatedAt": "2026-12-26T09:56:54.204Z"
+      "presetVersion": 7,
+      "updatedAt": "2026-12-27T11:09:15.725Z"
     },
     "TIME BAZAR": {
       "file": "time_bazar_preset.json",
@@ -96,8 +96,8 @@
       "file": "star_tara_morning_preset.json",
       "rows": 157,
       "cols": 7,
-      "presetVersion": 2,
-      "updatedAt": "2026-12-26T09:57:03.096Z"
+      "presetVersion": 3,
+      "updatedAt": "2026-12-27T11:09:22.171Z"
     },
     "NIGHT TIME BAZAAR": {
       "file": "night_time_bazaar_preset.json",
@@ -110,8 +110,8 @@
       "file": "public/extra_charts/karnataka_day.json",
       "rows": 317,
       "cols": 7,
-      "presetVersion": 2,
-      "updatedAt": "2026-12-26T11:06:13.771Z"
+      "presetVersion": 3,
+      "updatedAt": "2026-12-27T11:09:23.555Z"
     }
   }
 }

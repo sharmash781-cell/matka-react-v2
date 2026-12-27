@@ -2,10 +2,10 @@
   "name": "SRIDEVI (PANA)",
   "displayName": "SRIDEVI",
   "chartType": "pana",
-  "presetVersion": 6,
+  "presetVersion": 7,
   "rows": 455,
   "cols": 7,
-  "updatedAt": "2026-12-26T09:56:54.204Z",
+  "updatedAt": "2026-12-27T11:09:15.725Z",
   "dates": [
     "05-03-2018\nTo\n11-03-2018",
     "12-03-2018\nTo\n18-03-2018",
@@ -17294,9 +17294,9 @@
         "closePana": "357"
       },
       {
-        "openPana": "",
-        "val": "",
-        "closePana": ""
+        "openPana": "133",
+        "val": "71",
+        "closePana": "489"
       }
     ]
   ]
