@@ -1,7 +1,7 @@
 {
-  "version": "2.4.2",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.2",
-  "checksum": "1eea4c11c0ffd5e08790dff462b6665ad0d95eadb7d153c6923a8f74a9a9f905",
-  "notes": "Added self-weighted Mon(+Total)->Sat Close rule to SRIDEVI only (+6 Sat passes, zero regressions across 7 windows); keeps 50/50 Blend, Signal badge, 4 cards, 2M+1C & Live Open freeze",
-  "builtAt": "2026-12-27T11:09:50.615Z"
+  "version": "2.4.3",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.3",
+  "checksum": "93b54b1f5b6a630423ad64048b3bedbbfa36619776e4875c8225330d7d0b26ff",
+  "notes": "33x faster Testing Results (single-pass O(N) engine: 31 charts in ~1.2s, 0% prediction change), 6.8x faster Pana Testing, smooth zero-lag batching + All Charts / Individual toggle",
+  "builtAt": "2026-12-27T12:04:35.280Z"
 }
