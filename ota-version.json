@@ -1,7 +1,7 @@
 {
-  "version": "2.4.5",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.5",
-  "checksum": "d62c86e5bbe510a9e8ba0042c20ff4c58f521a768cd2c17585a158425fef94ea",
-  "notes": "Hotfix: fixed ReferenceError (selectedChartKey -> activeChartName) in JodiPredictor + made Digit-Sum (Top 2) digits big & bold below Top Totals",
-  "builtAt": "2026-12-28T06:56:46.447Z"
+  "version": "2.4.6",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.6",
+  "checksum": "e4b0bd99a14452215b2ed43d271d20a26b0da56be73b3125685776b7dd102acd",
+  "notes": "Pana v2 ML (6 Cut-Family diverse Panas, learned Cooldown/Hot regime, DP-Surge slot & Top Guessing Panas by Digit 4 SP + 2 DP) + ML PLAY/WATCH/SKIP Signal Quality & Best Markets Scanner + Live Sync fix",
+  "builtAt": "2026-12-28T09:34:48.041Z"
 }
