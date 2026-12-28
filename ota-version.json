@@ -1,7 +1,7 @@
 {
-  "version": "2.4.3",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.3",
-  "checksum": "070c7e5104ce65c9265e66f51dff8dab90c760606acd7e4662134ad11b7d0e47",
-  "notes": "33x faster Testing Results (single-pass O(N) engine: 31 charts in ~1.2s, 0% prediction change), 6.8x faster Pana Testing, smooth zero-lag batching + All Charts / Individual toggle",
-  "builtAt": "2026-12-27T17:25:11.144Z"
+  "version": "2.4.4",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.4",
+  "checksum": "05370178ee97c1cc036ab2f5671c2c7987f5a84da6ec5c03b507761de94d5bf0",
+  "notes": "Added separate app-only Digit-Sum (Top 2) card under Top Totals for SRIDEVI, TIME BAZAR & SRIDEVI NIGHT (Down/Up digits + formula, skips holidays, not in Telegram)",
+  "builtAt": "2026-12-28T06:50:42.218Z"
 }
