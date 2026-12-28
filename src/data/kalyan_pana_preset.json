@@ -2,10 +2,10 @@
   "name": "KALYAN (PANA)",
   "displayName": "KALYAN",
   "chartType": "pana",
-  "presetVersion": 6,
-  "rows": 720,
+  "presetVersion": 7,
+  "rows": 721,
   "cols": 6,
-  "updatedAt": "2026-12-26T16:23:02.308Z",
+  "updatedAt": "2026-12-28T13:03:48.923Z",
   "dates": [
     "31/12/2012\nTo\n5/01/2013",
     "7/01/2013\nTo\n12/01/2013",
@@ -726,7 +726,8 @@
     "30/11/2026\nTo\n05/12/2026",
     "07/12/2026\nTo\n12/12/2026",
     "14/12/2026\nTo\n19/12/2026",
-    "21/12/2026\nTo\n26/12/2026"
+    "21/12/2026\nTo\n26/12/2026",
+    "28/12/2026\nTo\n02/01/2027"
   ],
   "data": [
     [
@@ -23767,6 +23768,38 @@
         "openPana": "280",
         "val": "04",
         "closePana": "347"
+      }
+    ],
+    [
+      {
+        "openPana": "780",
+        "val": "56",
+        "closePana": "268"
+      },
+      {
+        "openPana": "",
+        "val": "",
+        "closePana": ""
+      },
+      {
+        "openPana": "",
+        "val": "",
+        "closePana": ""
+      },
+      {
+        "openPana": "",
+        "val": "",
+        "closePana": ""
+      },
+      {
+        "openPana": "",
+        "val": "",
+        "closePana": ""
+      },
+      {
+        "openPana": "",
+        "val": "",
+        "closePana": ""
       }
     ]
   ]
