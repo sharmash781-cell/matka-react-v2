@@ -37,6 +37,67 @@ import {
 
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 
+// App-only display card (NOT sent to Telegram, NOT affecting main engine predictions)
+const DIGIT_SUM_MARKETS = new Set(['SRIDEVI', 'TIME BAZAR', 'SRIDEVI NIGHT']);
+
+const computeDigitSumTop2 = (grid, cols, targetRowIdx, targetColIdx, chartName) => {
+  const rawKey = (chartName || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s*\(PANA\)$/i, '')
+    .replace(/\s+(?:PANA|PANEL)$/i, '')
+    .trim();
+  const normKey = rawKey === 'TIME BAZAAR' ? 'TIME BAZAR' : rawKey;
+  if (!DIGIT_SUM_MARKETS.has(normKey) || !Array.isArray(grid) || grid.length === 0) return null;
+
+  const safeCols = Math.max(1, Math.min(8, parseInt(cols, 10) || (grid[0]?.length || 7)));
+  const maxR = Math.min(grid.length - 1, Math.max(0, targetRowIdx));
+  let prevVal = '';
+  let prevRow = -1;
+  let prevCol = -1;
+
+  // Walk backwards strictly before (targetRowIdx, targetColIdx), skipping holidays/leaves (**) & blanks
+  for (let r = maxR; r >= 0; r--) {
+    const row = grid[r];
+    if (!Array.isArray(row)) continue;
+    const rowMaxC = Math.min(safeCols, row.length) - 1;
+    const startC = r === targetRowIdx ? Math.min(targetColIdx - 1, rowMaxC) : rowMaxC;
+    for (let c = startC; c >= 0; c--) {
+      const v = (row[c]?.val || '').toString().trim();
+      if (/^\d{2}$/.test(v)) {
+        prevVal = v;
+        prevRow = r;
+        prevCol = c;
+        break;
+      }
+    }
+    if (prevVal) break;
+  }
+  if (!prevVal) return null;
+
+  const num = parseInt(prevVal, 10);
+  const total = (Math.floor(num / 10) + (num % 10)) % 10;
+  const added = num + total;
+  const doubled = added * 2;
+  const digitSum = String(doubled)
+    .split('')
+    .reduce((sum, ch) => sum + parseInt(ch, 10), 0) % 10;
+  const down = (digitSum + 9) % 10;
+  const up = (digitSum + 1) % 10;
+
+  return {
+    prevVal,
+    prevRowDisplay: prevRow + 1,
+    prevDay: COL_HEADERS[prevCol] || `Col ${prevCol + 1}`,
+    total,
+    added,
+    doubled,
+    digitSum,
+    digits: [down, up],
+    formula: `${prevVal}+${total}=${added} → ${added}×2=${doubled} → sum ${digitSum}`
+  };
+};
+
 const isPanaChartEntry = (key, ch) => {
   if (ch?.chartType === 'pana' || /\b(PANA|PANEL)\b/i.test(key || '')) return true;
   return (
@@ -323,6 +384,13 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
   const directAnyPass = audit?.anyDirect || 0;
   const directAnyFail = Math.max(0, (audit?.n || 0) - directAnyPass);
   const directAnyPct = audit?.n ? Math.round((100 * directAnyPass) / audit.n) : 0;
+
+  const digitSumInfo = useMemo(() => {
+    if (!predictionResult || predictionResult.empty || !activeChart?.data) return null;
+    const tRowIdx = (predictionResult.targetRowDisplay || parseInt(targetRow, 10) || 1) - 1;
+    const tColIdx = (predictionResult.targetColDisplay || parseInt(targetCol, 10) || 1) - 1;
+    return computeDigitSumTop2(activeChart.data, maxCols, tRowIdx, tColIdx, selectedChartKey);
+  }, [predictionResult, activeChart?.data, maxCols, targetRow, targetCol, selectedChartKey]);
 
   const staleStatus = useMemo(() => {
     if (!activeChart?.data?.length) return { isBehind: false, istDayLabel: '' };
@@ -977,33 +1045,59 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
               </div>
             </div>
 
-            <div className="glass-panel p-4 rounded-2xl border border-amber-500/30 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">Top Totals (Top 2)</h3>
-                <span className="text-[9px] font-mono text-amber-300/90">(O+C)%10</span>
+            <div className="space-y-3">
+              <div className="glass-panel p-4 rounded-2xl border border-amber-500/30 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">Top Totals (Top 2)</h3>
+                  <span className="text-[9px] font-mono text-amber-300/90">(O+C)%10</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(predictionResult.topPlusTotals || []).slice(0, 2).map((item, idx) => (
+                    <div
+                      key={`tt_${item.digit}`}
+                      className={`rounded-xl py-2.5 text-center font-mono border ${
+                        idx === 0
+                          ? 'bg-amber-900/45 border-amber-400/60 shadow-md shadow-amber-950/40'
+                          : 'bg-amber-950/35 border-amber-500/30'
+                      }`}
+                    >
+                      <span className={`block text-2xl font-black leading-tight ${idx === 0 ? 'text-amber-200' : 'text-amber-300'}`}>{item.digit}</span>
+                      <span className="block text-[9px] text-slate-400 mt-0.5">{item.prob}%</span>
+                      <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[8px] font-black tracking-wide ${
+                        idx === 0
+                          ? 'bg-amber-500/20 text-amber-200 border border-amber-400/45'
+                          : 'bg-slate-900/90 text-amber-300/80 border border-amber-500/25'
+                      }`}>
+                        CUT {(item.digit + 5) % 10}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                {(predictionResult.topPlusTotals || []).slice(0, 2).map((item, idx) => (
-                  <div
-                    key={`tt_${item.digit}`}
-                    className={`rounded-xl py-2.5 text-center font-mono border ${
-                      idx === 0
-                        ? 'bg-amber-900/45 border-amber-400/60 shadow-md shadow-amber-950/40'
-                        : 'bg-amber-950/35 border-amber-500/30'
-                    }`}
-                  >
-                    <span className={`block text-2xl font-black leading-tight ${idx === 0 ? 'text-amber-200' : 'text-amber-300'}`}>{item.digit}</span>
-                    <span className="block text-[9px] text-slate-400 mt-0.5">{item.prob}%</span>
-                    <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[8px] font-black tracking-wide ${
-                      idx === 0
-                        ? 'bg-amber-500/20 text-amber-200 border border-amber-400/45'
-                        : 'bg-slate-900/90 text-amber-300/80 border border-amber-500/25'
-                    }`}>
-                      CUT {(item.digit + 5) % 10}
+
+              {digitSumInfo && (
+                <div className="glass-panel p-3.5 rounded-2xl border border-cyan-500/35 bg-slate-950/60 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-cyan-300">Digit-Sum (Top 2)</h3>
+                    <span className="text-[9px] font-mono text-cyan-200/80">
+                      Wk#{digitSumInfo.prevRowDisplay} {digitSumInfo.prevDay}: {digitSumInfo.prevVal}
                     </span>
                   </div>
-                ))}
-              </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {digitSumInfo.digits.map((digit) => (
+                      <div
+                        key={`ds_${digit}`}
+                        className="rounded-xl py-2 text-center font-mono border bg-cyan-950/40 border-cyan-400/45"
+                      >
+                        <span className="block text-2xl font-black leading-tight text-cyan-200">{digit}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[9px] font-mono text-slate-400 text-center truncate">
+                    {digitSumInfo.formula}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 
