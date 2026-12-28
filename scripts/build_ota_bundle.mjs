@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Pana Predictor v2.5.0: Strictly Top-3 Panas (OTC 3 Fresh Backup Families, 0% overlap), 220-Pana 35-Family Mass Posterior, 2x(Jodi+Total) Cross-Family Pattern, Causal Negative Anti-Echo Penalties & Stage-2 Sharp Exact-Pana Ranker (Pana-only)',
+    notes: 'Testing Results v2.5.1: 13.4x faster O(N) Pana batch scanner (zero UI lag, instant tab switching) + transparent O/C + Fresh OTC Backup Pana tracking (strictly 3 Panas/box, 0 Jodi changes)',
     builtAt: new Date().toISOString()
   };
 

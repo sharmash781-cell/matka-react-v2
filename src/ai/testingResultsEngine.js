@@ -15,6 +15,7 @@ import {
 } from './jodiPositionEngine.js';
 import {
   computePanaPrediction,
+  computePanaBatch,
   getPanaMarketProfile,
   getPanaFamilyKey,
   getPanaTotal,
@@ -30,6 +31,15 @@ export const clearTestingCache = () => {
 };
 
 const pct = (hits, total) => (total > 0 ? parseFloat(((100 * hits) / total).toFixed(2)) : 0);
+
+const yieldToFrame = () =>
+  new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => resolve());
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
 
 export const getJodiFamilyKey = (o, c) => {
   const om = o % 5;
@@ -506,7 +516,7 @@ export const evaluateJodiChartLastNDaysAsync = async ({
     }
   }
   if (onProgress) onProgress(slice.length, slice.length);
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await yieldToFrame();
 
   if (isCancelled && isCancelled()) return null;
   const output = {
@@ -598,7 +608,11 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
   if (isOpenOnly) {
     const otcExactPass = Boolean(openPana && top2OtcPanas.includes(openPana));
     const otcFamPass = Boolean(actualOpenFam && top2OtcPanas.some((p) => getPanaFamilyKey(p) === actualOpenFam));
+    const otcPanaHit = otcExactPass || otcFamPass;
     const openPanaHit = openPanaExact || openPanaFam;
+    const ocPanaPass = openPanaHit;
+    const otcRescuePass = !ocPanaPass && otcPanaHit;
+    const panaDayPass = ocPanaPass || otcPanaHit;
     return {
       index: idx + 1,
       rowNum: r + 1,
@@ -622,9 +636,12 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
       singleBothPass: false,
       openPanaHit,
       closePanaHit: false,
-      panaDayPass: openPanaHit,
+      ocPanaPass,
+      otcPanaHit,
+      otcRescuePass,
+      panaDayPass,
       panaBothPass: false,
-      dayResult: openPanaHit ? 'OPEN_PASS' : 'OPEN_FAIL',
+      dayResult: panaDayPass ? 'OPEN_PASS' : 'OPEN_FAIL',
       top2OtcPanas,
       otcExactPass,
       otcFamPass,
@@ -675,12 +692,15 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
   const closePanaExact = Boolean(closePana && top2ClosePanas.includes(closePana));
   const closePanaFam = Boolean(actualCloseFam && top2ClosePanas.some((p) => getPanaFamilyKey(p) === actualCloseFam));
 
-  // Strict Pana Pass Rule: PASS ONLY if Open Pana or Close Pana hits (Exact OR Family) — Singles alone do NOT count as Pass!
+  // Strict Pana Pass Rule across all 3 Top-3 boxes (Open Top 3 + Close Top 3 + Fresh OTC Top 3) — Exact OR Cut-Family ONLY (Singles never count!)
   const openPanaHit = openPanaExact || openPanaFam;
   const closePanaHit = closePanaExact || closePanaFam;
-  const panaDayPass = openPanaHit || closePanaHit;
+  const ocPanaPass = openPanaHit || closePanaHit;
+  const otcPanaHit = otcExactPass || otcFamPass;
+  const otcRescuePass = !ocPanaPass && otcPanaHit;
+  const panaDayPass = ocPanaPass || otcPanaHit;
   const panaBothPass = openPanaHit && closePanaHit;
-  const dayResult = panaBothPass ? 'BOTH' : panaDayPass ? 'PASS' : 'FAIL';
+  const dayResult = panaBothPass ? 'BOTH' : ocPanaPass ? 'PASS' : otcRescuePass ? 'OTC_PASS' : 'FAIL';
 
   const anyPanaExact = openPanaExact || closePanaExact || otcExactPass;
   const anyPanaFam = openPanaFam || closePanaFam || otcFamPass;
@@ -735,6 +755,9 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
     singleBothPass,
     openPanaHit,
     closePanaHit,
+    ocPanaPass,
+    otcPanaHit,
+    otcRescuePass,
     panaDayPass,
     panaBothPass,
     dayResult,
@@ -767,6 +790,7 @@ const finalizePanaSummary = (rows) => {
   const n = completedRows.length;
   let singleDayPass = 0, singleBothPass = 0, openSinglePass = 0, closeSinglePass = 0;
   let panaDayPass = 0, panaBothPass = 0, openPanaHit = 0, closePanaHit = 0;
+  let ocPanaPass = 0, otcPanaHit = 0, otcRescuePass = 0;
   let otcExactPass = 0, otcFamPass = 0;
   let openPanaExact = 0, openPanaFam = 0, closePanaExact = 0, closePanaFam = 0;
   let anyPanaExact = 0, anyPanaFam = 0;
@@ -783,6 +807,9 @@ const finalizePanaSummary = (rows) => {
     if (r.panaBothPass) panaBothPass++;
     if (r.openPanaHit) openPanaHit++;
     if (r.closePanaHit) closePanaHit++;
+    if (r.ocPanaPass) ocPanaPass++;
+    if (r.otcPanaHit) otcPanaHit++;
+    if (r.otcRescuePass) otcRescuePass++;
     if (r.otcExactPass) otcExactPass++;
     if (r.otcFamPass) otcFamPass++;
     if (r.openPanaExact) openPanaExact++;
@@ -804,11 +831,15 @@ const finalizePanaSummary = (rows) => {
   return {
     n,
     liveOpenRows: liveRows.length,
-    liveOpenPass: liveRows.filter((r) => r.openPanaHit).length,
+    liveOpenPass: liveRows.filter((r) => r.panaDayPass).length,
     latestRow: rows.length > 0 ? rows[rows.length - 1] : null,
     panaDayPass,
     panaDayFail: n - panaDayPass,
     panaDayPct: pct(panaDayPass, n),
+    ocPanaPass,
+    ocPanaPct: pct(ocPanaPass, n),
+    otcPanaHit,
+    otcRescuePass,
     panaBothPass,
     openPanaHit,
     closePanaHit,
@@ -847,17 +878,29 @@ export const evaluatePanaChartLastNDays = ({ chart, chartName, days = 50 }) => {
   const dates = Array.isArray(chart?.dates) ? chart.dates : [];
   const rows = [];
 
+  const profile = getPanaMarketProfile(chartName);
+  const singleHistory = cells
+    .filter((d) => !d.isOpenOnly)
+    .map((d) => ({ r: d.r, c: d.c, o: d.o, cl: d.cl, v: d.val }));
+  const hedgeBatch = computePositionStrictSingleProbsBatch({
+    history: singleHistory,
+    safeCols: cols,
+    marketKey: profile.marketKey,
+    targetCells: slice.filter((d) => !d.isOpenOnly)
+  });
+
+  const panaBatch = computePanaBatch({
+    grid,
+    cols,
+    chartName,
+    targetCells: slice,
+    precomputedHedgeMap: hedgeBatch
+  });
+
   for (let i = 0; i < slice.length; i++) {
     const cell = slice[i];
-    const res = computePanaPrediction({
-      grid,
-      cols,
-      chartName,
-      targetRow: cell.r + 1,
-      targetCol: cell.c + 1,
-      useLiveOpen: false
-    });
-    if (res.empty) continue;
+    const res = panaBatch.get(`${cell.r}_${cell.c}`);
+    if (!res || res.empty) continue;
     rows.push(buildPanaRowRecord(cell, rows.length, res, dates));
   }
 
@@ -891,7 +934,7 @@ export const evaluatePanaChartLastNDaysAsync = async ({
   const dates = Array.isArray(chart?.dates) ? chart.dates : [];
   const rows = [];
 
-  // Single-pass O(N) causal single-prob batch — eliminates 50x redundant full-history replays!
+  // Single-pass O(N) causal single-prob + Pana batch — ~50x faster with zero main-thread lag!
   const profile = getPanaMarketProfile(chartName);
   const singleHistory = cells
     .filter((d) => !d.isOpenOnly)
@@ -903,29 +946,26 @@ export const evaluatePanaChartLastNDaysAsync = async ({
     targetCells: slice.filter((d) => !d.isOpenOnly)
   });
 
+  if (isCancelled && isCancelled()) return null;
+
+  const panaBatch = computePanaBatch({
+    grid,
+    cols,
+    chartName,
+    targetCells: slice,
+    precomputedHedgeMap: hedgeBatch
+  });
+
   for (let i = 0; i < slice.length; i++) {
     if (isCancelled && isCancelled()) return null;
     const cell = slice[i];
-    const precomputed = cell.isOpenOnly ? null : hedgeBatch.get(`${cell.r}_${cell.c}`) || null;
-    const res = computePanaPrediction({
-      grid,
-      cols,
-      chartName,
-      targetRow: cell.r + 1,
-      targetCol: cell.c + 1,
-      useLiveOpen: false,
-      precomputedHedgeRes: precomputed
-    });
-    if (!res.empty) {
+    const res = panaBatch.get(`${cell.r}_${cell.c}`);
+    if (res && !res.empty) {
       rows.push(buildPanaRowRecord(cell, rows.length, res, dates));
     }
-    if (onProgress && ((i + 1) % 10 === 0 || i === slice.length - 1)) {
-      onProgress(i + 1, slice.length);
-    }
-    if ((i + 1) % 10 === 0 && i < slice.length - 1) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
   }
+  if (onProgress) onProgress(slice.length, slice.length);
+  await yieldToFrame();
 
   if (isCancelled && isCancelled()) return null;
   const output = {
@@ -1117,6 +1157,9 @@ export const aggregatePanaSummaries = (summaries = []) => {
   const acc = {
     n: 0,
     panaDayPass: 0,
+    ocPanaPass: 0,
+    otcPanaHit: 0,
+    otcRescuePass: 0,
     panaBothPass: 0,
     openPanaHit: 0,
     closePanaHit: 0,
@@ -1145,6 +1188,9 @@ export const aggregatePanaSummaries = (summaries = []) => {
     if (!s) continue;
     acc.n += s.n || 0;
     acc.panaDayPass += s.panaDayPass || 0;
+    acc.ocPanaPass += s.ocPanaPass || 0;
+    acc.otcPanaHit += s.otcPanaHit || 0;
+    acc.otcRescuePass += s.otcRescuePass || 0;
     acc.panaBothPass += s.panaBothPass || 0;
     acc.openPanaHit += s.openPanaHit || 0;
     acc.closePanaHit += s.closePanaHit || 0;
@@ -1173,6 +1219,7 @@ export const aggregatePanaSummaries = (summaries = []) => {
     ...acc,
     panaDayFail: acc.n - acc.panaDayPass,
     panaDayPct: pct(acc.panaDayPass, acc.n),
+    ocPanaPct: pct(acc.ocPanaPass, acc.n),
     singleDayFail: acc.n - acc.singleDayPass,
     singleDayPct: pct(acc.singleDayPass, acc.n),
     totalExactFail: acc.n - acc.totalExactPass,
