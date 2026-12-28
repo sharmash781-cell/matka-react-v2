@@ -2,10 +2,10 @@
   "name": "SRIDEVI NIGHT (PANA)",
   "displayName": "SRIDEVI NIGHT",
   "chartType": "pana",
-  "presetVersion": 1,
-  "rows": 222,
+  "presetVersion": 2,
+  "rows": 223,
   "cols": 7,
-  "updatedAt": "2026-12-28T09:31:18.764Z",
+  "updatedAt": "2026-12-28T23:22:15.182Z",
   "dates": [
     "26/09/2022\nTo\n02/10/2022",
     "03/10/2022\nTo\n09/10/2022",
@@ -228,7 +228,8 @@
     "30/11/2026\nTo\n06/12/2026",
     "07/12/2026\nTo\n13/12/2026",
     "14/12/2026\nTo\n20/12/2026",
-    "21/12/2026\nTo\n27/12/2026"
+    "21/12/2026\nTo\n27/12/2026",
+    "28/12/2026\nTo\n03/01/2027"
   ],
   "data": [
     [
@@ -8443,6 +8444,43 @@
         "openPana": "150",
         "val": "60",
         "closePana": "136"
+      }
+    ],
+    [
+      {
+        "openPana": "220",
+        "val": "43",
+        "closePana": "599"
+      },
+      {
+        "openPana": "",
+        "val": "",
+        "closePana": ""
+      },
+      {
+        "openPana": "",
+        "val": "",
+        "closePana": ""
+      },
+      {
+        "openPana": "",
+        "val": "",
+        "closePana": ""
+      },
+      {
+        "openPana": "",
+        "val": "",
+        "closePana": ""
+      },
+      {
+        "openPana": "",
+        "val": "",
+        "closePana": ""
+      },
+      {
+        "openPana": "",
+        "val": "",
+        "closePana": ""
       }
     ]
   ]
