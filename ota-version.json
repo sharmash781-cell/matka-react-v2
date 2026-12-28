@@ -1,7 +1,7 @@
 {
   "version": "2.5.1",
   "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.5.1",
-  "checksum": "d4c7b520c95195b4d94c61450b046e1f1d71929347e182d534b913d422950e55",
+  "checksum": "9d3bd80496d620c56d0330bd2ae010da56cd7f447657d83655d9436386df7b64",
   "notes": "Testing Results v2.5.1: 13.4x faster O(N) Pana batch scanner (zero UI lag, instant tab switching) + transparent O/C + Fresh OTC Backup Pana tracking (strictly 3 Panas/box, 0 Jodi changes)",
-  "builtAt": "2026-12-28T16:17:50.514Z"
+  "builtAt": "2026-12-28T23:22:44.422Z"
 }
