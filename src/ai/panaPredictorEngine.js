@@ -792,6 +792,73 @@ export const computePanaPrediction = ({
   const lastCell = history[nHist - 1];
   const prev2Cell = nHist > 1 ? history[nHist - 2] : null;
 
+  // --- User Diagonal D3 (3rd / Last Pana Digit) Self-Weighted Pattern (strictly causal) ---
+  // Tracks ↘ (r-2,c-2) & (r-1,c-1) -> (r,c), with ↙ (r-2,c+2) & (r-1,c+1) fallback on Mon/Tue.
+  // Shrunk strictly against exact D3 sorting marginals so zero noise is forced when a market is at chance!
+  const histByRC = new Map();
+  const oD3Marg = new Float64Array(10);
+  const cD3Marg = new Float64Array(10);
+  let oD3Tot = 0, cD3Tot = 0;
+  for (let i = 0; i < nHist; i++) {
+    const cur = history[i];
+    histByRC.set(`${cur.r}_${cur.c}`, cur);
+    if (cur.openPana) { oD3Marg[parseInt(cur.openPana[2], 10)]++; oD3Tot++; }
+    if (cur.closePana) { cD3Marg[parseInt(cur.closePana[2], 10)]++; cD3Tot++; }
+  }
+  const oD3P = Array.from(oD3Marg, (x) => (oD3Tot > 0 ? x / oD3Tot : 0.1));
+  const cD3P = Array.from(cD3Marg, (x) => (cD3Tot > 0 ? x / cD3Tot : 0.1));
+
+  let diagOExH = 0, diagOExE = 0, diagON = 0;
+  let diagCExH = 0, diagCExE = 0, diagCN = 0;
+  const diagStart = Math.max(0, nHist - 1500);
+  for (let i = diagStart; i < nHist; i++) {
+    const cur = history[i];
+    const p1 = histByRC.get(`${cur.r - 1}_${cur.c - 1}`);
+    const p2 = histByRC.get(`${cur.r - 2}_${cur.c - 2}`);
+    if (!p1 || !p2) continue;
+    if (cur.openPana && p1.openPana && p2.openPana) {
+      const d1 = parseInt(p2.openPana[2], 10), d2 = parseInt(p1.openPana[2], 10), t = parseInt(cur.openPana[2], 10);
+      const pExp = d1 === d2 ? oD3P[d1] : (oD3P[d1] + oD3P[d2]);
+      diagOExE += pExp; diagON++;
+      if (t === d1 || t === d2) diagOExH++;
+    }
+    if (cur.closePana && p1.closePana && p2.closePana) {
+      const d1 = parseInt(p2.closePana[2], 10), d2 = parseInt(p1.closePana[2], 10), t = parseInt(cur.closePana[2], 10);
+      const pExp = d1 === d2 ? cD3P[d1] : (cD3P[d1] + cD3P[d2]);
+      diagCExE += pExp; diagCN++;
+      if (t === d1 || t === d2) diagCExH++;
+    }
+  }
+  const diagOExLift = clamp((diagOExH + 22) / (diagOExE + 22), 0.96, 1.08);
+  const diagCExLift = clamp((diagCExH + 22) / (diagCExE + 22), 0.96, 1.08);
+
+  const pickTargetDiag = (side) => {
+    const keyP = side === 'open' ? 'openPana' : 'closePana';
+    const tryDir = (dc, dirSymbol, dirLabel) => {
+      const p2 = histByRC.get(`${targetRowIdx - 2}_${targetColIdx - 2 * dc}`);
+      const p1 = histByRC.get(`${targetRowIdx - 1}_${targetColIdx - dc}`);
+      if (!p2 || !p1 || !p2[keyP] || !p1[keyP]) return null;
+      const d1 = parseInt(p2[keyP][2], 10);
+      const d2 = parseInt(p1[keyP][2], 10);
+      const digits = d1 === d2 ? [d1] : [d1, d2];
+      const cutDigits = Array.from(new Set(digits.map((d) => cutDigit(d)).filter((cd) => !digits.includes(cd))));
+      return {
+        dir: dirSymbol,
+        dirLabel,
+        src2: { rowNum: p2.r + 1, day: COL_HEADERS[p2.c] || `C${p2.c + 1}`, pana: p2[keyP], d3: d1 },
+        src1: { rowNum: p1.r + 1, day: COL_HEADERS[p1.c] || `C${p1.c + 1}`, pana: p1[keyP], d3: d2 },
+        digits,
+        cutDigits,
+        allDigits: [...digits, ...cutDigits]
+      };
+    };
+    return tryDir(1, '↘', 'Right-Cross') || tryDir(-1, '↙', 'Left-Cross');
+  };
+  const diagOpenTarget = pickTargetDiag('open');
+  const diagCloseTarget = pickTargetDiag('close');
+  const diagOpenDigitSet = new Set(diagOpenTarget ? diagOpenTarget.digits : []);
+  const diagCloseDigitSet = new Set(diagCloseTarget ? diagCloseTarget.digits : []);
+
   // Recent hit sets from the last 1..14 historical draws before target
   const hit13 = new Set();
   const hit47 = new Set();
@@ -988,9 +1055,18 @@ export const computePanaPrediction = ({
     else if (gapC >= 85 && spCoolC < 0.96) regMultC = 1.0 + (1.0 - spCoolC) * 0.45;
 
     const d2O = lastCell.openPana && pana[1] === lastCell.openPana[1] ? d2RepMult : 1.0;
+    const d3O = diagOpenDigitSet.size > 0 && diagOpenDigitSet.has(parseInt(pana[2], 10)) ? diagOExLift : 1.0;
+    const d3C = diagCloseDigitSet.size > 0 && diagCloseDigitSet.has(parseInt(pana[2], 10)) ? diagCExLift : 1.0;
 
-    openPanaRaw[idx] = Math.max(1e-9, empOpen * Math.pow(oAnkScale, 0.92) * cMult * fMult * regMultO * d2O);
-    closePanaRaw[idx] = Math.max(1e-9, empClose * Math.pow(cAnkScale, 0.92) * cMult * fMult * regMultC);
+    openPanaRaw[idx] = Math.max(1e-9, empOpen * Math.pow(oAnkScale, 0.92) * cMult * fMult * regMultO * d2O * d3O);
+    closePanaRaw[idx] = Math.max(1e-9, empClose * Math.pow(cAnkScale, 0.92) * cMult * fMult * regMultC * d3C);
+
+    if (d3O > 1.01) {
+      addReason(openPanaReasons, pana, `Diagonal ${diagOpenTarget.dir} D3=${pana[2]} lift (×${d3O.toFixed(2)})`, (d3O - 1) * 40);
+    }
+    if (d3C > 1.01) {
+      addReason(closePanaReasons, pana, `Diagonal ${diagCloseTarget.dir} D3=${pana[2]} lift (×${d3C.toFixed(2)})`, (d3C - 1) * 40);
+    }
 
     if (regMultO > 1.04) {
       addReason(openPanaReasons, pana, gapO >= 85 ? `Dormant ${gapO}d cooldown lift (×${regMultO.toFixed(2)})` : `Hot-recency lift (×${regMultO.toFixed(2)})`, (regMultO - 1) * 35);
@@ -1282,6 +1358,47 @@ export const computePanaPrediction = ({
     d2RepMult: parseFloat(d2RepMult.toFixed(2)),
     dpSurgeOpen,
     dpSurgeClose
+  };
+
+  // Enrich Diagonal D3 info with today's top ML-ranked Panas matching exact & cut D3 digits
+  const enrichDiagSide = (targetInfo, rankedIdx, probsArr, hits, exp, nCnt, liftVal) => {
+    if (!targetInfo) return null;
+    const exSet = new Set(targetInfo.digits);
+    const cutSet = new Set(targetInfo.cutDigits);
+    const topExactPanas = [];
+    const topCutPanas = [];
+    const usedExFam = new Set();
+    for (let i = 0; i < rankedIdx.length && topExactPanas.length < 4; i++) {
+      const p = ALL_220_PANAS[rankedIdx[i]];
+      const meta = PANA_META[p];
+      if (exSet.has(parseInt(p[2], 10)) && !usedExFam.has(meta.familyKey)) {
+        usedExFam.add(meta.familyKey);
+        topExactPanas.push({ pana: p, total: meta.total, type: meta.type, d3: parseInt(p[2], 10), familyKey: meta.familyKey, prob: parseFloat((probsArr[rankedIdx[i]] * 100).toFixed(2)) });
+      }
+    }
+    const usedCutFam = new Set();
+    for (let i = 0; i < rankedIdx.length && topCutPanas.length < 2; i++) {
+      const p = ALL_220_PANAS[rankedIdx[i]];
+      const meta = PANA_META[p];
+      if (cutSet.has(parseInt(p[2], 10)) && !usedCutFam.has(meta.familyKey)) {
+        usedCutFam.add(meta.familyKey);
+        topCutPanas.push({ pana: p, total: meta.total, type: meta.type, d3: parseInt(p[2], 10), familyKey: meta.familyKey, prob: parseFloat((probsArr[rankedIdx[i]] * 100).toFixed(2)) });
+      }
+    }
+    return {
+      ...targetInfo,
+      topExactPanas,
+      topCutPanas,
+      actualRatePct: nCnt > 0 ? parseFloat(((100 * hits) / nCnt).toFixed(1)) : 0,
+      chanceRatePct: nCnt > 0 ? parseFloat(((100 * exp) / nCnt).toFixed(1)) : 32.0,
+      sampleN: nCnt,
+      lift: parseFloat(liftVal.toFixed(3))
+    };
+  };
+
+  const diagonalD3Info = {
+    open: enrichDiagSide(diagOpenTarget, rankedOpenIndices, openPanaProbs, diagOExH, diagOExE, diagON, diagOExLift),
+    close: enrichDiagSide(diagCloseTarget, rankedCloseIndices, closePanaProbs, diagCExH, diagCExE, diagCN, diagCExLift)
   };
 
   // --- 1. TOP 4 OTC PANAS (Open OR Close, Cut-Family-Diverse with Same-Day Guard) ---
@@ -1685,6 +1802,7 @@ export const computePanaPrediction = ({
     topConditionPairs,
     typeForecast,
     panaRegimeInfo,
+    diagonalD3Info,
     topGuessingByDigit,
     recentAudit,
     hedgeWeights,

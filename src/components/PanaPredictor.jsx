@@ -889,19 +889,19 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
             </div>
           )}
 
-          {/* TOP 2 PANAS (OPEN OR CLOSE) */}
+          {/* TOP 4 OTC PANAS (OPEN OR CLOSE — 4 DISTINCT CUT-FAMILIES) */}
           <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-amber-500/35 space-y-3">
             <div className="flex justify-between items-center flex-wrap gap-2">
               <h3 className="text-sm font-black uppercase tracking-wider text-amber-300 flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-400" /> Top 2 Panas (Open or Close)
+                <Trophy className="w-4 h-4 text-amber-400" /> Top 4 Panas (Open or Close • 4 Families)
               </h3>
               <span className="text-[10px] text-slate-400 font-mono">
                 Combined Open + Close rank
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              {predictionResult.top4OTCPanas.slice(0, 2).map((item, idx) => {
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {predictionResult.top4OTCPanas.slice(0, 4).map((item, idx) => {
                 const famKey = `otc_${item.pana}`;
                 const showFam = !!openFamilyCard[famKey];
                 return (
@@ -1088,6 +1088,92 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
               </div>
             </div>
           </div>
+
+          {/* DIAGONAL D3 (LAST PANA DIGIT ↘ / ↙) TRACKER CARD */}
+          {(predictionResult.diagonalD3Info?.open || predictionResult.diagonalD3Info?.close) && (
+            <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-fuchsia-500/35 bg-gradient-to-br from-slate-950/90 via-slate-900/90 to-fuchsia-950/25 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black uppercase tracking-wider text-fuchsia-300 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-fuchsia-400" /> Diagonal Last-Digit (D3 ↘ / ↙) Pattern
+                  </h3>
+                  <p className="text-[10px] font-mono text-slate-400 mt-0.5">
+                    3rd (bottom) digit carried from the 2 previous diagonal Panas (self-weighted against natural 0/9/8 sorting odds)
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {[
+                  { key: 'open', label: 'Open Diagonal D3', color: 'emerald', info: predictionResult.diagonalD3Info.open },
+                  { key: 'close', label: 'Close Diagonal D3', color: 'blue', info: predictionResult.diagonalD3Info.close }
+                ].map(({ key, label, color, info }) => {
+                  if (!info) return null;
+                  const accentBorder = color === 'emerald' ? 'border-emerald-500/35' : 'border-blue-500/35';
+                  const accentText = color === 'emerald' ? 'text-emerald-300' : 'text-blue-300';
+                  const accentBg = color === 'emerald' ? 'bg-emerald-950/45 border-emerald-400/55 text-emerald-200' : 'bg-blue-950/45 border-blue-400/55 text-blue-200';
+                  return (
+                    <div key={`diag_${key}`} className={`bg-slate-950/75 border ${accentBorder} rounded-2xl p-3 space-y-2.5`}>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className={`text-[11px] font-black uppercase tracking-wider ${accentText}`}>
+                          {info.dir} {label} ({info.dirLabel})
+                        </span>
+                        <span className="text-[9px] font-mono text-slate-400">
+                          Hist: <strong className="text-slate-200">{info.actualRatePct}%</strong> vs {info.chanceRatePct}% sort · ×{info.lift}
+                        </span>
+                      </div>
+
+                      {/* Source Diagonal Panas -> Target D3 Digits */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/85 border border-slate-800 rounded-xl px-2.5 py-2 font-mono text-[10px]">
+                        <div className="flex flex-wrap items-center gap-1.5 text-slate-300">
+                          <span>W{info.src2.rowNum}·{info.src2.day} <strong className="text-white">{info.src2.pana.slice(0, 2)}<span className="text-fuchsia-300 underline">{info.src2.d3}</span></strong></span>
+                          <span className="text-slate-500">{info.dir}</span>
+                          <span>W{info.src1.rowNum}·{info.src1.day} <strong className="text-white">{info.src1.pana.slice(0, 2)}<span className="text-fuchsia-300 underline">{info.src1.d3}</span></strong></span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[9px] text-slate-400">D3:</span>
+                          {info.digits.map((d) => (
+                            <span key={`dd_${key}_${d}`} className={`px-2 py-0.5 rounded-lg border text-sm font-black ${accentBg}`}>
+                              {d}
+                            </span>
+                          ))}
+                          {info.cutDigits.length > 0 && (
+                            <span className="text-[9px] text-amber-300/90 ml-1">
+                              Cut: <strong>{info.cutDigits.join(', ')}</strong>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Top ML-Ranked Panas Ending in Exact D3 (+ Cut D3) */}
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                          <span className="text-[9px] text-slate-400 uppercase font-bold">Exact D3 Panas:</span>
+                          {info.topExactPanas.map((p) => (
+                            <span key={`de_${key}_${p.pana}`} className="px-2 py-0.5 rounded-lg bg-fuchsia-950/50 border border-fuchsia-400/45 text-white font-black">
+                              {p.pana.slice(0, 2)}<span className="text-fuchsia-300">{p.d3}</span>
+                              <span className="text-[8px] text-slate-400 ml-1">({p.total})</span>
+                            </span>
+                          ))}
+                        </div>
+                        {info.topCutPanas.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                            <span className="text-[9px] text-amber-300/80 uppercase font-bold">Cut D3 Panas:</span>
+                            {info.topCutPanas.map((p) => (
+                              <span key={`dc_${key}_${p.pana}`} className="px-2 py-0.5 rounded-lg bg-amber-950/35 border border-amber-500/35 text-amber-100 font-bold">
+                                {p.pana.slice(0, 2)}<span className="text-amber-300">{p.d3}</span>
+                                <span className="text-[8px] text-slate-400 ml-1">({p.total})</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* TOP GUESSING PANAS BY DIGIT (INTERACTIVE 4 SP + 2 DP SHORTLIST) */}
           {Array.isArray(predictionResult.topGuessingByDigit) && predictionResult.topGuessingByDigit.length === 10 && (() => {

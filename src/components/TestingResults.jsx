@@ -113,7 +113,12 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
   }, [isActive, selectedChartKey, registerBackHandler, unregisterBackHandler]);
   const [cellCheckResult, setCellCheckResult] = useState(null);
 
-  const activeKeys = mode === 'pana' ? panaKeys : jodiKeys;
+  const panaKeySet = useMemo(() => new Set(panaKeys), [panaKeys]);
+  const allCombinedKeys = useMemo(() => [...jodiKeys, ...panaKeys], [jodiKeys, panaKeys]);
+  const activeKeys = mode === 'all' ? allCombinedKeys : mode === 'pana' ? panaKeys : jodiKeys;
+  const selectedMode = selectedChartKey
+    ? (panaKeySet.has(selectedChartKey) ? 'pana' : 'jodi')
+    : (mode === 'pana' ? 'pana' : 'jodi');
 
   useEffect(() => {
     const nextMode = initialMode === 'pana' && panaKeys.length > 0 ? 'pana' : 'jodi';
@@ -159,8 +164,9 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
         const ch = charts[key];
         const disp = getChartDisplayName(key, ch);
 
+        const isKeyPana = mode === 'pana' || (mode === 'all' && panaKeySet.has(key));
         const res =
-          mode === 'pana'
+          isKeyPana
             ? await evaluatePanaChartLastNDaysAsync({
                 chart: ch,
                 chartName: key,
@@ -240,13 +246,24 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
     setRefreshTick((t) => t + 1);
   };
 
-  const modeSummaries = useMemo(
-    () => activeKeys.map((k) => resultsMap[k]?.summary).filter(Boolean),
-    [activeKeys, resultsMap]
+  const jodiSummaries = useMemo(
+    () => jodiKeys.map((k) => (resultsMap[k]?.mode === 'jodi' ? resultsMap[k].summary : null)).filter(Boolean),
+    [jodiKeys, resultsMap]
+  );
+  const panaSummaries = useMemo(
+    () => panaKeys.map((k) => (resultsMap[k]?.mode === 'pana' ? resultsMap[k].summary : null)).filter(Boolean),
+    [panaKeys, resultsMap]
   );
 
-  const aggJodi = useMemo(() => aggregateJodiSummaries(mode === 'jodi' ? modeSummaries : []), [mode, modeSummaries]);
-  const aggPana = useMemo(() => aggregatePanaSummaries(mode === 'pana' ? modeSummaries : []), [mode, modeSummaries]);
+  const aggJodi = useMemo(() => aggregateJodiSummaries(mode !== 'pana' ? jodiSummaries : []), [mode, jodiSummaries]);
+  const aggPana = useMemo(() => aggregatePanaSummaries(mode !== 'jodi' ? panaSummaries : []), [mode, panaSummaries]);
+  const aggCombined = useMemo(() => {
+    const totalN = (aggJodi.n || 0) + (aggPana.n || 0);
+    const totalPass = (aggJodi.dayPass || 0) + (aggPana.panaDayPass || 0);
+    const totalFail = totalN - totalPass;
+    const totalPct = totalN > 0 ? parseFloat(((100 * totalPass) / totalN).toFixed(2)) : 0;
+    return { totalN, totalPass, totalFail, totalPct };
+  }, [aggJodi, aggPana]);
 
   const selectedResult = selectedChartKey ? resultsMap[selectedChartKey] || null : null;
   const selectedChart = selectedChartKey ? charts[selectedChartKey] || null : null;
@@ -264,7 +281,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
         evaluateSingleCell({
           chart: selectedChart,
           chartName: selectedChartKey,
-          mode,
+          mode: selectedMode,
           rowNum: lastEditedCell.rowNum,
           colNum: lastEditedCell.colNum,
           customAIPatterns
@@ -277,7 +294,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
     } else {
       setCellCheckResult(null);
     }
-  }, [selectedChartKey, selectedChart, mode, customAIPatterns, lastEditedCell, selectedResult?.summary?.latestRow?.rowNum, selectedResult?.summary?.latestRow?.colNum]);
+  }, [selectedChartKey, selectedChart, selectedMode, customAIPatterns, lastEditedCell, selectedResult?.summary?.latestRow?.rowNum, selectedResult?.summary?.latestRow?.colNum]);
 
   const handleRunCellCheck = (e) => {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
@@ -286,7 +303,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
       evaluateSingleCell({
         chart: selectedChart,
         chartName: selectedChartKey,
-        mode,
+        mode: selectedMode,
         rowNum: cellCheckRow,
         colNum: cellCheckCol,
         customAIPatterns
@@ -298,7 +315,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
     if (!selectedResult) return [];
     const base = selectedResult.rows.filter((r) => {
       if (rowFilter === 'ALL') return true;
-      if (mode === 'jodi') {
+      if (selectedMode === 'jodi') {
         if (rowFilter === 'DAY_PASS') return r.dayPass;
         if (rowFilter === 'DAY_FAIL') return !r.dayPass;
         if (rowFilter === 'BOTH') return r.dayBoth;
@@ -309,11 +326,11 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
         if (rowFilter === 'ML_PLAY') return r.mlGrade === 'PLAY';
         if (rowFilter === 'ML_SKIP') return r.mlGrade === 'SKIP';
       } else {
-        if (rowFilter === 'DAY_PASS') return r.singleDayPass;
-        if (rowFilter === 'DAY_FAIL') return !r.singleDayPass;
-        if (rowFilter === 'BOTH') return r.singleBothPass;
-        if (rowFilter === 'OPEN_HIT') return r.openSinglePass;
-        if (rowFilter === 'CLOSE_HIT') return r.closeSinglePass;
+        if (rowFilter === 'DAY_PASS') return r.panaDayPass;
+        if (rowFilter === 'DAY_FAIL') return !r.panaDayPass;
+        if (rowFilter === 'BOTH') return r.panaBothPass;
+        if (rowFilter === 'OPEN_HIT') return r.openPanaHit;
+        if (rowFilter === 'CLOSE_HIT') return r.closePanaHit;
         if (rowFilter === 'TOTAL_HIT') return r.totalPassWithCut;
         if (rowFilter === 'PANA_HIT') return r.anyPanaExact || r.anyPanaFam;
         if (rowFilter === 'JODI_HIT') return r.bracketExactPass;
@@ -321,13 +338,12 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
       return true;
     });
     return latestFirst ? [...base].reverse() : base;
-  }, [selectedResult, rowFilter, mode, latestFirst]);
+  }, [selectedResult, rowFilter, selectedMode, latestFirst]);
 
   const progressPct = progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0;
-  const activeJumpValid = initialChartKey && activeKeys.includes(initialChartKey);
 
   const filterPills =
-    mode === 'jodi'
+    selectedMode === 'jodi'
       ? [
           ['ALL', 'All'],
           ['DAY_PASS', 'Pass'],
@@ -372,19 +388,6 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            {!selectedChartKey && activeJumpValid && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRowFilter('ALL');
-                  setSelectedChartKey(initialChartKey);
-                }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-black border bg-slate-900 border-blue-500/45 text-blue-300 hover:bg-blue-500/15 hover:text-white transition active:scale-95"
-              >
-                <Target className="w-3.5 h-3.5" />
-                <span>Inspect {getChartDisplayName(initialChartKey, charts[initialChartKey])}</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={handleReTest}
@@ -426,6 +429,20 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
               <span>Pana Charts</span>
               <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${mode === 'pana' ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'}`}>
                 {panaKeys.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchMode('all')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition active:scale-95 ${
+                mode === 'all'
+                  ? 'bg-gradient-to-r from-amber-500 to-emerald-500 text-slate-950 shadow'
+                  : 'text-amber-300/90 hover:text-white'
+              }`}
+            >
+              <span>All (J+P)</span>
+              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${mode === 'all' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-amber-300'}`}>
+                {allCombinedKeys.length}
               </span>
             </button>
           </div>
@@ -497,7 +514,38 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
       {!selectedChartKey && (
         <div className="space-y-4 animate-fadeIn">
           {/* Aggregate KPI Cards */}
-          {mode === 'jodi' ? (
+          {mode === 'all' ? (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <KpiCard
+                label="Total All Charts (J+P)"
+                value={`${aggCombined.totalPass}P / ${aggCombined.totalFail}F`}
+                sub={`${aggCombined.totalPct}% across ${aggCombined.totalN} draws (${jodiKeys.length}J + ${panaKeys.length}P)`}
+                accent="border-amber-500/45"
+                valueClass={pctTone(aggCombined.totalPct, 55, 42)}
+              />
+              <KpiCard
+                label={`Jodi Charts (${jodiKeys.length})`}
+                value={`${aggJodi.dayPass}P / ${aggJodi.dayFail}F`}
+                sub={`${aggJodi.dayPassPct}% (2-Fam) • Both: ${aggJodi.dayBoth} • Jodi-3: ${aggJodi.jodiExactPass}`}
+                accent="border-emerald-500/35"
+                valueClass={pctTone(aggJodi.dayPassPct)}
+              />
+              <KpiCard
+                label={`Pana Charts (${panaKeys.length})`}
+                value={`${aggPana.panaDayPass}P / ${aggPana.panaDayFail}F`}
+                sub={`${aggPana.panaDayPct}% (O/C Pana Ex/Fam ONLY!) • Both: ${aggPana.panaBothPass}`}
+                accent="border-pink-500/35"
+                valueClass={pctTone(aggPana.panaDayPct, 15, 10)}
+              />
+              <KpiCard
+                label="ML PLAY Signal (Jodi)"
+                value={aggJodi.mlPlayTotal ? `${aggJodi.mlPlayPass}/${aggJodi.mlPlayTotal}` : '—'}
+                sub={aggJodi.mlPlayTotal ? `PLAY ${aggJodi.mlPlayPct}% • SP ${aggJodi.mlStrongPass}/${aggJodi.mlStrongTotal} • SKIP ✓ ${aggJodi.mlSkipAvoidedFail}` : 'Scanning...'}
+                accent="border-sky-500/35"
+                valueClass={pctTone(aggJodi.mlPlayPct)}
+              />
+            </div>
+          ) : mode === 'jodi' ? (
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
               <KpiCard
                 label="Days Passed (2-Fam)"
@@ -538,25 +586,25 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
           ) : (
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
               <KpiCard
-                label="Singles Day Pass"
-                value={`${aggPana.singleDayPass}P / ${aggPana.singleDayFail}F`}
-                sub={`${aggPana.singleDayPct}% • O: ${aggPana.openSinglePass} • C: ${aggPana.closeSinglePass} • Both: ${aggPana.singleBothPass}`}
-                accent="border-emerald-500/35"
-                valueClass={pctTone(aggPana.singleDayPct, 55, 45)}
+                label="Pana Day Pass (Ex/Fam)"
+                value={`${aggPana.panaDayPass}P / ${aggPana.panaDayFail}F`}
+                sub={`${aggPana.panaDayPct}% • O-Pana: ${aggPana.openPanaHit} • C-Pana: ${aggPana.closePanaHit} • Both: ${aggPana.panaBothPass}`}
+                accent="border-pink-500/40"
+                valueClass={pctTone(aggPana.panaDayPct, 15, 10)}
               />
               <KpiCard
-                label="Top-2 OTC Panas"
-                value={`${aggPana.otcExactPass} Ex`}
-                sub={`Family Hit: ${aggPana.otcFamPass}/${aggPana.n} • Any Exact: ${aggPana.anyPanaExact}`}
+                label="O/C Pana Exact & Fam"
+                value={`${aggPana.openPanaExact + aggPana.closePanaExact} Ex`}
+                sub={`O:${aggPana.openPanaExact}Ex/${aggPana.openPanaFam}Fm • C:${aggPana.closePanaExact}Ex/${aggPana.closePanaFam}Fm`}
                 accent="border-amber-500/35"
                 valueClass="text-amber-300"
               />
               <KpiCard
-                label="Open / Close Panas"
-                value={`${aggPana.openPanaExact} / ${aggPana.closePanaExact}`}
-                sub={`Fam O:${aggPana.openPanaFam} • Fam C:${aggPana.closePanaFam} • Any Fam:${aggPana.anyPanaFam}`}
-                accent="border-blue-500/30"
-                valueClass="text-blue-300"
+                label="Singles Info (Not Pass)"
+                value={`${aggPana.singleDayPass}/${aggPana.n}`}
+                sub={`${aggPana.singleDayPct}% • O:${aggPana.openSinglePass} • C:${aggPana.closeSinglePass} (info only)`}
+                accent="border-slate-600/50"
+                valueClass="text-slate-300"
               />
               <KpiCard
                 label="Top-2 +Totals"
@@ -576,7 +624,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
           )}
 
           {/* ML Signal Accuracy Overview Strip (All Jodi Charts) */}
-          {mode === 'jodi' && aggJodi.mlCheckedTotal > 0 && (
+          {mode !== 'pana' && aggJodi.mlCheckedTotal > 0 && (
             <div className="glass-panel px-4 py-2.5 rounded-2xl border border-emerald-500/30 bg-slate-950/75 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300">ML Audit ({aggJodi.mlCheckedTotal}d):</span>
@@ -603,7 +651,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
             <div className="px-5 py-3.5 border-b border-slate-800/90 flex items-center justify-between">
               <h3 className="text-xs font-black uppercase tracking-wider text-slate-200 flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-emerald-400" />
-                All {activeKeys.length} {mode === 'jodi' ? 'Jodi' : 'Pana'} Charts — Last {windowDays} Days
+                All {activeKeys.length} {mode === 'all' ? 'Jodi + Pana' : mode === 'jodi' ? 'Jodi' : 'Pana'} Charts — Last {windowDays} Days
               </h3>
               <span className="text-[10px] font-mono text-slate-400">Click any chart to inspect day-by-day results</span>
             </div>
@@ -611,7 +659,18 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
             <div className="overflow-x-auto">
               <table className="w-full text-left font-mono text-xs">
                 <thead className="bg-slate-950/90 text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
-                  {mode === 'jodi' ? (
+                  {mode === 'all' ? (
+                    <tr>
+                      <th className="py-3 px-4">#</th>
+                      <th className="py-3 px-4">Chart (Type)</th>
+                      <th className="py-3 px-4">Pass / Fail</th>
+                      <th className="py-3 px-3 text-center">Open / Close Hit</th>
+                      <th className="py-3 px-3 text-center">Both</th>
+                      <th className="py-3 px-3 text-center">Top-2 +Total</th>
+                      <th className="py-3 px-3 text-center">ML Play / Pana Ex</th>
+                      <th className="py-3 px-4 text-right">Details</th>
+                    </tr>
+                  ) : mode === 'jodi' ? (
                     <tr>
                       <th className="py-3 px-4">#</th>
                       <th className="py-3 px-4">Chart</th>
@@ -628,9 +687,9 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                     <tr>
                       <th className="py-3 px-4">#</th>
                       <th className="py-3 px-4">Pana Chart</th>
-                      <th className="py-3 px-4">Singles Pass / Fail</th>
-                      <th className="py-3 px-3 text-center">Open / Close</th>
-                      <th className="py-3 px-3 text-center">Top-2 Panas</th>
+                      <th className="py-3 px-4">Pana Pass / Fail (Ex/Fam)</th>
+                      <th className="py-3 px-3 text-center">O/C Pana Hit</th>
+                      <th className="py-3 px-3 text-center">Singles (Info)</th>
                       <th className="py-3 px-3 text-center">Top-2 +Total</th>
                       <th className="py-3 px-3 text-center">Top-2 Bracket</th>
                       <th className="py-3 px-3 text-center">Sangams</th>
@@ -652,6 +711,88 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                           <td colSpan={8} className="py-3 px-4 text-slate-500">
                             <span className="inline-flex items-center gap-1.5">
                               <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" /> Scanning last {windowDays} days...
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    if (mode === 'all') {
+                      const rowIsPana = resultsMap[key]?.mode === 'pana' || panaKeySet.has(key);
+                      const pCount = rowIsPana ? s.panaDayPass : s.dayPass;
+                      const fCount = rowIsPana ? s.panaDayFail : s.dayFail;
+                      const pPct = rowIsPana ? s.panaDayPct : s.dayPassPct;
+                      const bCount = rowIsPana ? s.panaBothPass : s.dayBoth;
+                      return (
+                        <tr
+                          key={key}
+                          onClick={() => {
+                            setRowFilter('ALL');
+                            setViewScope('individual');
+                            setSelectedChartKey(key);
+                          }}
+                          className="cursor-pointer hover:bg-slate-900/80 transition group"
+                        >
+                          <td className="py-3 px-4 text-slate-500">{idx + 1}</td>
+                          <td className="py-3 px-4 font-poppins font-black text-white group-hover:text-emerald-300 transition whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <span className={`px-1.5 py-0.5 rounded text-[8.5px] font-mono font-black border ${
+                                rowIsPana
+                                  ? 'bg-pink-500/20 border-pink-400/50 text-pink-200'
+                                  : 'bg-blue-500/20 border-blue-400/50 text-blue-200'
+                              }`}>
+                                {rowIsPana ? 'PANA' : 'JODI'}
+                              </span>
+                              <span>{disp}</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 min-w-[180px]">
+                            <div className="flex items-center justify-between text-[11px] mb-1">
+                              <span className={`font-black ${pctTone(pPct, rowIsPana ? 15 : 65, rowIsPana ? 10 : 50)}`}>
+                                {pCount}P / {fCount}F ({pPct}%)
+                              </span>
+                              <span className="text-[9px] text-slate-500">{rowIsPana ? 'Ex/Fam' : `D3:${s.dayDirectPass}`}</span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-rose-950/80 overflow-hidden">
+                              <div className={`h-full rounded-full ${rowIsPana ? 'bg-pink-400' : 'bg-emerald-400'}`} style={{ width: `${pPct}%` }} />
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            {rowIsPana ? (
+                              <>
+                                <span className="text-emerald-300 font-black">O:{s.openPanaHit}</span>{' '}
+                                <span className="text-blue-300 font-black">C:{s.closePanaHit}</span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="text-emerald-300 font-black">O:{s.openPass}</span>{' '}
+                                <span className="text-blue-300 font-black">C:{s.closePass}</span>
+                              </>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-center text-amber-300 font-black">{bCount}</td>
+                          <td className="py-3 px-3 text-center">
+                            <span className="text-amber-300 font-black">{s.totalExactPass}</span>/{s.n}
+                            <span className="block text-[9px] text-slate-400">Cut:{s.totalWithCutPass}</span>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            {rowIsPana ? (
+                              <>
+                                <span className="text-pink-300 font-black">Ex:{s.openPanaExact + s.closePanaExact}</span>
+                                <span className="block text-[9px] text-slate-400">Fm:{s.openPanaFam + s.closePanaFam}</span>
+                              </>
+                            ) : s.mlPlayTotal > 0 ? (
+                              <>
+                                <span className={`font-black ${pctTone(s.mlPlayPct)}`}>{s.mlPlayPass}/{s.mlPlayTotal}</span>
+                                <span className="block text-[9px] text-slate-400">PLAY {s.mlPlayPct}%</span>
+                              </>
+                            ) : (
+                              <span className="text-[10px] text-slate-500">—</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-900 border border-slate-700 group-hover:border-emerald-400/60 text-emerald-300 text-[10px] font-black transition">
+                              View {windowDays}D <ChevronRight className="w-3.5 h-3.5" />
                             </span>
                           </td>
                         </tr>
@@ -760,22 +901,23 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                         </td>
                         <td className="py-3 px-4 min-w-[180px]">
                           <div className="flex items-center justify-between text-[11px] mb-1">
-                            <span className={`font-black ${pctTone(s.singleDayPct, 55, 45)}`}>
-                              {s.singleDayPass}P / {s.singleDayFail}F ({s.singleDayPct}%)
+                            <span className={`font-black ${pctTone(s.panaDayPct, 15, 10)}`}>
+                              {s.panaDayPass}P / {s.panaDayFail}F ({s.panaDayPct}%)
                             </span>
-                            <span className="text-[9px] text-slate-500">B:{s.singleBothPass}</span>
+                            <span className="text-[9px] text-slate-500">B:{s.panaBothPass}</span>
                           </div>
                           <div className="w-full h-1.5 rounded-full bg-rose-950/80 overflow-hidden">
-                            <div className="h-full bg-pink-400 rounded-full" style={{ width: `${s.singleDayPct}%` }} />
+                            <div className="h-full bg-pink-400 rounded-full" style={{ width: `${s.panaDayPct}%` }} />
                           </div>
                         </td>
                         <td className="py-3 px-3 text-center">
-                          <span className="text-emerald-300 font-black">O:{s.openSinglePass}</span>{' '}
-                          <span className="text-blue-300 font-black">C:{s.closeSinglePass}</span>
+                          <span className="text-emerald-300 font-black">O:{s.openPanaHit}</span>{' '}
+                          <span className="text-blue-300 font-black">C:{s.closePanaHit}</span>
+                          <span className="block text-[9px] text-slate-400">Ex:{s.openPanaExact + s.closePanaExact} Fm:{s.openPanaFam + s.closePanaFam}</span>
                         </td>
-                        <td className="py-3 px-3 text-center">
-                          <span className="text-amber-300 font-black">Ex:{s.anyPanaExact}</span>
-                          <span className="block text-[9px] text-slate-400">Fam:{s.anyPanaFam} (OTC {s.otcExactPass}/{s.otcFamPass})</span>
+                        <td className="py-3 px-3 text-center text-slate-400">
+                          <span className="font-bold">O:{s.openSinglePass} C:{s.closeSinglePass}</span>
+                          <span className="block text-[9px] text-slate-500">{s.singleDayPct}% (info)</span>
                         </td>
                         <td className="py-3 px-3 text-center">
                           <span className="text-emerald-300 font-black">{s.totalExactPass}</span>/{s.n}
@@ -817,7 +959,8 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                   </div>
                 );
               }
-              const passPct = mode === 'jodi' ? s.dayPassPct : s.singleDayPct;
+              const cardIsPana = mode === 'pana' || (mode === 'all' && (resultsMap[key]?.mode === 'pana' || panaKeySet.has(key)));
+              const passPct = cardIsPana ? s.panaDayPct : s.dayPassPct;
               return (
                 <button
                   key={key}
@@ -832,6 +975,13 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
+                        {mode === 'all' && (
+                          <span className={`px-1.5 py-0.5 rounded text-[8px] font-mono font-black border ${
+                            cardIsPana ? 'bg-pink-500/20 border-pink-400/50 text-pink-200' : 'bg-blue-500/20 border-blue-400/50 text-blue-200'
+                          }`}>
+                            {cardIsPana ? 'PANA' : 'JODI'}
+                          </span>
+                        )}
                         <span className="font-black text-white text-sm">{disp}</span>
                         {lastEditedCell?.chartKey === key && (
                           <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[8px] font-mono font-black">
@@ -841,21 +991,21 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                       </div>
                       {s.latestRow && (
                         <span className="block text-[9px] font-mono text-slate-400 truncate mt-0.5">
-                          {s.latestRow.isOpenOnly ? 'Live Open' : 'Latest'}: Wk #{s.latestRow.rowNum} {s.latestRow.dayLabel} ({mode === 'pana' ? `${s.latestRow.actualOpenPana}-${s.latestRow.actualJodi}-${s.latestRow.actualClosePana}` : s.latestRow.actualJodi})
+                          {s.latestRow.isOpenOnly ? 'Live Open' : 'Latest'}: Wk #{s.latestRow.rowNum} {s.latestRow.dayLabel} ({cardIsPana ? `${s.latestRow.actualOpenPana}-${s.latestRow.actualJodi}-${s.latestRow.actualClosePana}` : s.latestRow.actualJodi})
                         </span>
                       )}
                     </div>
-                    <span className={`font-mono text-xs font-black shrink-0 ${pctTone(passPct, mode === 'jodi' ? 65 : 55, mode === 'jodi' ? 50 : 45)}`}>
-                      {mode === 'jodi' ? `${s.dayPass}P/${s.dayFail}F` : `${s.singleDayPass}P/${s.singleDayFail}F`} ({passPct}%)
+                    <span className={`font-mono text-xs font-black shrink-0 ${pctTone(passPct, cardIsPana ? 15 : 65, cardIsPana ? 10 : 50)}`}>
+                      {cardIsPana ? `${s.panaDayPass}P/${s.panaDayFail}F` : `${s.dayPass}P/${s.dayFail}F`} ({passPct}%)
                     </span>
                   </div>
                   <div className="w-full h-1.5 rounded-full bg-rose-950/80 overflow-hidden">
                     <div
-                      className={`h-full rounded-full ${mode === 'jodi' ? 'bg-emerald-400' : 'bg-pink-400'}`}
+                      className={`h-full rounded-full ${cardIsPana ? 'bg-pink-400' : 'bg-emerald-400'}`}
                       style={{ width: `${passPct}%` }}
                     />
                   </div>
-                  {mode === 'jodi' ? (
+                  {!cardIsPana ? (
                     <div className="grid grid-cols-4 gap-1.5 font-mono text-[10px] text-center">
                       <div className="bg-slate-950/70 rounded-lg py-1 border border-slate-800">
                         <span className="text-slate-500 block text-[8px]">OPEN</span>
@@ -866,8 +1016,8 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                         <span className="text-blue-300 font-black">{s.closePass}</span>
                       </div>
                       <div className="bg-slate-950/70 rounded-lg py-1 border border-slate-800">
-                        <span className="text-slate-500 block text-[8px]">+T2</span>
-                        <span className="text-amber-300 font-black">{s.totalExactPass}/{s.totalWithCutPass}</span>
+                        <span className="text-slate-500 block text-[8px]">ML PLAY</span>
+                        <span className="text-amber-300 font-black">{s.mlPlayTotal ? `${s.mlPlayPass}/${s.mlPlayTotal}` : '—'}</span>
                       </div>
                       <div className="bg-slate-950/70 rounded-lg py-1 border border-slate-800">
                         <span className="text-slate-500 block text-[8px]">JODI</span>
@@ -877,12 +1027,12 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                   ) : (
                     <div className="grid grid-cols-4 gap-1.5 font-mono text-[10px] text-center">
                       <div className="bg-slate-950/70 rounded-lg py-1 border border-slate-800">
-                        <span className="text-slate-500 block text-[8px]">O/C</span>
-                        <span className="text-emerald-300 font-black">{s.openSinglePass}/{s.closeSinglePass}</span>
+                        <span className="text-slate-500 block text-[8px]">O/C PANA</span>
+                        <span className="text-pink-300 font-black">{s.openPanaHit}/{s.closePanaHit}</span>
                       </div>
                       <div className="bg-slate-950/70 rounded-lg py-1 border border-slate-800">
-                        <span className="text-slate-500 block text-[8px]">PANA</span>
-                        <span className="text-amber-300 font-black">{s.anyPanaExact}/{s.anyPanaFam}</span>
+                        <span className="text-slate-500 block text-[8px]">EX/FAM</span>
+                        <span className="text-amber-300 font-black">{s.openPanaExact + s.closePanaExact}/{s.openPanaFam + s.closePanaFam}</span>
                       </div>
                       <div className="bg-slate-950/70 rounded-lg py-1 border border-slate-800">
                         <span className="text-slate-500 block text-[8px]">+T2</span>
@@ -972,7 +1122,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
           ) : (
             <>
               {/* Individual KPI Summary Strip */}
-              {mode === 'jodi' ? (
+              {selectedMode === 'jodi' ? (
                 <div className="grid grid-cols-2 lg:grid-cols-6 gap-2.5">
                   <KpiCard
                     label="Days Passed"
@@ -1020,30 +1170,30 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
               ) : (
                 <div className="grid grid-cols-2 lg:grid-cols-6 gap-2.5">
                   <KpiCard
-                    label="Singles Pass"
-                    value={`${selectedResult.summary.singleDayPass}P / ${selectedResult.summary.singleDayFail}F`}
-                    sub={`${selectedResult.summary.singleDayPct}% • Both: ${selectedResult.summary.singleBothPass}`}
-                    accent="border-emerald-500/35"
-                    valueClass={pctTone(selectedResult.summary.singleDayPct, 55, 45)}
+                    label="Pana Pass (Ex/Fam)"
+                    value={`${selectedResult.summary.panaDayPass}P / ${selectedResult.summary.panaDayFail}F`}
+                    sub={`${selectedResult.summary.panaDayPct}% • Both: ${selectedResult.summary.panaBothPass} (Pana ONLY)`}
+                    accent="border-pink-500/40"
+                    valueClass={pctTone(selectedResult.summary.panaDayPct, 15, 10)}
                   />
                   <KpiCard
-                    label="Open / Close"
-                    value={`${selectedResult.summary.openSinglePass} / ${selectedResult.summary.closeSinglePass}`}
-                    sub={`Top-3 Open & Close Singles`}
-                    accent="border-blue-500/30"
-                    valueClass="text-blue-300"
-                  />
-                  <KpiCard
-                    label="OTC Top-2 Pana"
-                    value={`${selectedResult.summary.otcExactPass} Ex`}
-                    sub={`Family Hit: ${selectedResult.summary.otcFamPass}/${selectedResult.summary.n}`}
+                    label="O / C Pana Hit"
+                    value={`${selectedResult.summary.openPanaHit} / ${selectedResult.summary.closePanaHit}`}
+                    sub={`Ex O:${selectedResult.summary.openPanaExact} C:${selectedResult.summary.closePanaExact} • Fm O:${selectedResult.summary.openPanaFam} C:${selectedResult.summary.closePanaFam}`}
                     accent="border-amber-500/35"
                     valueClass="text-amber-300"
                   />
                   <KpiCard
-                    label="O / C Panas"
-                    value={`${selectedResult.summary.openPanaExact} / ${selectedResult.summary.closePanaExact}`}
-                    sub={`Fam O:${selectedResult.summary.openPanaFam} • Fam C:${selectedResult.summary.closePanaFam}`}
+                    label="Singles (Info Only)"
+                    value={`${selectedResult.summary.openSinglePass} / ${selectedResult.summary.closeSinglePass}`}
+                    sub={`${selectedResult.summary.singleDayPct}% day (NOT counted as Pass)`}
+                    accent="border-slate-600/50"
+                    valueClass="text-slate-300"
+                  />
+                  <KpiCard
+                    label="OTC Top-4 Pana"
+                    value={`${selectedResult.summary.otcExactPass} Ex`}
+                    sub={`Family Hit: ${selectedResult.summary.otcFamPass}/${selectedResult.summary.n}`}
                     accent="border-teal-500/30"
                     valueClass="text-teal-300"
                   />
@@ -1065,7 +1215,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
               )}
 
               {/* Passed Exact Jodis Strip */}
-              {mode === 'jodi' && selectedResult.summary.mlCheckedTotal > 0 && (
+              {selectedMode === 'jodi' && selectedResult.summary.mlCheckedTotal > 0 && (
                 <div className="glass-panel px-4 py-2.5 rounded-2xl border border-emerald-500/30 bg-slate-950/75 flex items-center gap-2 flex-wrap text-[11px] font-mono">
                   <span className="text-emerald-300 font-black uppercase text-[10px]">
                     ML Signal Check:
@@ -1090,7 +1240,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                 </div>
               )}
 
-              {mode === 'jodi' && selectedResult.summary.passedJodis.length > 0 && (
+              {selectedMode === 'jodi' && selectedResult.summary.passedJodis.length > 0 && (
                 <div className="glass-panel px-4 py-2.5 rounded-2xl border border-purple-500/30 flex items-center gap-2 flex-wrap text-xs font-mono">
                   <span className="text-purple-300 font-black uppercase text-[10px] flex items-center gap-1">
                     <Flame className="w-3.5 h-3.5 text-amber-400" /> Exact Jodis Hit ({selectedResult.summary.passedJodis.length}):
@@ -1164,16 +1314,16 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                       lastEditedCell?.chartKey === selectedChartKey &&
                       lastEditedCell.rowNum === rec.rowNum &&
                       lastEditedCell.colNum === rec.colNum;
-                    const openStatusVal = mode === 'jodi' ? rec.openStatus : (rec.openSinglePass ? 'DIRECT' : 'FAIL');
-                    const closeStatusVal = mode === 'jodi'
+                    const openStatusVal = selectedMode === 'jodi' ? rec.openStatus : (rec.openPanaExact ? 'EXACT' : rec.openPanaFam ? 'FAM' : 'FAIL');
+                    const closeStatusVal = selectedMode === 'jodi'
                       ? rec.closeStatus
-                      : (rec.isOpenOnly ? 'PENDING' : (rec.closeSinglePass ? 'DIRECT' : 'FAIL'));
+                      : (rec.isOpenOnly ? 'PENDING' : (rec.closePanaExact ? 'EXACT' : rec.closePanaFam ? 'FAM' : 'FAIL'));
                     const dayStatusText = rec.isOpenOnly
-                      ? (rec.dayResult === 'OPEN_PASS' ? '✓ OPEN PASS' : '✕ OPEN FAIL')
+                      ? (rec.dayResult === 'OPEN_PASS' ? (selectedMode === 'pana' ? '✓ OPEN PANA' : '✓ OPEN PASS') : '✕ OPEN FAIL')
                       : rec.dayResult === 'BOTH'
-                      ? '✓ BOTH'
+                      ? (selectedMode === 'pana' ? '✓ BOTH PANA' : '✓ BOTH')
                       : rec.dayResult === 'PASS'
-                      ? '✓ PASS'
+                      ? (selectedMode === 'pana' ? '✓ PANA PASS' : '✓ PASS')
                       : '✕ FAIL';
                     return (
                       <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-700/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-[11px] font-mono">
@@ -1185,7 +1335,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                             <span className="text-slate-300">
                               Actual:{' '}
                               <span className="font-black text-amber-300">
-                                {mode === 'pana' ? `${rec.actualOpenPana}-${rec.actualJodi}-${rec.actualClosePana}` : rec.actualJodi}
+                                {selectedMode === 'pana' ? `${rec.actualOpenPana}-${rec.actualJodi}-${rec.actualClosePana}` : rec.actualJodi}
                               </span>
                             </span>
                             {rec.isOpenOnly && (
@@ -1203,9 +1353,9 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                             <StatusPill
                               status={openStatusVal}
                               text={
-                                mode === 'jodi'
+                                selectedMode === 'jodi'
                                   ? `O: ${rec.openDirect ? '✓ Dir' : rec.openCut ? '✓ Cut' : '✕'}`
-                                  : `O: ${rec.openSinglePass ? '✓ Hit' : '✕'}`
+                                  : `O-Pana: ${rec.openPanaExact ? '✓ Exact' : rec.openPanaFam ? '✓ Fam' : '✕'}`
                               }
                             />
                             <StatusPill
@@ -1213,9 +1363,9 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                               text={
                                 rec.isOpenOnly
                                   ? 'C: ⏳ Wait Close'
-                                  : mode === 'jodi'
+                                  : selectedMode === 'jodi'
                                   ? `C: ${rec.closeDirect ? '✓ Dir' : rec.closeCut ? '✓ Cut' : '✕'}`
-                                  : `C: ${rec.closeSinglePass ? '✓ Hit' : '✕'}`
+                                  : `C-Pana: ${rec.closePanaExact ? '✓ Exact' : rec.closePanaFam ? '✓ Fam' : '✕'}`
                               }
                             />
                             <StatusPill
@@ -1226,7 +1376,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                                   : `+T2 (${rec.top2Totals.join(',')}): ${rec.totalExactPass ? '✓ Exact' : rec.totalCutPass ? '✓ Cut' : '✕'}`
                               }
                             />
-                            {mode === 'jodi' ? (
+                            {selectedMode === 'jodi' ? (
                               <StatusPill
                                 status={rec.jodiStatus}
                                 text={
@@ -1285,7 +1435,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                 <div className="overflow-x-auto max-h-[65vh]">
                   <table className="w-full text-left font-mono text-[11px] border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-950 text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
-                      {mode === 'jodi' ? (
+                      {selectedMode === 'jodi' ? (
                         <tr>
                           <th className="py-2.5 px-3">#</th>
                           <th className="py-2.5 px-3 whitespace-nowrap">Week / Day</th>
@@ -1304,12 +1454,12 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                           <th className="py-2.5 px-3">#</th>
                           <th className="py-2.5 px-3 whitespace-nowrap">Week / Day</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Actual Result</th>
-                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Singles (O / C)</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Singles (Info)</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Open / Close Pana (2)</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">OTC Panas (2)</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Top-2 +Total</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Top-2 Bracket</th>
-                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Day Result</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Pana Result</th>
                         </tr>
                       )}
                     </thead>
@@ -1320,7 +1470,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                             No days match this filter.
                           </td>
                         </tr>
-                      ) : mode === 'jodi' ? (
+                      ) : selectedMode === 'jodi' ? (
                         filteredRows.map((row) => {
                           const isManualRow =
                             lastEditedCell?.chartKey === selectedChartKey &&
@@ -1546,9 +1696,9 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                             className={`hover:bg-slate-900/75 transition ${
                               isManualRow
                                 ? 'ring-1 ring-inset ring-amber-400/50 bg-amber-500/10'
-                                : row.singleBothPass
+                                : row.panaBothPass
                                 ? 'bg-emerald-950/15'
-                                : !row.singleDayPass
+                                : !row.panaDayPass
                                 ? 'bg-rose-950/10'
                                 : ''
                             }`}
@@ -1591,26 +1741,26 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                                 </div>
                               </div>
                             </td>
-                            <td className="py-2 px-3 text-center whitespace-nowrap">
-                              <div className="space-y-0.5 text-[10px]">
-                                <div>
-                                  <span className="text-emerald-400 mr-1">O:</span>
+                            <td className="py-2 px-3 text-center">
+                              <div className="space-y-1 text-[10px] min-w-[205px]">
+                                <div className="flex flex-wrap items-center justify-center gap-0.5">
+                                  <span className="text-emerald-400 mr-1 font-bold">O:</span>
                                   {row.top2OpenPanas.map((p) => (
-                                    <span key={`op_${p}`} className={`mr-1 px-1 rounded ${p === row.actualOpenPana ? 'bg-emerald-500/35 text-emerald-100 font-black' : 'text-slate-300'}`}>{p}</span>
+                                    <span key={`op_${p}`} className={`px-1 rounded ${p === row.actualOpenPana ? 'bg-emerald-500/35 text-emerald-100 font-black ring-1 ring-emerald-400' : 'text-slate-300'}`}>{p}</span>
                                   ))}
-                                  {row.openPanaExact ? <span className="text-emerald-300 font-black">✓</span> : row.openPanaFam ? <span className="text-sky-300 font-bold">Fam</span> : null}
+                                  {row.openPanaExact ? <span className="text-emerald-300 font-black ml-0.5">✓</span> : row.openPanaFam ? <span className="text-sky-300 font-bold ml-0.5">Fam</span> : null}
                                 </div>
-                                <div>
-                                  <span className="text-blue-400 mr-1">C:</span>
+                                <div className="flex flex-wrap items-center justify-center gap-0.5">
+                                  <span className="text-blue-400 mr-1 font-bold">C:</span>
                                   {row.top2ClosePanas.map((p) => (
-                                    <span key={`cp_${p}`} className={`mr-1 px-1 rounded ${!row.isOpenOnly && p === row.actualClosePana ? 'bg-blue-500/35 text-blue-100 font-black' : 'text-slate-300'}`}>{p}</span>
+                                    <span key={`cp_${p}`} className={`px-1 rounded ${!row.isOpenOnly && p === row.actualClosePana ? 'bg-blue-500/35 text-blue-100 font-black ring-1 ring-blue-400' : 'text-slate-300'}`}>{p}</span>
                                   ))}
-                                  {!row.isOpenOnly && (row.closePanaExact ? <span className="text-blue-300 font-black">✓</span> : row.closePanaFam ? <span className="text-sky-300 font-bold">Fam</span> : null)}
+                                  {!row.isOpenOnly && (row.closePanaExact ? <span className="text-blue-300 font-black ml-0.5">✓</span> : row.closePanaFam ? <span className="text-sky-300 font-bold ml-0.5">Fam</span> : null)}
                                 </div>
                               </div>
                             </td>
-                            <td className="py-2 px-3 text-center whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1 mb-0.5">
+                            <td className="py-2 px-3 text-center">
+                              <div className="flex flex-wrap items-center justify-center gap-1 mb-0.5 min-w-[120px]">
                                 {row.top2OtcPanas.map((p) => (
                                   <span
                                     key={`ot_${p}`}
@@ -1673,12 +1823,12 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                                   text={
                                     row.isOpenOnly
                                       ? row.dayResult === 'OPEN_PASS'
-                                        ? '✓ OPEN PASS'
+                                        ? '✓ OPEN PANA'
                                         : '✕ OPEN FAIL'
-                                      : row.singleBothPass
-                                      ? '✓ BOTH'
-                                      : row.singleDayPass
-                                      ? '✓ PASS'
+                                      : row.panaBothPass
+                                      ? '✓ BOTH PANA'
+                                      : row.panaDayPass
+                                      ? '✓ PANA PASS'
                                       : '✕ FAIL'
                                   }
                                 />

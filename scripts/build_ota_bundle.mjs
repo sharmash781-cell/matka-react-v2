@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Pana v2 ML (6 Cut-Family diverse Panas, learned Cooldown/Hot regime, DP-Surge slot & Top Guessing Panas by Digit 4 SP + 2 DP) + ML PLAY/WATCH/SKIP Signal Quality & Best Markets Scanner + Live Sync fix',
+    notes: 'Added Diagonal D3 (Last Pana Digit) self-weighted pattern & tracker card + upgraded Testing Results to grade all Top 6 Open/Close & Top 4 OTC Panas + Top 4 OTC Pana display',
     builtAt: new Date().toISOString()
   };
 
