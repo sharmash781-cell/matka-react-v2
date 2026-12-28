@@ -1,7 +1,7 @@
 {
   "version": "2.4.8",
   "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.8",
-  "checksum": "df28fddd26e5d974429de4ff0fa2507478f033a7b90b6b245b4af6f0908c5d8a",
+  "checksum": "a26dd3a31c63806b136544498dcbdaab62a591dc00c652e6c95ad1211fc436b2",
   "notes": "Added Best Markets Results tab beside Skip (no tomorrow mix) + Milan Day Total ±1/±2 pattern card + 21-market auto-sync fix for all 8 Pana charts + clean Testing Results header",
-  "builtAt": "2026-12-28T10:27:06.930Z"
+  "builtAt": "2026-12-28T13:04:30.484Z"
 }
