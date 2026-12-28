@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Hotfix: fixed ReferenceError (selectedChartKey -> activeChartName) in JodiPredictor + made Digit-Sum (Top 2) digits big & bold below Top Totals',
+    notes: 'Pana v2 ML (6 Cut-Family diverse Panas, learned Cooldown/Hot regime, DP-Surge slot & Top Guessing Panas by Digit 4 SP + 2 DP) + ML PLAY/WATCH/SKIP Signal Quality & Best Markets Scanner + Live Sync fix',
     builtAt: new Date().toISOString()
   };
 

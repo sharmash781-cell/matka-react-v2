@@ -72,6 +72,8 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
   const [showAudit, setShowAudit] = useState(false);
   const [openFamilyCard, setOpenFamilyCard] = useState({});
   const [copied, setCopied] = useState(false);
+  const [guessSide, setGuessSide] = useState('open');
+  const [selectedGuessDigit, setSelectedGuessDigit] = useState(null);
   const [isScanning, setIsScanning] = useState(false);
   const [scanStep, setScanStep] = useState(0);
   const scanTimersRef = useRef([]);
@@ -109,9 +111,9 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
       `${r.profile.title.toUpperCase()}`,
       `Week #${r.targetRowDisplay} • ${r.colHeaderDisplay}`,
       '',
-      `TOP 2 PANAS: ${r.top4OTCPanas.slice(0, 2).map((x) => x.pana).join(', ')}`,
-      `OPEN PANAS: ${r.topOpenPanas.slice(0, 2).map((x) => x.pana).join(', ')}`,
-      `CLOSE PANAS: ${r.topClosePanas.slice(0, 2).map((x) => x.pana).join(', ')}`,
+      `TOP 4 OTC PANAS: ${r.top4OTCPanas.slice(0, 4).map((x) => `${x.pana}${x.type === 'DP' ? '(DP)' : ''}`).join(', ')}`,
+      `OPEN PANAS (6): ${r.topOpenPanas.slice(0, 6).map((x) => `${x.pana}${x.type === 'DP' ? '(DP)' : ''}`).join(', ')}`,
+      `CLOSE PANAS (6): ${r.topClosePanas.slice(0, 6).map((x) => `${x.pana}${x.type === 'DP' ? '(DP)' : ''}`).join(', ')}`,
       `BRACKETS: ${r.topBrackets.slice(0, 2).map((x) => x.jodi).join(', ')}`,
       `CONDITION (CN-CLOSE): ${(r.topConditionPairs || []).slice(0, 2).map((x) => `${x.condPair} (${x.jodis.join('/')})`).join(', ')}`,
       `PLUS TOTAL (+T): ${(r.topPlusTotals || []).slice(0, 2).map((x) => x.digit).join(', ')} | MINUS TOTAL (-T): ${(r.topMinusTotals || []).slice(0, 2).map((x) => x.digit).join(', ')}`,
@@ -141,6 +143,7 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
       useLiveOpen: liveOpenFlag
     });
     setPredictionResult(res);
+    setSelectedGuessDigit(null);
   }, [activeChart, activeChartName]);
 
   // Auto-detect next target cell (or open-only live cell) & auto-run on chart switch / hydration
@@ -866,6 +869,20 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
                       <span className="text-amber-300">DP {predictionResult.typeForecast.close.DP}%</span>
                       <span className="text-rose-300">TP {predictionResult.typeForecast.close.TP}%</span>
                     </div>
+                    {predictionResult.panaRegimeInfo && (
+                      <div className="flex items-center justify-between gap-1 pt-0.5 text-[9px]">
+                        <span className="text-slate-400">Regime:</span>
+                        <span className={`font-black px-1.5 py-0.5 rounded border ${
+                          predictionResult.panaRegimeInfo.mode === 'COOLDOWN'
+                            ? 'bg-cyan-500/15 border-cyan-400/40 text-cyan-200'
+                            : predictionResult.panaRegimeInfo.mode === 'HOT_RECENCY'
+                            ? 'bg-orange-500/15 border-orange-400/40 text-orange-200'
+                            : 'bg-slate-800 border-slate-700 text-slate-300'
+                        }`}>
+                          {predictionResult.panaRegimeInfo.label}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -937,44 +954,66 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
             </div>
           </div>
 
-          {/* OPEN PANAS (2) & CLOSE PANAS (2) */}
+          {/* OPEN PANAS (TOP 6, CUT-FAMILY DIVERSE + DP SURGE) & CLOSE PANAS (TOP 6) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* OPEN PANAS */}
             <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-emerald-500/30 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black uppercase tracking-wider text-emerald-400">Open Panas (Top 2)</h3>
-                <span className="text-[10px] font-mono text-slate-400">Top 3 Open Singles</span>
+              <div className="flex items-center justify-between flex-wrap gap-1.5">
+                <h3 className="text-sm font-black uppercase tracking-wider text-emerald-400">Open Panas (Top 6 • 6 Families)</h3>
+                <div className="flex items-center gap-1.5">
+                  {predictionResult.panaRegimeInfo?.dpSurgeOpen && (
+                    <span className="text-[9px] font-mono font-black uppercase px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200">
+                      +1 DP Surge
+                    </span>
+                  )}
+                  <span className="text-[10px] font-mono text-slate-400">Top 3 Singles</span>
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2">
                 {predictionResult.topOpenSingles.map((s) => (
-                  <div key={`os_${s.digit}`} className="bg-emerald-950/35 border border-emerald-500/30 rounded-xl py-2 text-center">
+                  <button
+                    key={`os_${s.digit}`}
+                    type="button"
+                    onClick={() => { setGuessSide('open'); setSelectedGuessDigit(s.digit); }}
+                    className="bg-emerald-950/35 hover:bg-emerald-950/60 border border-emerald-500/30 hover:border-emerald-400/60 rounded-xl py-2 text-center transition"
+                    title={`Tap to view Top Guessing Panas for Open ${s.digit}`}
+                  >
                     <span className="block text-2xl font-black text-emerald-300 font-mono leading-tight">{s.digit}</span>
                     <span className="block text-[9px] font-mono text-slate-400">{s.prob}%</span>
-                  </div>
+                  </button>
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                {predictionResult.topOpenPanas.slice(0, 2).map((item, idx) => {
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {predictionResult.topOpenPanas.slice(0, 6).map((item, idx) => {
                   const famKey = `op_${item.pana}`;
                   const showFam = !!openFamilyCard[famKey];
                   return (
-                    <div key={`open_${item.pana}`} className="bg-slate-950/65 border border-slate-800 hover:border-emerald-500/50 rounded-2xl p-3 space-y-1.5 transition">
+                    <div
+                      key={`open_${item.pana}`}
+                      className={`rounded-2xl p-2.5 space-y-1 transition border ${
+                        item.type === 'DP'
+                          ? 'bg-amber-950/30 border-amber-400/50 hover:border-amber-300'
+                          : idx < 2
+                          ? 'bg-emerald-950/25 border-emerald-500/45 hover:border-emerald-400'
+                          : 'bg-slate-950/65 border-slate-800 hover:border-emerald-500/45'
+                      }`}
+                    >
                       <div className="flex items-center justify-between text-[9px] font-mono">
                         <span className="text-emerald-400 font-black">#{idx + 1}</span>
                         <span className={`px-1.5 py-0.5 rounded border font-black ${getTypeBadgeClass(item.type)}`}>{item.type}</span>
                       </div>
-                      <div className="text-center py-1">
-                        <span className="text-3xl font-black font-mono text-white tracking-wider">{item.pana}</span>
-                        <span className="block text-[10px] font-mono text-slate-400 mt-0.5">Open <strong className="text-emerald-300">{item.total}</strong> • {item.matchPct}%</span>
+                      <div className="text-center py-0.5">
+                        <span className={`font-black font-mono text-white tracking-wider ${idx < 2 ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'}`}>{item.pana}</span>
+                        <span className="block text-[9px] font-mono text-slate-400 mt-0.5">O <strong className="text-emerald-300">{item.total}</strong> • {item.matchPct}%</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => toggleFamily(famKey)}
-                        className="w-full text-[9px] font-mono text-purple-300 hover:text-white border-t border-slate-800/80 pt-1.5 transition"
+                        className="w-full text-[9px] font-mono text-purple-300 hover:text-white border-t border-slate-800/80 pt-1 transition"
                       >
-                        {showFam ? 'Hide Family' : `Family ${item.familyKey}`}
+                        {showFam ? 'Hide Fam' : `Fam ${item.familyKey}`}
                       </button>
                       {showFam && <FamilyChips family={item.family} activePana={item.pana} />}
                     </div>
@@ -985,40 +1024,62 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
 
             {/* CLOSE PANAS */}
             <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-blue-500/30 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black uppercase tracking-wider text-blue-400">Close Panas (Top 2)</h3>
-                <span className="text-[10px] font-mono text-slate-400">Top 3 Close Singles</span>
+              <div className="flex items-center justify-between flex-wrap gap-1.5">
+                <h3 className="text-sm font-black uppercase tracking-wider text-blue-400">Close Panas (Top 6 • 6 Families)</h3>
+                <div className="flex items-center gap-1.5">
+                  {predictionResult.panaRegimeInfo?.dpSurgeClose && (
+                    <span className="text-[9px] font-mono font-black uppercase px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200">
+                      +1 DP Surge
+                    </span>
+                  )}
+                  <span className="text-[10px] font-mono text-slate-400">Top 3 Singles</span>
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2">
                 {predictionResult.topCloseSingles.map((s) => (
-                  <div key={`cs_${s.digit}`} className="bg-blue-950/35 border border-blue-500/30 rounded-xl py-2 text-center">
+                  <button
+                    key={`cs_${s.digit}`}
+                    type="button"
+                    onClick={() => { setGuessSide('close'); setSelectedGuessDigit(s.digit); }}
+                    className="bg-blue-950/35 hover:bg-blue-950/60 border border-blue-500/30 hover:border-blue-400/60 rounded-xl py-2 text-center transition"
+                    title={`Tap to view Top Guessing Panas for Close ${s.digit}`}
+                  >
                     <span className="block text-2xl font-black text-blue-300 font-mono leading-tight">{s.digit}</span>
                     <span className="block text-[9px] font-mono text-slate-400">{s.prob}%</span>
-                  </div>
+                  </button>
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                {predictionResult.topClosePanas.slice(0, 2).map((item, idx) => {
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {predictionResult.topClosePanas.slice(0, 6).map((item, idx) => {
                   const famKey = `cl_${item.pana}`;
                   const showFam = !!openFamilyCard[famKey];
                   return (
-                    <div key={`close_${item.pana}`} className="bg-slate-950/65 border border-slate-800 hover:border-blue-500/50 rounded-2xl p-3 space-y-1.5 transition">
+                    <div
+                      key={`close_${item.pana}`}
+                      className={`rounded-2xl p-2.5 space-y-1 transition border ${
+                        item.type === 'DP'
+                          ? 'bg-amber-950/30 border-amber-400/50 hover:border-amber-300'
+                          : idx < 2
+                          ? 'bg-blue-950/25 border-blue-500/45 hover:border-blue-400'
+                          : 'bg-slate-950/65 border-slate-800 hover:border-blue-500/45'
+                      }`}
+                    >
                       <div className="flex items-center justify-between text-[9px] font-mono">
                         <span className="text-blue-400 font-black">#{idx + 1}</span>
                         <span className={`px-1.5 py-0.5 rounded border font-black ${getTypeBadgeClass(item.type)}`}>{item.type}</span>
                       </div>
-                      <div className="text-center py-1">
-                        <span className="text-3xl font-black font-mono text-white tracking-wider">{item.pana}</span>
-                        <span className="block text-[10px] font-mono text-slate-400 mt-0.5">Close <strong className="text-blue-300">{item.total}</strong> • {item.matchPct}%</span>
+                      <div className="text-center py-0.5">
+                        <span className={`font-black font-mono text-white tracking-wider ${idx < 2 ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'}`}>{item.pana}</span>
+                        <span className="block text-[9px] font-mono text-slate-400 mt-0.5">C <strong className="text-blue-300">{item.total}</strong> • {item.matchPct}%</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => toggleFamily(famKey)}
-                        className="w-full text-[9px] font-mono text-purple-300 hover:text-white border-t border-slate-800/80 pt-1.5 transition"
+                        className="w-full text-[9px] font-mono text-purple-300 hover:text-white border-t border-slate-800/80 pt-1 transition"
                       >
-                        {showFam ? 'Hide Family' : `Family ${item.familyKey}`}
+                        {showFam ? 'Hide Fam' : `Fam ${item.familyKey}`}
                       </button>
                       {showFam && <FamilyChips family={item.family} activePana={item.pana} />}
                     </div>
@@ -1027,6 +1088,149 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
               </div>
             </div>
           </div>
+
+          {/* TOP GUESSING PANAS BY DIGIT (INTERACTIVE 4 SP + 2 DP SHORTLIST) */}
+          {Array.isArray(predictionResult.topGuessingByDigit) && predictionResult.topGuessingByDigit.length === 10 && (() => {
+            const topSideSingles = guessSide === 'open' ? predictionResult.topOpenSingles : predictionResult.topCloseSingles;
+            const topDigSet = new Set((topSideSingles || []).map((x) => x.digit));
+            const activeDig = selectedGuessDigit !== null ? selectedGuessDigit : (topSideSingles?.[0]?.digit ?? 0);
+            const entry = predictionResult.topGuessingByDigit[activeDig];
+            const bucket = entry?.[guessSide] || { sp: [], dp: [] };
+            return (
+              <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-cyan-500/35 bg-gradient-to-br from-slate-950/90 via-slate-900/90 to-cyan-950/25 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-black uppercase tracking-wider text-cyan-300 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-cyan-400" /> Top Guessing Panas by Digit (4 SP + 2 DP)
+                    </h3>
+                    <p className="text-[10px] font-mono text-slate-400 mt-0.5">
+                      Tap any digit (0–9) to see its top ML-ranked Single &amp; Double Panas • Dots mark today&apos;s Top 3 {guessSide === 'open' ? 'Open' : 'Close'} digits
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-xl border border-slate-700/80 bg-slate-950 p-0.5 text-[11px] font-black">
+                    <button
+                      type="button"
+                      onClick={() => { setGuessSide('open'); setSelectedGuessDigit(null); }}
+                      className={`px-3 py-1 rounded-lg transition ${guessSide === 'open' ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/50' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      OPEN
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setGuessSide('close'); setSelectedGuessDigit(null); }}
+                      className={`px-3 py-1 rounded-lg transition ${guessSide === 'close' ? 'bg-blue-500/25 text-blue-200 border border-blue-400/50' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      CLOSE
+                    </button>
+                  </div>
+                </div>
+
+                {/* 0..9 Digit Picker Strip */}
+                <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((d) => {
+                    const isActive = d === activeDig;
+                    const isTop3 = topDigSet.has(d);
+                    const dProb = guessSide === 'open'
+                      ? predictionResult.topGuessingByDigit[d]?.openProb
+                      : predictionResult.topGuessingByDigit[d]?.closeProb;
+                    return (
+                      <button
+                        key={`gd_${d}`}
+                        type="button"
+                        onClick={() => setSelectedGuessDigit(d)}
+                        className={`relative rounded-xl py-1.5 px-1 text-center font-mono border transition active:scale-95 ${
+                          isActive
+                            ? guessSide === 'open'
+                              ? 'bg-emerald-500/25 border-emerald-400 text-white shadow-md'
+                              : 'bg-blue-500/25 border-blue-400 text-white shadow-md'
+                            : isTop3
+                            ? 'bg-slate-900/90 border-cyan-500/45 text-cyan-100 hover:border-cyan-300'
+                            : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600'
+                        }`}
+                      >
+                        {isTop3 && (
+                          <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${guessSide === 'open' ? 'bg-emerald-400' : 'bg-blue-400'}`} />
+                        )}
+                        <span className="block text-base font-black leading-none">{d}</span>
+                        <span className="block text-[8px] text-slate-400 mt-0.5">{dProb}%</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Top 4 SP + Top 2 DP for Selected Digit */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1">
+                  <div className="md:col-span-2 bg-slate-950/70 border border-emerald-500/25 rounded-2xl p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="font-black text-emerald-300 uppercase">Digit {activeDig} — Top 4 Single Panas (SP)</span>
+                      <span className="text-slate-400">~75% of draws</span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {bucket.sp.map((item, idx) => {
+                        const fk = `gsp_${guessSide}_${activeDig}_${item.pana}`;
+                        const showF = !!openFamilyCard[fk];
+                        return (
+                          <div key={fk} className="bg-slate-900/90 border border-slate-800 hover:border-emerald-400/50 rounded-xl p-2 text-center space-y-1">
+                            <div className="flex items-center justify-between text-[8px] font-mono">
+                              <span className="text-emerald-400 font-black">#{idx + 1}</span>
+                              {item.tag ? (
+                                <span className={`px-1 rounded font-black ${
+                                  item.tag === 'DORMANT' ? 'bg-cyan-500/20 text-cyan-200'
+                                    : item.tag === 'HOT' ? 'bg-orange-500/20 text-orange-200'
+                                    : 'bg-slate-800 text-slate-400'
+                                }`}>{item.tag}</span>
+                              ) : (
+                                <span className="text-slate-500">{item.gap !== null ? `${item.gap}d` : 'new'}</span>
+                              )}
+                            </div>
+                            <div className="text-xl font-black font-mono text-white tracking-wider">{item.pana}</div>
+                            <button
+                              type="button"
+                              onClick={() => toggleFamily(fk)}
+                              className="text-[8px] font-mono text-purple-300 hover:text-white"
+                            >
+                              {showF ? 'Hide' : `Fam ${item.familyKey}`}
+                            </button>
+                            {showF && <FamilyChips family={item.family} activePana={item.pana} />}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="bg-amber-950/20 border border-amber-500/35 rounded-2xl p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="font-black text-amber-300 uppercase">Digit {activeDig} — Top 2 Double (DP)</span>
+                      <span className="text-amber-200/70">~25% of draws</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {bucket.dp.map((item, idx) => {
+                        const fk = `gdp_${guessSide}_${activeDig}_${item.pana}`;
+                        const showF = !!openFamilyCard[fk];
+                        return (
+                          <div key={fk} className="bg-slate-950/85 border border-amber-400/40 rounded-xl p-2 text-center space-y-1">
+                            <div className="flex items-center justify-between text-[8px] font-mono">
+                              <span className="text-amber-300 font-black">DP#{idx + 1}</span>
+                              <span className="text-slate-400">{item.gap !== null ? `${item.gap}d` : 'new'}</span>
+                            </div>
+                            <div className="text-xl font-black font-mono text-amber-200 tracking-wider">{item.pana}</div>
+                            <button
+                              type="button"
+                              onClick={() => toggleFamily(fk)}
+                              className="text-[8px] font-mono text-purple-300 hover:text-white"
+                            >
+                              {showF ? 'Hide' : `Fam ${item.familyKey}`}
+                            </button>
+                            {showF && <FamilyChips family={item.family} activePana={item.pana} />}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* BRACKETS / JODIS (TOP 2) */}
           <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-pink-500/30 space-y-3">

@@ -275,6 +275,184 @@ const addReason = (store, digit, label, pts) => {
  * Shared strictly-causal Position-Strict Single Predictor with Online Anti-Reversal Hedge.
  * Input history items must have shape { r, c, o, cl, v } strictly BEFORE target cell.
  */
+const calcEntropy10 = (arr) => {
+  let e = 0;
+  for (let d = 0; d < 10; d++) {
+    const p = arr[d];
+    if (p > 1e-9) e -= p * Math.log(p);
+  }
+  return e;
+};
+
+const computeMLSignalQuality = ({
+  history,
+  endIdx,
+  openSingleProb,
+  closeSingleProb,
+  ocOpenProb,
+  ocCloseProb,
+  hedgeOpenProb,
+  hedgeCloseProb,
+  openSel,
+  closeSel,
+  logLossAvg,
+  logLossOpenAvg,
+  logLossCloseAvg,
+  any2FamPct = 0,
+  maxFailStreak = 0,
+  curFailStreak = 0
+}) => {
+  const openFam4Set = new Set();
+  for (const d of openSel.digits) { openFam4Set.add(d); openFam4Set.add(cutDigit(d)); }
+  const closeFam4Set = new Set();
+  for (const d of closeSel.digits) { closeFam4Set.add(d); closeFam4Set.add(cutDigit(d)); }
+  let openFam4Prob = 0;
+  for (const d of openFam4Set) openFam4Prob += openSingleProb[d];
+  let closeFam4Prob = 0;
+  for (const d of closeFam4Set) closeFam4Prob += closeSingleProb[d];
+  const dayFam4Prob = 1 - (1 - openFam4Prob) * (1 - closeFam4Prob);
+
+  let agreeOpenCount = 2;
+  let agreeCloseCount = 2;
+  if (ocOpenProb && hedgeOpenProb && ocCloseProb && hedgeCloseProb) {
+    const ocOSel = selectPairPlusOne(ocOpenProb);
+    const hOSel = selectPairPlusOne(hedgeOpenProb);
+    const ocCSel = selectPairPlusOne(ocCloseProb);
+    const hCSel = selectPairPlusOne(hedgeCloseProb);
+    const mk4 = (arr) => {
+      const s = new Set();
+      for (const d of arr) { s.add(d); s.add(cutDigit(d)); }
+      return s;
+    };
+    const ocO4 = mk4(ocOSel.digits), hO4 = mk4(hOSel.digits);
+    const ocC4 = mk4(ocCSel.digits), hC4 = mk4(hCSel.digits);
+    let agO = 0, agC = 0;
+    ocO4.forEach((d) => { if (hO4.has(d)) agO++; });
+    ocC4.forEach((d) => { if (hC4.has(d)) agC++; });
+    agreeOpenCount = agO;
+    agreeCloseCount = agC;
+  }
+  const agreeCount = agreeOpenCount + agreeCloseCount;
+  const agreeFrac = agreeCount / 8;
+
+  const sharpOpen = Math.max(0, 2.302585 - calcEntropy10(openSingleProb));
+  const sharpClose = Math.max(0, 2.302585 - calcEntropy10(closeSingleProb));
+  const sharpness = (sharpOpen + sharpClose) / 2;
+
+  const calcTransRates = (startI, endI) => {
+    let oo = 0, co = 0, cc = 0, ocR = 0, cnt = 0;
+    for (let k = Math.max(1, startI); k < endI; k++) {
+      const prev = history[k - 1];
+      const cur = history[k];
+      if (cur.o === prev.o) oo++;
+      if (cur.o === prev.cl) co++;
+      if (cur.cl === prev.cl) cc++;
+      if (cur.cl === prev.o) ocR++;
+      cnt++;
+    }
+    return cnt > 0 ? [oo / cnt, co / cnt, cc / cnt, ocR / cnt] : [0.1, 0.1, 0.1, 0.1];
+  };
+  const r20 = calcTransRates(endIdx - 20, endIdx);
+  const r240 = calcTransRates(endIdx - 260, endIdx - 20);
+  const openRegShift = Math.abs(r20[0] - r240[0]) + Math.abs(r20[1] - r240[1]);
+  const closeRegShift = Math.abs(r20[2] - r240[2]) + Math.abs(r20[3] - r240[3]);
+  const regimeShift = openRegShift + closeRegShift;
+
+  const llEdge100 = 2.302585 - logLossAvg;
+
+  const buildSideML = (p4, agCnt, sh, llSide, regSide, cfg) => {
+    const llEdge = 2.302585 - llSide;
+    const zVal =
+      1.2 * ((p4 - cfg.muP4) / cfg.sdP4) +
+      1.2 * ((agCnt / 4 - cfg.muAg) / cfg.sdAg) +
+      0.6 * ((sh - cfg.muSh) / cfg.sdSh) +
+      1.0 * ((llEdge - cfg.muLL) / cfg.sdLL) +
+      1.0 * ((-regSide - cfg.muNegReg) / cfg.sdReg);
+    const z = parseFloat(zVal.toFixed(2));
+    const score = Math.max(5, Math.min(99, Math.round(50 + z * 10)));
+    const grade = z >= cfg.playZ ? 'PLAY' : z <= cfg.skipZ ? 'SKIP' : 'WATCH';
+    const strong = z >= cfg.strongZ;
+    const label = strong ? 'STRONG PLAY' : grade;
+    const regR = parseFloat(regSide.toFixed(2));
+    let reason = `Agree ${agCnt}/4 • LL ${llSide.toFixed(3)}`;
+    if (grade === 'PLAY') {
+      if (agCnt === 4) reason = `Full agree 4/4 • ${(p4 * 100).toFixed(1)}%`;
+      else if (llSide <= 2.290) reason = `Strong edge (LL ${llSide.toFixed(3)}) • ${agCnt}/4`;
+      else reason = `Peak ${(p4 * 100).toFixed(1)}% • Agree ${agCnt}/4`;
+    } else if (grade === 'SKIP') {
+      if (regR >= 0.16) reason = `Regime flip (${regR}) • Agree ${agCnt}/4`;
+      else if (agCnt <= 1) reason = `Models split ${agCnt}/4 • Weak`;
+      else reason = `Weak edge (LL ${llSide.toFixed(3)})`;
+    }
+    return { grade, strong, label, score, z, agree: agCnt, regShift: regR, llAvg: llSide, pct4: parseFloat((p4 * 100).toFixed(1)), reason };
+  };
+
+  const openML = buildSideML(openFam4Prob, agreeOpenCount, sharpOpen, logLossOpenAvg, openRegShift, {
+    muP4: 0.42329, sdP4: 0.01617, muAg: 0.57349, sdAg: 0.30197, muSh: 0.00809, sdSh: 0.00810,
+    muLL: 0.01321, sdLL: 0.01949, muNegReg: -0.10912, sdReg: 0.05851, strongZ: 2.74, playZ: 0.98, skipZ: -1.57
+  });
+  const closeML = buildSideML(closeFam4Prob, agreeCloseCount, sharpClose, logLossCloseAvg, closeRegShift, {
+    muP4: 0.41630, sdP4: 0.00887, muAg: 0.53188, sdAg: 0.29618, muSh: 0.00367, sdSh: 0.00286,
+    muLL: 0.00397, sdLL: 0.01019, muNegReg: -0.10991, sdReg: 0.05893, strongZ: 2.54, playZ: 1.00, skipZ: -1.42
+  });
+
+  const zPDay = (dayFam4Prob - 0.66335) / 0.01161;
+  const zAgree = (agreeFrac - 0.55266) / 0.21453;
+  const zSharp = (sharpness - 0.00588) / 0.00489;
+  const zLL = (llEdge100 - 0.00859) / 0.01233;
+  const zReg = (-regimeShift + 0.21903) / 0.08432;
+  const mlZ = parseFloat((1.2 * zPDay + 1.2 * zAgree + 0.6 * zSharp + 1.0 * zLL + 1.0 * zReg).toFixed(2));
+  const mlScore = Math.max(5, Math.min(99, Math.round(50 + mlZ * 10)));
+  const mlGrade = mlZ >= 0.96 ? 'PLAY' : mlZ <= -1.60 ? 'SKIP' : 'WATCH';
+  const mlStrong = mlZ >= 2.43;
+
+  const regimeShiftRounded = parseFloat(regimeShift.toFixed(2));
+  const mlReasons = [];
+  if (agreeCount >= 6) mlReasons.push(`Models agree ${agreeCount}/8`);
+  else if (agreeCount <= 3) mlReasons.push(`Models split ${agreeCount}/8`);
+  if (regimeShiftRounded >= 0.28) mlReasons.push(`Regime flip (${regimeShiftRounded.toFixed(2)})`);
+  else if (regimeShiftRounded <= 0.16 && mlGrade !== 'SKIP') mlReasons.push(`Calm regime (${regimeShiftRounded.toFixed(2)})`);
+  if (logLossAvg <= 2.292 && mlGrade !== 'SKIP') mlReasons.push(`Strong 100d edge (LL ${logLossAvg})`);
+  else if (logLossAvg >= 2.300) mlReasons.push(`Weak 100d edge (LL ${logLossAvg})`);
+  if (mlGrade === 'SKIP' && mlReasons.length < 2) {
+    if (dayFam4Prob < 0.66) mlReasons.push(`Flat signal (${(dayFam4Prob * 100).toFixed(1)}% 2-Fam)`);
+    else if (regimeShiftRounded >= 0.21 && !mlReasons.some((x) => x.startsWith('Regime'))) mlReasons.push(`Regime shift (${regimeShiftRounded.toFixed(2)})`);
+    else if (agreeCount <= 4 && !mlReasons.some((x) => x.startsWith('Models'))) mlReasons.push(`Low agreement (${agreeCount}/8)`);
+  }
+  if (mlReasons.length === 0) {
+    mlReasons.push(dayFam4Prob >= 0.67 ? `Peak 2-Fam ${(dayFam4Prob * 100).toFixed(1)}%` : `Balanced signal (${agreeCount}/8 agree)`);
+  }
+  const mlSummary = mlReasons.slice(0, 2).join(' • ');
+
+  const confidenceTier = mlGrade === 'PLAY' ? 'HIGH' : mlGrade === 'WATCH' ? 'MED' : 'LOW';
+  const signalQuality = logLossAvg <= 2.295 ? 'STRONG' : logLossAvg < 2.301 ? 'MODERATE' : 'WEAK';
+  return {
+    tier: confidenceTier,
+    label: mlStrong ? 'STRONG PLAY' : mlGrade,
+    mlGrade,
+    mlStrong,
+    mlZ,
+    mlScore,
+    agreeCount,
+    regimeShift: regimeShiftRounded,
+    regimeStatus: regimeShiftRounded >= 0.28 ? 'FLIP' : regimeShiftRounded >= 0.21 ? 'SHIFT' : 'CALM',
+    sharpness: parseFloat((sharpness * 1000).toFixed(1)),
+    mlReasons: mlReasons.slice(0, 2),
+    mlSummary,
+    openML,
+    closeML,
+    dayPct: parseFloat((dayFam4Prob * 100).toFixed(1)),
+    openPct: parseFloat((openFam4Prob * 100).toFixed(1)),
+    closePct: parseFloat((closeFam4Prob * 100).toFixed(1)),
+    benchPct: mlGrade === 'PLAY' ? '68.6%' : mlGrade === 'WATCH' ? '64.7%' : '64.8%',
+    any2FamPct,
+    maxFailStreak,
+    curFailStreak,
+    logLossAvg,
+    signalQuality
+  };
+};
+
 export const computePositionStrictSingleProbs = ({
   history = [],
   targetColIdx = 0,
@@ -474,6 +652,8 @@ export const computePositionStrictSingleProbs = ({
     maxFailStreak: 0,
     curFailStreak: 0,
     llSum: 0,
+    llSumO: 0,
+    llSumC: 0,
     otc3Pass: 0,
     otc4Pass: 0,
     otc5Pass: 0,
@@ -1087,8 +1267,13 @@ export const computePositionStrictSingleProbs = ({
     ? Math.max(hedgeStart, batchSpec.minIdx - 106)
     : Math.max(hedgeStart, auditStart - 6);
   const eta = 0.25;
+  // Strictly causal trailing-100 Log-Loss ring buffer for exact batch ML scoring before each target draw
+  const llRing = batchSpec ? new Float64Array(100) : null;
+  const llRingO = batchSpec ? new Float64Array(100) : null;
+  const llRingC = batchSpec ? new Float64Array(100) : null;
+  let llRingPos = 0, llRingCount = 0, llRingSum = 0, llRingSumO = 0, llRingSumC = 0;
 
-  const snapshotBatchAt = (idxPos, aO, aC, baseClose, baseOpen, jodiProbs, rankedIndices, liftsObj, legObj, ocStepProbs) => {
+  const snapshotBatchAt = (idxPos, aO, aC, baseClose, baseOpen, jodiProbs, rankedIndices, liftsObj, legObj, ocStepProbs, preLL) => {
     const key = `${history[idxPos]?.r ?? targetRowIdx}_${history[idxPos]?.c ?? clampedTargetCol}`;
     if (batchSpec.onlySingleProbs) {
       const pc = Array.from({ length: 10 }, () => new Float64Array(10));
@@ -1175,6 +1360,21 @@ export const computePositionStrictSingleProbs = ({
     const topPlusTotals = pick3(plusTotalProbs);
     const topMinusTotals = pick3(minusTotalProbs);
     const topConditionPairs = Object.values(condPairMap).sort((a, b) => b.rawProb - a.rawProb).slice(0, 4).map((e) => ({ condPair: e.condPair }));
+    const confidenceInfo = computeMLSignalQuality({
+      history,
+      endIdx: idxPos,
+      openSingleProb: aO,
+      closeSingleProb: aC,
+      ocOpenProb: ocStepProbs?.openProbs || null,
+      ocCloseProb: ocStepProbs?.closeProbs || null,
+      hedgeOpenProb: legObj?.probO || null,
+      hedgeCloseProb: legObj?.probC || null,
+      openSel,
+      closeSel,
+      logLossAvg: preLL ? preLL.avg : 2.3026,
+      logLossOpenAvg: preLL ? preLL.avgO : 2.3026,
+      logLossCloseAvg: preLL ? preLL.avgC : 2.3026
+    });
     batchSpec.results.set(key, {
       empty: false,
       topOpens,
@@ -1183,7 +1383,8 @@ export const computePositionStrictSingleProbs = ({
       top1: top3[0] || null,
       topPlusTotals,
       topMinusTotals,
-      topConditionPairs
+      topConditionPairs,
+      confidenceInfo
     });
   };
 
@@ -1215,6 +1416,17 @@ export const computePositionStrictSingleProbs = ({
       }
       if (isBatchTarget && batchSpec.onlySingleProbs) {
         snapshotBatchAt(i, aO, aC, subsC[0], subsO[0], null, null, legCached.lifts, legCached, ocStep);
+      }
+
+      let preStepLL = null;
+      if (isBatchTarget && llRing) {
+        preStepLL = llRingCount > 0
+          ? {
+              avg: parseFloat((llRingSum / llRingCount).toFixed(4)),
+              avgO: parseFloat((llRingSumO / llRingCount).toFixed(4)),
+              avgC: parseFloat((llRingSumC / llRingCount).toFixed(4))
+            }
+          : { avg: 2.3026, avgO: 2.3026, avgC: 2.3026 };
       }
 
       if (i >= auditStart) {
@@ -1252,7 +1464,28 @@ export const computePositionStrictSingleProbs = ({
             recentAudit.maxFailStreak = recentAudit.curFailStreak;
           }
         }
-        recentAudit.llSum += (-Math.log(Math.max(1e-6, aO[cur.o])) - Math.log(Math.max(1e-6, aC[cur.cl]))) / 2;
+        const llO_i = -Math.log(Math.max(1e-6, aO[cur.o]));
+        const llC_i = -Math.log(Math.max(1e-6, aC[cur.cl]));
+        const llAvg_i = (llO_i + llC_i) / 2;
+        recentAudit.llSumO += llO_i;
+        recentAudit.llSumC += llC_i;
+        recentAudit.llSum += llAvg_i;
+        if (llRing) {
+          if (llRingCount === 100) {
+            llRingSum -= llRing[llRingPos];
+            llRingSumO -= llRingO[llRingPos];
+            llRingSumC -= llRingC[llRingPos];
+          } else {
+            llRingCount++;
+          }
+          llRing[llRingPos] = llAvg_i;
+          llRingO[llRingPos] = llO_i;
+          llRingC[llRingPos] = llC_i;
+          llRingSum += llAvg_i;
+          llRingSumO += llO_i;
+          llRingSumC += llC_i;
+          llRingPos = (llRingPos + 1) % 100;
+        }
         if (otc3.includes(cur.o) || otc3.includes(cur.cl)) recentAudit.otc3Pass++;
         if (otc4.includes(cur.o) || otc4.includes(cur.cl)) recentAudit.otc4Pass++;
         if (otc5.includes(cur.o) || otc5.includes(cur.cl)) recentAudit.otc5Pass++;
@@ -1268,7 +1501,7 @@ export const computePositionStrictSingleProbs = ({
           }
           if (isBatchTarget && !batchSpec.onlySingleProbs) {
             const snap = marketJodiEngine.snapshotCausal();
-            snapshotBatchAt(i, aO, aC, subsC[0], subsO[0], snap.jodiProbs, snap.rankedIndices, legCached.lifts, legCached, ocStep);
+            snapshotBatchAt(i, aO, aC, subsC[0], subsO[0], snap.jodiProbs, snap.rankedIndices, legCached.lifts, legCached, ocStep, preStepLL);
           }
         } else {
         const curM = jMeta[i];
@@ -1291,7 +1524,7 @@ export const computePositionStrictSingleProbs = ({
         }
         const smoothed = emaRaw;
         if (isBatchTarget && !batchSpec.onlySingleProbs) {
-          snapshotBatchAt(i, aO, aC, subsC[0], subsO[0], temperProbs(Array.from(smoothed), 0.82), null, legCached.lifts, legCached, ocStep);
+          snapshotBatchAt(i, aO, aC, subsC[0], subsO[0], temperProbs(Array.from(smoothed), 0.82), null, legCached.lifts, legCached, ocStep, preStepLL);
         }
 
         if (i >= auditStart && curM) {
@@ -1699,6 +1932,10 @@ export const computePositionStrictSingleProbs = ({
   return {
     openSingleProb,
     closeSingleProb,
+    ocOpenProb: ocFinal.openSingleProb,
+    ocCloseProb: ocFinal.closeSingleProb,
+    hedgeOpenProb: legacyRes.probO,
+    hedgeCloseProb: legacyRes.probC,
     baseOpenP,
     baseCloseP,
     pairCoupling,
@@ -1818,7 +2055,7 @@ export const computePositionStrictJodiPrediction = ({
 
   let openSingleProb = [...singleRes.openSingleProb];
   let closeSingleProb = [...singleRes.closeSingleProb];
-  const { pairCoupling, sameDayEqLift, sameDayCutLift = 1.0, hedgeWeights, ocEngineMeta, jodiPatternHedge, lifts, recentAudit, lastCell, openReasons, closeReasons } = singleRes;
+  const { ocOpenProb, ocCloseProb, hedgeOpenProb, hedgeCloseProb, pairCoupling, sameDayEqLift, sameDayCutLift = 1.0, hedgeWeights, ocEngineMeta, jodiPatternHedge, lifts, recentAudit, lastCell, openReasons, closeReasons } = singleRes;
 
   // Gentle direct tie-breaker (max +3%) for user-marked custom visual patterns (never swaps Open/Close!)
   const customBoost = new Float64Array(100).fill(1.0);
@@ -1933,35 +2170,30 @@ export const computePositionStrictJodiPrediction = ({
     pairWith: digit === closeSel.pairMain || digit === closeSel.pairCut ? cutDigit(digit) : null
   }));
 
-  // Honest 4-Family Confidence Tier (verified on 25 charts x 500 draws = 12,500 draws:
-  // HIGH >= 67.5% -> 70.18% D4 | MED 65.8-67.4% -> 66.21% | LOW < 65.8% -> 65.12%)
-  const openFam4Set = new Set();
-  for (const d of openSel.digits) { openFam4Set.add(d); openFam4Set.add(cutDigit(d)); }
-  const closeFam4Set = new Set();
-  for (const d of closeSel.digits) { closeFam4Set.add(d); closeFam4Set.add(cutDigit(d)); }
-  let openFam4Prob = 0;
-  for (const d of openFam4Set) openFam4Prob += openSingleProb[d];
-  let closeFam4Prob = 0;
-  for (const d of closeFam4Set) closeFam4Prob += closeSingleProb[d];
-  const dayFam4Prob = 1 - (1 - openFam4Prob) * (1 - closeFam4Prob);
-  const confidenceTier = dayFam4Prob >= 0.675 ? 'HIGH' : dayFam4Prob >= 0.658 ? 'MED' : 'LOW';
+  // Pure-Today-Z 5-Feature ML Signal Quality Classifier (shared helper guarantees 100% live/batch parity)
   const lastAuditN = recentAudit?.n || 0;
   const logLossAvg = lastAuditN > 0 ? parseFloat((recentAudit.llSum / lastAuditN).toFixed(4)) : 2.3026;
+  const logLossOpenAvg = lastAuditN > 0 ? parseFloat(((recentAudit.llSumO || recentAudit.llSum) / lastAuditN).toFixed(4)) : 2.3026;
+  const logLossCloseAvg = lastAuditN > 0 ? parseFloat(((recentAudit.llSumC || recentAudit.llSum) / lastAuditN).toFixed(4)) : 2.3026;
   const any2FamPct = lastAuditN > 0 ? parseFloat(((100 * recentAudit.any2FamPass) / lastAuditN).toFixed(1)) : 0;
-  const signalQuality = logLossAvg <= 2.295 ? 'STRONG' : logLossAvg < 2.301 ? 'MODERATE' : 'WEAK';
-  const confidenceInfo = {
-    tier: confidenceTier,
-    label: confidenceTier === 'HIGH' ? 'High Signal' : confidenceTier === 'MED' ? 'Normal' : 'Weak / Noisy',
-    dayPct: parseFloat((dayFam4Prob * 100).toFixed(1)),
-    openPct: parseFloat((openFam4Prob * 100).toFixed(1)),
-    closePct: parseFloat((closeFam4Prob * 100).toFixed(1)),
-    benchPct: confidenceTier === 'HIGH' ? '70.2%' : confidenceTier === 'MED' ? '66.2%' : '65.1%',
+  const confidenceInfo = computeMLSignalQuality({
+    history,
+    endIdx: history.length,
+    openSingleProb,
+    closeSingleProb,
+    ocOpenProb,
+    ocCloseProb,
+    hedgeOpenProb,
+    hedgeCloseProb,
+    openSel,
+    closeSel,
+    logLossAvg,
+    logLossOpenAvg,
+    logLossCloseAvg,
     any2FamPct,
     maxFailStreak: recentAudit?.maxFailStreak || 0,
-    curFailStreak: recentAudit?.curFailStreak || 0,
-    logLossAvg,
-    signalQuality
-  };
+    curFailStreak: recentAudit?.curFailStreak || 0
+  });
 
   const top4Opens = selectFamilyOtcPool(openSingleProb, 2, 0).map((digit) => ({
     digit,

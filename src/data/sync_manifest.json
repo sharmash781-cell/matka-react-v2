@@ -1,33 +1,33 @@
 {
-  "syncedAt": "2026-12-27T17:24:35.950Z",
+  "syncedAt": "2026-12-28T09:00:25.173Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
-      "rows": 455,
+      "rows": 456,
       "cols": 7,
-      "presetVersion": 5,
-      "updatedAt": "2026-12-27T11:09:15.712Z"
+      "presetVersion": 6,
+      "updatedAt": "2026-12-28T09:00:18.526Z"
     },
     "SRIDEVI (PANA)": {
       "file": "sridevi_pana_preset.json",
-      "rows": 455,
+      "rows": 456,
       "cols": 7,
-      "presetVersion": 7,
-      "updatedAt": "2026-12-27T11:09:15.725Z"
+      "presetVersion": 8,
+      "updatedAt": "2026-12-28T09:00:18.532Z"
     },
     "TIME BAZAR": {
       "file": "time_bazar_preset.json",
-      "rows": 481,
+      "rows": 482,
       "cols": 7,
-      "presetVersion": 2,
-      "updatedAt": "2026-12-26T09:56:54.706Z"
+      "presetVersion": 3,
+      "updatedAt": "2026-12-28T09:00:19.007Z"
     },
     "TIME BAZAR (PANA)": {
       "file": "time_bazar_pana_preset.json",
-      "rows": 481,
+      "rows": 482,
       "cols": 7,
-      "presetVersion": 4,
-      "updatedAt": "2026-12-26T09:56:54.714Z"
+      "presetVersion": 5,
+      "updatedAt": "2026-12-28T09:00:19.014Z"
     },
     "KALYAN": {
       "file": "kalyan_preset.json",
@@ -94,10 +94,10 @@
     },
     "STAR TARA MORNING": {
       "file": "star_tara_morning_preset.json",
-      "rows": 157,
+      "rows": 158,
       "cols": 7,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-27T11:09:22.171Z"
+      "presetVersion": 4,
+      "updatedAt": "2026-12-28T08:54:50.777Z"
     },
     "NIGHT TIME BAZAAR": {
       "file": "night_time_bazaar_preset.json",
@@ -108,10 +108,10 @@
     },
     "KARNATAKA DAY": {
       "file": "public/extra_charts/karnataka_day.json",
-      "rows": 317,
+      "rows": 318,
       "cols": 7,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-27T11:09:23.555Z"
+      "presetVersion": 4,
+      "updatedAt": "2026-12-28T08:54:52.071Z"
     }
   }
 }

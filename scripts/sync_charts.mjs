@@ -590,22 +590,21 @@ function getTodayIST() {
 
 function extractHomepageLiveOpen(html, marketLabel) {
   if (!html || !marketLabel) return null;
-  const lower = html.toLowerCase();
-  const needle = marketLabel.toLowerCase();
   const escaped = marketLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const rx = new RegExp(`^${escaped}\\s+(\\d{3})-(\\d)(?!\\d|-\\d{3})(?:\\s|$)`, 'i');
-  let pos = 0;
-  while ((pos = lower.indexOf(needle, pos)) !== -1) {
-    const snippet = stripTags(html.slice(pos, pos + 260));
-    const m = snippet.match(rx);
-    if (m) {
-      const openPana = m[1];
-      const openDigit = m[2];
-      if (digitSumMod10(openPana) === Number(openDigit)) {
-        return { openPana, val: openDigit, closePana: '' };
-      }
+  // Strict HTML-tag-bounded title match so "NEW TIME BAZAR" or "NIGHT TIME BAZAR" can NEVER match "TIME BAZAR"!
+  const rx = new RegExp(`>\\s*${escaped}\\s*</(?:h[1-6]|strong|b|span|div|td)>([\\s\\S]{0,360}?)(\\d{3})-(\\d)(?!\\d|-\\d{3})`, 'gi');
+  let m;
+  while ((m = rx.exec(html)) !== null) {
+    const between = m[1];
+    if (/<h[1-6]\b|<strong\b|<\/tr>/i.test(between)) continue;
+    const textBetween = stripTags(between);
+    if (textBetween.length > 30) continue;
+    if (textBetween && !/^(?:jodi|panel|chart|live|result|:|-|\|)*$/i.test(textBetween)) continue;
+    const openPana = m[2];
+    const openDigit = m[3];
+    if (digitSumMod10(openPana) === Number(openDigit)) {
+      return { openPana, val: openDigit, closePana: '' };
     }
-    pos += needle.length;
   }
   return null;
 }
@@ -652,18 +651,36 @@ export function verifyAgainstCrossCheck(market, remoteWeek, colIdx, cell, crossR
       };
     }
     const skCell = skRow.cells[colIdx] || emptyPanaCell();
-    if (skCell.val !== cell.val) {
-      return {
-        ok: false,
-        reason: `${remoteWeek.label} col ${colIdx + 1}: primary=${formatCellDisplay(cell, market.kind)} vs ${market.crossCheck.label}=${formatCellDisplay(skCell, market.kind)}`
-      };
-    }
-    if (market.kind === 'pana') {
-      if (skCell.openPana !== cell.openPana || skCell.closePana !== cell.closePana) {
+    // Safe live-Close fast-path: if primary already has a full 2-digit Jodi with valid 3-digit openPana + closePana math,
+    // AND cross-check already confirms the exact matching Open digit (+ matching openPana when present) while Close is still blank,
+    // accept it instead of stalling for hours (live self-correction will still catch any later cross-check conflict!).
+    const primaryCloseMathValid =
+      /^\d{2}$/.test(cell.val) &&
+      /^\d{3}$/.test(cell.openPana) &&
+      /^\d{3}$/.test(cell.closePana) &&
+      digitSumMod10(cell.openPana) === Number(cell.val[0]) &&
+      digitSumMod10(cell.closePana) === Number(cell.val[1]);
+    const skConfirmedOpenOnly =
+      /^\d$/.test(skCell.val) &&
+      skCell.val === cell.val[0] &&
+      !skCell.closePana &&
+      (!skCell.openPana || skCell.openPana === cell.openPana);
+    if (primaryCloseMathValid && skConfirmedOpenOnly) {
+      // Verified Open match across both sources + verified Close Pana math on primary
+    } else {
+      if (skCell.val !== cell.val) {
         return {
           ok: false,
-          reason: `${remoteWeek.label} col ${colIdx + 1}: primary=${formatCellDisplay(cell, 'pana')} vs ${market.crossCheck.label}=${formatCellDisplay(skCell, 'pana')}`
+          reason: `${remoteWeek.label} col ${colIdx + 1}: primary=${formatCellDisplay(cell, market.kind)} vs ${market.crossCheck.label}=${formatCellDisplay(skCell, market.kind)}`
         };
+      }
+      if (market.kind === 'pana') {
+        if (skCell.openPana !== cell.openPana || skCell.closePana !== cell.closePana) {
+          return {
+            ok: false,
+            reason: `${remoteWeek.label} col ${colIdx + 1}: primary=${formatCellDisplay(cell, 'pana')} vs ${market.crossCheck.label}=${formatCellDisplay(skCell, 'pana')}`
+          };
+        }
       }
     }
   }

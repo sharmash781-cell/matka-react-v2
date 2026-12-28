@@ -74,9 +74,27 @@ export const NATIVE_SYNC_MARKETS = {
     primary: { type: 'khabar', url: 'https://khabar.bet/sridevi-night-matka-chart-lite' },
     crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/sridevinight-panel-chart' }
   },
+  'SRIDEVI NIGHT (PANA)': {
+    name: 'SRIDEVI NIGHT (PANA)',
+    kind: 'pana',
+    cols: 7,
+    tradingCols: 7,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/sridevi-night-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/sridevinight-panel-chart' }
+  },
   'MAIN BAZAR': {
     name: 'MAIN BAZAR',
     kind: 'jodi',
+    cols: 5,
+    tradingCols: 5,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/main-bazar-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/mainbazar-panel-chart' }
+  },
+  'MAIN BAZAR (PANA)': {
+    name: 'MAIN BAZAR (PANA)',
+    kind: 'pana',
     cols: 5,
     tradingCols: 5,
     sundayHoliday: false,
@@ -92,6 +110,15 @@ export const NATIVE_SYNC_MARKETS = {
     primary: { type: 'khabar', url: 'https://khabar.bet/rajdhani-night-matka-chart-lite' },
     crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/rajdhaninight-panel-chart' }
   },
+  'RAJADHANI NIGHT (PANA)': {
+    name: 'RAJADHANI NIGHT (PANA)',
+    kind: 'pana',
+    cols: 5,
+    tradingCols: 5,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/rajdhani-night-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/rajdhaninight-panel-chart' }
+  },
   'MILAN DAYY': {
     name: 'MILAN DAYY',
     kind: 'jodi',
@@ -101,9 +128,27 @@ export const NATIVE_SYNC_MARKETS = {
     primary: { type: 'khabar', url: 'https://khabar.bet/milan-day-matka-chart-lite' },
     crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/milanday-panel-chart' }
   },
+  'MILAN DAYY (PANA)': {
+    name: 'MILAN DAYY (PANA)',
+    kind: 'pana',
+    cols: 7,
+    tradingCols: 6,
+    sundayHoliday: true,
+    primary: { type: 'khabar', url: 'https://khabar.bet/milan-day-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/milanday-panel-chart' }
+  },
   'MILAN NIGHTT': {
     name: 'MILAN NIGHTT',
     kind: 'jodi',
+    cols: 6,
+    tradingCols: 6,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/milan-night-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/milannight-panel-chart' }
+  },
+  'MILAN NIGHTT (PANA)': {
+    name: 'MILAN NIGHTT (PANA)',
+    kind: 'pana',
     cols: 6,
     tradingCols: 6,
     sundayHoliday: false,
@@ -498,22 +543,21 @@ function getTodayIST() {
 
 function extractHomepageLiveOpen(html, marketLabel) {
   if (!html || !marketLabel) return null;
-  const lower = html.toLowerCase();
-  const needle = marketLabel.toLowerCase();
   const escaped = marketLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const rx = new RegExp(`^${escaped}\\s+(\\d{3})-(\\d)(?!\\d|-\\d{3})(?:\\s|$)`, 'i');
-  let pos = 0;
-  while ((pos = lower.indexOf(needle, pos)) !== -1) {
-    const snippet = stripTags(html.slice(pos, pos + 260));
-    const m = snippet.match(rx);
-    if (m) {
-      const openPana = m[1];
-      const openDigit = m[2];
-      if (digitSumMod10(openPana) === Number(openDigit)) {
-        return { openPana, val: openDigit, closePana: '' };
-      }
+  // Strict HTML-tag-bounded title match so "NEW TIME BAZAR" or "NIGHT TIME BAZAR" can NEVER match "TIME BAZAR"!
+  const rx = new RegExp(`>\\s*${escaped}\\s*</(?:h[1-6]|strong|b|span|div|td)>([\\s\\S]{0,360}?)(\\d{3})-(\\d)(?!\\d|-\\d{3})`, 'gi');
+  let m;
+  while ((m = rx.exec(html)) !== null) {
+    const between = m[1];
+    if (/<h[1-6]\b|<strong\b|<\/tr>/i.test(between)) continue;
+    const textBetween = stripTags(between);
+    if (textBetween.length > 30) continue;
+    if (textBetween && !/^(?:jodi|panel|chart|live|result|:|-|\|)*$/i.test(textBetween)) continue;
+    const openPana = m[2];
+    const openDigit = m[3];
+    if (digitSumMod10(openPana) === Number(openDigit)) {
+      return { openPana, val: openDigit, closePana: '' };
     }
-    pos += needle.length;
   }
   return null;
 }
@@ -653,9 +697,25 @@ function verifyAgainstCrossCheck(market, remoteWeek, colIdx, cell, crossRows, op
     const skRow = crossRows.find((r) => r.startISO === remoteWeek.startISO);
     if (!skRow) return false;
     const skCell = skRow.cells[colIdx] || emptyPanaCell();
-    if (skCell.val !== cell.val) return false;
-    if (market.kind === 'pana' && (skCell.openPana !== cell.openPana || skCell.closePana !== cell.closePana)) {
-      return false;
+    // Safe live-Close fast-path: if primary already has a full 2-digit Jodi with valid 3-digit openPana + closePana math,
+    // AND cross-check already confirms the exact matching Open (+ matching openPana when present) while Close is still blank,
+    // accept it instead of stalling SRIDEVI / TIME BAZAR for hours (self-correction still runs on the last 2 cells!).
+    const primaryCloseMathValid =
+      /^\d{2}$/.test(cell.val) &&
+      /^\d{3}$/.test(cell.openPana) &&
+      /^\d{3}$/.test(cell.closePana) &&
+      digitSumMod10(cell.openPana) === Number(cell.val[0]) &&
+      digitSumMod10(cell.closePana) === Number(cell.val[1]);
+    const skConfirmedOpenOnly =
+      /^\d$/.test(skCell.val) &&
+      skCell.val === cell.val[0] &&
+      !skCell.closePana &&
+      (!skCell.openPana || skCell.openPana === cell.openPana);
+    if (!(primaryCloseMathValid && skConfirmedOpenOnly)) {
+      if (skCell.val !== cell.val) return false;
+      if (market.kind === 'pana' && (skCell.openPana !== cell.openPana || skCell.closePana !== cell.closePana)) {
+        return false;
+      }
     }
   }
   if (optionalLastWeekVals && Array.isArray(optionalLastWeekVals)) {

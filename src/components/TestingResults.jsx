@@ -306,6 +306,8 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
         if (rowFilter === 'CLOSE_HIT') return r.closePass;
         if (rowFilter === 'TOTAL_HIT') return r.totalPassWithCut;
         if (rowFilter === 'JODI_HIT') return r.jodiExactPass;
+        if (rowFilter === 'ML_PLAY') return r.mlGrade === 'PLAY';
+        if (rowFilter === 'ML_SKIP') return r.mlGrade === 'SKIP';
       } else {
         if (rowFilter === 'DAY_PASS') return r.singleDayPass;
         if (rowFilter === 'DAY_FAIL') return !r.singleDayPass;
@@ -334,7 +336,9 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
           ['OPEN_HIT', 'Open Hit'],
           ['CLOSE_HIT', 'Close Hit'],
           ['TOTAL_HIT', 'Total Hit'],
-          ['JODI_HIT', 'Jodi Hit']
+          ['JODI_HIT', 'Jodi Hit'],
+          ['ML_PLAY', 'ML Play'],
+          ['ML_SKIP', 'ML Skip']
         ]
       : [
           ['ALL', 'All'],
@@ -571,6 +575,29 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
             </div>
           )}
 
+          {/* ML Signal Accuracy Overview Strip (All Jodi Charts) */}
+          {mode === 'jodi' && aggJodi.mlCheckedTotal > 0 && (
+            <div className="glass-panel px-4 py-2.5 rounded-2xl border border-emerald-500/30 bg-slate-950/75 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300">ML Audit ({aggJodi.mlCheckedTotal}d):</span>
+                {aggJodi.mlStrongTotal > 0 && (
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-950/70 border border-emerald-400/55 text-emerald-200 font-black">
+                    STRONG PLAY: {aggJodi.mlStrongPass}/{aggJodi.mlStrongTotal} ({aggJodi.mlStrongPct}%)
+                  </span>
+                )}
+                <span className="px-2 py-0.5 rounded-lg bg-emerald-950/45 border border-emerald-500/35 text-emerald-300 font-bold">
+                  PLAY: {aggJodi.mlPlayPass}/{aggJodi.mlPlayTotal} ({aggJodi.mlPlayPct}%)
+                </span>
+                <span className="px-2 py-0.5 rounded-lg bg-amber-950/40 border border-amber-500/30 text-amber-200 font-bold">
+                  WATCH: {aggJodi.mlWatchPass}/{aggJodi.mlWatchTotal} ({aggJodi.mlWatchPct}%)
+                </span>
+                <span className="px-2 py-0.5 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-200 font-bold">
+                  SKIP: {aggJodi.mlSkipPass}/{aggJodi.mlSkipTotal} ({aggJodi.mlSkipPassPct}% • {aggJodi.mlSkipAvoidedFail} fails avoided ✓)
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Desktop Overview Table */}
           <div className="hidden md:block glass-panel rounded-3xl border border-slate-800 overflow-hidden shadow-xl">
             <div className="px-5 py-3.5 border-b border-slate-800/90 flex items-center justify-between">
@@ -594,6 +621,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                       <th className="py-3 px-3 text-center">Both</th>
                       <th className="py-3 px-3 text-center">Top-2 +Total</th>
                       <th className="py-3 px-3 text-center">Top-3 Jodi</th>
+                      <th className="py-3 px-3 text-center">ML Play</th>
                       <th className="py-3 px-4 text-right">Details</th>
                     </tr>
                   ) : (
@@ -621,7 +649,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                         <tr key={key} className="bg-slate-950/30">
                           <td className="py-3 px-4 text-slate-500">{idx + 1}</td>
                           <td className="py-3 px-4 font-bold text-slate-300 font-poppins">{disp}</td>
-                          <td colSpan={7} className="py-3 px-4 text-slate-500">
+                          <td colSpan={8} className="py-3 px-4 text-slate-500">
                             <span className="inline-flex items-center gap-1.5">
                               <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" /> Scanning last {windowDays} days...
                             </span>
@@ -684,6 +712,16 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                           <td className="py-3 px-3 text-center">
                             <span className="text-purple-300 font-black">{s.jodiExactPass}</span>/{s.n}
                             <span className="block text-[9px] text-slate-400">F8:{s.jodiFamPass} R:{s.jodiRevPass}</span>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            {s.mlPlayTotal > 0 ? (
+                              <>
+                                <span className={`font-black ${pctTone(s.mlPlayPct)}`}>{s.mlPlayPass}/{s.mlPlayTotal}</span>
+                                <span className="block text-[9px] text-slate-400">{s.mlPlayPct}%</span>
+                              </>
+                            ) : (
+                              <span className="text-[10px] text-slate-500">—</span>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-right">
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-900 border border-slate-700 group-hover:border-emerald-400/60 text-emerald-300 text-[10px] font-black transition">
@@ -1027,6 +1065,31 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
               )}
 
               {/* Passed Exact Jodis Strip */}
+              {mode === 'jodi' && selectedResult.summary.mlCheckedTotal > 0 && (
+                <div className="glass-panel px-4 py-2.5 rounded-2xl border border-emerald-500/30 bg-slate-950/75 flex items-center gap-2 flex-wrap text-[11px] font-mono">
+                  <span className="text-emerald-300 font-black uppercase text-[10px]">
+                    ML Signal Check:
+                  </span>
+                  {selectedResult.summary.mlStrongTotal > 0 && (
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-950/70 border border-emerald-400/55 text-emerald-200 font-black">
+                      SP {selectedResult.summary.mlStrongPass}/{selectedResult.summary.mlStrongTotal} ({selectedResult.summary.mlStrongPct}%)
+                    </span>
+                  )}
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-950/45 border border-emerald-500/35 text-emerald-300 font-bold">
+                    PLAY {selectedResult.summary.mlPlayPass}/{selectedResult.summary.mlPlayTotal} ({selectedResult.summary.mlPlayTotal ? `${selectedResult.summary.mlPlayPct}%` : '—'})
+                  </span>
+                  <span className="px-2 py-0.5 rounded-lg bg-amber-950/40 border border-amber-500/30 text-amber-200 font-bold">
+                    WATCH {selectedResult.summary.mlWatchPass}/{selectedResult.summary.mlWatchTotal} ({selectedResult.summary.mlWatchTotal ? `${selectedResult.summary.mlWatchPct}%` : '—'})
+                  </span>
+                  <span className="px-2 py-0.5 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-200 font-bold">
+                    SKIP {selectedResult.summary.mlSkipPass}/{selectedResult.summary.mlSkipTotal} ({selectedResult.summary.mlSkipTotal ? `${selectedResult.summary.mlSkipPassPct}%` : '—'} • {selectedResult.summary.mlSkipAvoidedFail} ✓)
+                  </span>
+                  <span className="text-[9.5px] text-slate-400">
+                    (✓ = PLAY passed or SKIP avoided fail · ✕ = miss)
+                  </span>
+                </div>
+              )}
+
               {mode === 'jodi' && selectedResult.summary.passedJodis.length > 0 && (
                 <div className="glass-panel px-4 py-2.5 rounded-2xl border border-purple-500/30 flex items-center gap-2 flex-wrap text-xs font-mono">
                   <span className="text-purple-300 font-black uppercase text-[10px] flex items-center gap-1">
@@ -1234,6 +1297,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Top-2 +Total</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Top-3 Brackets</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Day Result</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">ML Result</th>
                         </tr>
                       ) : (
                         <tr>
@@ -1252,7 +1316,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                     <tbody className="divide-y divide-slate-800/60">
                       {filteredRows.length === 0 ? (
                         <tr>
-                          <td colSpan={10} className="py-8 text-center text-slate-400">
+                          <td colSpan={11} className="py-8 text-center text-slate-400">
                             No days match this filter.
                           </td>
                         </tr>
@@ -1430,6 +1494,42 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                                     : '✕ FAIL'
                                 }
                               />
+                            </td>
+                            <td className="py-2 px-3 text-center whitespace-nowrap">
+                              {row.mlGrade ? (
+                                <div
+                                  title={`${row.mlLabel} (${row.mlScore}/99) • ${row.mlSummary || ''} • ${row.mlGrade === 'SKIP' ? (row.mlRight ? 'Correctly warned to skip a fail' : 'Passed despite skip warning') : (row.mlRight ? 'Signal passed' : 'Signal missed')}`}
+                                  className="inline-flex flex-col items-center gap-0.5"
+                                >
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-black tracking-wide ${
+                                      row.isOpenOnly
+                                        ? 'bg-sky-950/60 border-sky-400/50 text-sky-200'
+                                        : row.mlGrade === 'PLAY'
+                                        ? row.mlRight
+                                          ? 'bg-emerald-500/25 border-emerald-400/70 text-emerald-200'
+                                          : 'bg-rose-500/25 border-rose-400/65 text-rose-200'
+                                        : row.mlGrade === 'SKIP'
+                                        ? row.mlRight
+                                          ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                                          : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                                        : row.mlRight
+                                        ? 'bg-emerald-950/60 border-emerald-500/45 text-emerald-300'
+                                        : 'bg-rose-950/55 border-rose-500/45 text-rose-300'
+                                    }`}
+                                  >
+                                    <span>{row.mlStrong ? 'SP' : row.mlGrade}</span>
+                                    <span className="text-[11px] font-black">
+                                      {row.isOpenOnly ? '⏳' : row.mlRight ? '✓' : '✕'}
+                                    </span>
+                                  </span>
+                                  {row.mlScore !== null && (
+                                    <span className="text-[8.5px] text-slate-500">{row.mlScore}/99</span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-600">—</span>
+                              )}
                             </td>
                           </tr>
                           );

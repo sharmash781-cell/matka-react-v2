@@ -2,10 +2,10 @@
   "name": "KARNATAKA DAY",
   "displayName": "KARNATAKA DAY",
   "chartType": "jodi",
-  "rows": 317,
+  "rows": 318,
   "cols": 7,
-  "presetVersion": 3,
-  "updatedAt": "2026-12-27T11:09:23.555Z",
+  "presetVersion": 4,
+  "updatedAt": "2026-12-28T08:54:52.071Z",
   "data": [
     [
       {
@@ -7300,6 +7300,43 @@
         "r": 316,
         "c": 6,
         "val": "73"
+      }
+    ],
+    [
+      {
+        "r": 317,
+        "c": 0,
+        "val": "78"
+      },
+      {
+        "r": 317,
+        "c": 1,
+        "val": ""
+      },
+      {
+        "r": 317,
+        "c": 2,
+        "val": ""
+      },
+      {
+        "r": 317,
+        "c": 3,
+        "val": ""
+      },
+      {
+        "r": 317,
+        "c": 4,
+        "val": ""
+      },
+      {
+        "r": 317,
+        "c": 5,
+        "val": ""
+      },
+      {
+        "r": 317,
+        "c": 6,
+        "val": ""
       }
     ]
   ]

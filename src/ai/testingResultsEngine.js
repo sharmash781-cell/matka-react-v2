@@ -166,6 +166,12 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
   const top3Items = res.top3 || (res.top5 || []).slice(0, 3);
   const top3Jodis = top3Items.map((x) => x.jodi);
   const top2Conds = (res.topConditionPairs || []).slice(0, 2).map((x) => x.condPair);
+  const ci = res.confidenceInfo || null;
+  const mlGrade = ci?.mlGrade || null;
+  const mlStrong = Boolean(ci?.mlStrong);
+  const mlLabel = ci?.label || null;
+  const mlScore = ci?.mlScore ?? null;
+  const mlSummary = ci?.mlSummary || '';
 
   if (isOpenOnly) {
     return {
@@ -182,6 +188,12 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
       actualCondPair: null,
       isRed: false,
       isOpenOnly: true,
+      mlGrade,
+      mlStrong,
+      mlLabel,
+      mlScore,
+      mlSummary,
+      mlRight: null,
       openDigits: openInfo.digits,
       openExtraCut: openInfo.extraCut,
       openStandaloneMain: openInfo.standaloneMain,
@@ -253,6 +265,8 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
     : 'FAIL';
 
   const condPass = top2Conds.includes(actualCondPair);
+  // ML accuracy check: PLAY/WATCH right when draw passed; SKIP right when draw failed (avoided fail!)
+  const mlRight = mlGrade ? (mlGrade === 'SKIP' ? !dayPass : dayPass) : null;
 
   return {
     index: idx + 1,
@@ -268,6 +282,12 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
     actualCondPair,
     isRed: isRedJodi(val),
     isOpenOnly: false,
+    mlGrade,
+    mlStrong,
+    mlLabel,
+    mlScore,
+    mlSummary,
+    mlRight,
     openDigits: openInfo.digits,
     openExtraCut: openInfo.extraCut,
     openStandaloneMain: openInfo.standaloneMain,
@@ -309,10 +329,30 @@ const finalizeJodiSummary = (rows) => {
   let closePass = 0, closeDirect = 0, closeCut = 0;
   let totalExactPass = 0, totalWithCutPass = 0, minusExactPass = 0;
   let jodiExactPass = 0, jodiTop1Pass = 0, jodiRevPass = 0, jodiFamPass = 0, condPass = 0;
+  let mlPlayPass = 0, mlPlayTotal = 0, mlStrongPass = 0, mlStrongTotal = 0;
+  let mlWatchPass = 0, mlWatchTotal = 0, mlSkipPass = 0, mlSkipTotal = 0, mlRightCount = 0, mlCheckedTotal = 0;
   const passedJodis = [];
 
   for (const r of completedRows) {
     if (r.dayPass) dayPass++;
+    if (r.mlGrade) {
+      mlCheckedTotal++;
+      if (r.mlRight) mlRightCount++;
+      if (r.mlGrade === 'PLAY') {
+        mlPlayTotal++;
+        if (r.dayPass) mlPlayPass++;
+        if (r.mlStrong) {
+          mlStrongTotal++;
+          if (r.dayPass) mlStrongPass++;
+        }
+      } else if (r.mlGrade === 'WATCH') {
+        mlWatchTotal++;
+        if (r.dayPass) mlWatchPass++;
+      } else if (r.mlGrade === 'SKIP') {
+        mlSkipTotal++;
+        if (r.dayPass) mlSkipPass++;
+      }
+    }
     if (r.dayDirectPass) dayDirectPass++;
     if (r.dayBoth) dayBoth++;
     if (r.openPass) openPass++;
@@ -370,7 +410,23 @@ const finalizeJodiSummary = (rows) => {
     jodiFamPass,
     jodiFamPct: pct(jodiFamPass, n),
     condPass,
-    passedJodis
+    passedJodis,
+    mlPlayPass,
+    mlPlayTotal,
+    mlPlayPct: pct(mlPlayPass, mlPlayTotal),
+    mlStrongPass,
+    mlStrongTotal,
+    mlStrongPct: pct(mlStrongPass, mlStrongTotal),
+    mlWatchPass,
+    mlWatchTotal,
+    mlWatchPct: pct(mlWatchPass, mlWatchTotal),
+    mlSkipPass,
+    mlSkipTotal,
+    mlSkipAvoidedFail: mlSkipTotal - mlSkipPass,
+    mlSkipPassPct: pct(mlSkipPass, mlSkipTotal),
+    mlRightCount,
+    mlCheckedTotal,
+    mlRightPct: pct(mlRightCount, mlCheckedTotal)
   };
 };
 
@@ -542,6 +598,7 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
   if (isOpenOnly) {
     const otcExactPass = Boolean(openPana && top2OtcPanas.includes(openPana));
     const otcFamPass = Boolean(actualOpenFam && top2OtcPanas.some((p) => getPanaFamilyKey(p) === actualOpenFam));
+    const openPanaHit = openPanaExact || openPanaFam;
     return {
       index: idx + 1,
       rowNum: r + 1,
@@ -563,7 +620,11 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
       closeSinglePass: false,
       singleDayPass: openSinglePass,
       singleBothPass: false,
-      dayResult: openSinglePass ? 'OPEN_PASS' : 'OPEN_FAIL',
+      openPanaHit,
+      closePanaHit: false,
+      panaDayPass: openPanaHit,
+      panaBothPass: false,
+      dayResult: openPanaHit ? 'OPEN_PASS' : 'OPEN_FAIL',
       top2OtcPanas,
       otcExactPass,
       otcFamPass,
@@ -601,7 +662,6 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
   const closeSinglePass = closeSingles.includes(cl);
   const singleDayPass = openSinglePass || closeSinglePass;
   const singleBothPass = openSinglePass && closeSinglePass;
-  const dayResult = singleBothPass ? 'BOTH' : singleDayPass ? 'PASS' : 'FAIL';
 
   const otcExactPass = Boolean(
     (openPana && top2OtcPanas.includes(openPana)) ||
@@ -614,6 +674,13 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
 
   const closePanaExact = Boolean(closePana && top2ClosePanas.includes(closePana));
   const closePanaFam = Boolean(actualCloseFam && top2ClosePanas.some((p) => getPanaFamilyKey(p) === actualCloseFam));
+
+  // Strict Pana Pass Rule: PASS ONLY if Open Pana or Close Pana hits (Exact OR Family) — Singles alone do NOT count as Pass!
+  const openPanaHit = openPanaExact || openPanaFam;
+  const closePanaHit = closePanaExact || closePanaFam;
+  const panaDayPass = openPanaHit || closePanaHit;
+  const panaBothPass = openPanaHit && closePanaHit;
+  const dayResult = panaBothPass ? 'BOTH' : panaDayPass ? 'PASS' : 'FAIL';
 
   const anyPanaExact = openPanaExact || closePanaExact || otcExactPass;
   const anyPanaFam = openPanaFam || closePanaFam || otcFamPass;
@@ -666,6 +733,10 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
     closeSinglePass,
     singleDayPass,
     singleBothPass,
+    openPanaHit,
+    closePanaHit,
+    panaDayPass,
+    panaBothPass,
     dayResult,
     top2OtcPanas,
     otcExactPass,
@@ -695,6 +766,7 @@ const finalizePanaSummary = (rows) => {
   const liveRows = rows.filter((r) => r.isOpenOnly);
   const n = completedRows.length;
   let singleDayPass = 0, singleBothPass = 0, openSinglePass = 0, closeSinglePass = 0;
+  let panaDayPass = 0, panaBothPass = 0, openPanaHit = 0, closePanaHit = 0;
   let otcExactPass = 0, otcFamPass = 0;
   let openPanaExact = 0, openPanaFam = 0, closePanaExact = 0, closePanaFam = 0;
   let anyPanaExact = 0, anyPanaFam = 0;
@@ -707,6 +779,10 @@ const finalizePanaSummary = (rows) => {
     if (r.singleBothPass) singleBothPass++;
     if (r.openSinglePass) openSinglePass++;
     if (r.closeSinglePass) closeSinglePass++;
+    if (r.panaDayPass) panaDayPass++;
+    if (r.panaBothPass) panaBothPass++;
+    if (r.openPanaHit) openPanaHit++;
+    if (r.closePanaHit) closePanaHit++;
     if (r.otcExactPass) otcExactPass++;
     if (r.otcFamPass) otcFamPass++;
     if (r.openPanaExact) openPanaExact++;
@@ -728,8 +804,14 @@ const finalizePanaSummary = (rows) => {
   return {
     n,
     liveOpenRows: liveRows.length,
-    liveOpenPass: liveRows.filter((r) => r.openSinglePass).length,
+    liveOpenPass: liveRows.filter((r) => r.openPanaHit).length,
     latestRow: rows.length > 0 ? rows[rows.length - 1] : null,
+    panaDayPass,
+    panaDayFail: n - panaDayPass,
+    panaDayPct: pct(panaDayPass, n),
+    panaBothPass,
+    openPanaHit,
+    closePanaHit,
     singleDayPass,
     singleDayFail: n - singleDayPass,
     singleDayPct: pct(singleDayPass, n),
@@ -963,7 +1045,17 @@ export const aggregateJodiSummaries = (summaries = []) => {
     jodiTop1Pass: 0,
     jodiRevPass: 0,
     jodiFamPass: 0,
-    condPass: 0
+    condPass: 0,
+    mlPlayPass: 0,
+    mlPlayTotal: 0,
+    mlStrongPass: 0,
+    mlStrongTotal: 0,
+    mlWatchPass: 0,
+    mlWatchTotal: 0,
+    mlSkipPass: 0,
+    mlSkipTotal: 0,
+    mlRightCount: 0,
+    mlCheckedTotal: 0
   };
   for (const s of summaries) {
     if (!s) continue;
@@ -985,6 +1077,16 @@ export const aggregateJodiSummaries = (summaries = []) => {
     acc.jodiRevPass += s.jodiRevPass || 0;
     acc.jodiFamPass += s.jodiFamPass || 0;
     acc.condPass += s.condPass || 0;
+    acc.mlPlayPass += s.mlPlayPass || 0;
+    acc.mlPlayTotal += s.mlPlayTotal || 0;
+    acc.mlStrongPass += s.mlStrongPass || 0;
+    acc.mlStrongTotal += s.mlStrongTotal || 0;
+    acc.mlWatchPass += s.mlWatchPass || 0;
+    acc.mlWatchTotal += s.mlWatchTotal || 0;
+    acc.mlSkipPass += s.mlSkipPass || 0;
+    acc.mlSkipTotal += s.mlSkipTotal || 0;
+    acc.mlRightCount += s.mlRightCount || 0;
+    acc.mlCheckedTotal += s.mlCheckedTotal || 0;
   }
   return {
     ...acc,
@@ -1001,13 +1103,23 @@ export const aggregateJodiSummaries = (summaries = []) => {
     jodiExactFail: acc.n - acc.jodiExactPass,
     jodiExactPct: pct(acc.jodiExactPass, acc.n),
     jodiExactOrRevPass: acc.jodiExactPass + acc.jodiRevPass,
-    jodiFamPct: pct(acc.jodiFamPass, acc.n)
+    jodiFamPct: pct(acc.jodiFamPass, acc.n),
+    mlPlayPct: pct(acc.mlPlayPass, acc.mlPlayTotal),
+    mlStrongPct: pct(acc.mlStrongPass, acc.mlStrongTotal),
+    mlWatchPct: pct(acc.mlWatchPass, acc.mlWatchTotal),
+    mlSkipPassPct: pct(acc.mlSkipPass, acc.mlSkipTotal),
+    mlSkipAvoidedFail: acc.mlSkipTotal - acc.mlSkipPass,
+    mlRightPct: pct(acc.mlRightCount, acc.mlCheckedTotal)
   };
 };
 
 export const aggregatePanaSummaries = (summaries = []) => {
   const acc = {
     n: 0,
+    panaDayPass: 0,
+    panaBothPass: 0,
+    openPanaHit: 0,
+    closePanaHit: 0,
     singleDayPass: 0,
     singleBothPass: 0,
     openSinglePass: 0,
@@ -1032,6 +1144,10 @@ export const aggregatePanaSummaries = (summaries = []) => {
   for (const s of summaries) {
     if (!s) continue;
     acc.n += s.n || 0;
+    acc.panaDayPass += s.panaDayPass || 0;
+    acc.panaBothPass += s.panaBothPass || 0;
+    acc.openPanaHit += s.openPanaHit || 0;
+    acc.closePanaHit += s.closePanaHit || 0;
     acc.singleDayPass += s.singleDayPass || 0;
     acc.singleBothPass += s.singleBothPass || 0;
     acc.openSinglePass += s.openSinglePass || 0;
@@ -1055,6 +1171,8 @@ export const aggregatePanaSummaries = (summaries = []) => {
   }
   return {
     ...acc,
+    panaDayFail: acc.n - acc.panaDayPass,
+    panaDayPct: pct(acc.panaDayPass, acc.n),
     singleDayFail: acc.n - acc.singleDayPass,
     singleDayPct: pct(acc.singleDayPass, acc.n),
     totalExactFail: acc.n - acc.totalExactPass,

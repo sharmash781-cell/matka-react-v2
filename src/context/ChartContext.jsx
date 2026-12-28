@@ -14,6 +14,11 @@ import kalyanNightPreset from '../data/kalyan_night_preset.json';
 import srideviPanaPreset from '../data/sridevi_pana_preset.json';
 import timeBazarPanaPreset from '../data/time_bazar_pana_preset.json';
 import kalyanPanaPreset from '../data/kalyan_pana_preset.json';
+import milanDayyPanaPreset from '../data/milan_dayy_pana_preset.json';
+import srideviNightPanaPreset from '../data/sridevi_night_pana_preset.json';
+import milanNighttPanaPreset from '../data/milan_nightt_pana_preset.json';
+import rajaDhaniNightPanaPreset from '../data/raja_dhani_night_pana_preset.json';
+import mainBazarPanaPreset from '../data/main_bazar_pana_preset.json';
 import { EXTRA_PRESETS_CATALOG } from '../data/extra_presets_catalog';
 import { fetchLiveChartData, fetchGithubSyncManifest, fetchLatestGithubPreset } from '../utils/dpbossSync';
 import {
@@ -153,14 +158,19 @@ export const BASE_CHARTS = {
   "TIME BAZAR": timeBazarPreset,
   "TIME BAZAR (PANA)": timeBazarPanaPreset,
   "MILAN DAYY": milanDayyPreset,
+  "MILAN DAYY (PANA)": milanDayyPanaPreset,
   "KALYAN": kalyanPreset,
   "KALYAN (PANA)": kalyanPanaPreset,
   "SRIDEVI NIGHT": srideviNightPreset,
+  "SRIDEVI NIGHT (PANA)": srideviNightPanaPreset,
   "SITA NIGHT": sitaNightPreset,
   "NIGHT TIME BAZAAR": nightTimeBazaarPreset,
   "MILAN NIGHTT": milanNighttPreset,
+  "MILAN NIGHTT (PANA)": milanNighttPanaPreset,
   "MAIN BAZAR": mainBazarPreset,
+  "MAIN BAZAR (PANA)": mainBazarPanaPreset,
   "RAJADHANI NIGHT": rajaDhaniNightPreset,
+  "RAJADHANI NIGHT (PANA)": rajaDhaniNightPanaPreset,
   "KALYAN NIGHT": kalyanNightPreset
 };
 

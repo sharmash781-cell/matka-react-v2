@@ -823,19 +823,35 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   <span className="bg-indigo-950/70 px-2.5 py-1 rounded-lg border border-indigo-500/45">Cond (CN-C): <strong className="text-indigo-200">{top1.condPair}</strong></span>
                   {predictionResult.confidenceInfo && (
                     <span
-                      title={`12.5k-draw tier avg: ${predictionResult.confidenceInfo.benchPct} • Last ${audit?.n || 0} 2-Fam=${predictionResult.confidenceInfo.any2FamPct}% • MaxF=${predictionResult.confidenceInfo.maxFailStreak}d • LL=${predictionResult.confidenceInfo.logLossAvg} (random 2.3026)`}
+                      title={`6.2k-draw unseen test avg: ${predictionResult.confidenceInfo.benchPct} • ${predictionResult.confidenceInfo.mlSummary} • Agree=${predictionResult.confidenceInfo.agreeCount}/8 • Regime=${predictionResult.confidenceInfo.regimeShift} • LL=${predictionResult.confidenceInfo.logLossAvg} (rand 2.3026)`}
                       className={`px-2.5 py-1 rounded-lg border font-black uppercase tracking-wide ${
-                        predictionResult.confidenceInfo.tier === 'HIGH'
-                          ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-200'
-                          : predictionResult.confidenceInfo.tier === 'MED'
-                          ? 'bg-amber-950/75 border-amber-400/50 text-amber-200'
-                          : 'bg-rose-950/75 border-rose-400/50 text-rose-200'
+                        predictionResult.confidenceInfo.mlGrade === 'PLAY'
+                          ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-200'
+                          : predictionResult.confidenceInfo.mlGrade === 'WATCH'
+                          ? 'bg-amber-950/75 border-amber-400/55 text-amber-200'
+                          : 'bg-rose-950/85 border-rose-400/70 text-rose-200'
                       }`}
                     >
-                      Signal: {predictionResult.confidenceInfo.label} ({predictionResult.confidenceInfo.dayPct}%)
+                      ML: {predictionResult.confidenceInfo.label} ({predictionResult.confidenceInfo.mlScore}/99)
                     </span>
                   )}
                 </div>
+                {predictionResult.confidenceInfo?.mlSummary && (
+                  <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 text-[10px] font-mono text-slate-300">
+                    <span className={`px-2 py-0.5 rounded-md border ${
+                      predictionResult.confidenceInfo.mlGrade === 'PLAY'
+                        ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300'
+                        : predictionResult.confidenceInfo.mlGrade === 'SKIP'
+                        ? 'bg-rose-950/40 border-rose-500/35 text-rose-300'
+                        : 'bg-amber-950/35 border-amber-500/30 text-amber-300'
+                    }`}>
+                      {predictionResult.confidenceInfo.mlSummary}
+                    </span>
+                    <span className="text-slate-400">
+                      Agree {predictionResult.confidenceInfo.agreeCount}/8 • Regime {predictionResult.confidenceInfo.regimeStatus} ({predictionResult.confidenceInfo.regimeShift})
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="text-center md:text-right bg-slate-950/75 px-6 py-4 rounded-2xl border border-blue-500/30 min-w-[170px]">
@@ -946,6 +962,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                 {predictionResult.confidenceInfo && (
                   <div className="bg-slate-900/85 border border-slate-800 rounded-lg px-2 py-1 flex items-center justify-between gap-1">
                     <span className="text-slate-300">2-Fam <strong className={predictionResult.confidenceInfo.any2FamPct >= 67 ? 'text-emerald-300' : predictionResult.confidenceInfo.any2FamPct >= 64 ? 'text-amber-300' : 'text-rose-300'}>{predictionResult.confidenceInfo.any2FamPct}%</strong></span>
+                    <span className="text-slate-400">Agree <strong className={predictionResult.confidenceInfo.agreeCount >= 6 ? 'text-emerald-300' : predictionResult.confidenceInfo.agreeCount <= 3 ? 'text-rose-300' : 'text-amber-300'}>{predictionResult.confidenceInfo.agreeCount}/8</strong></span>
                     <span className="text-slate-400">MaxF <strong className={predictionResult.confidenceInfo.maxFailStreak <= 3 ? 'text-emerald-300' : predictionResult.confidenceInfo.maxFailStreak <= 5 ? 'text-amber-300' : 'text-rose-300'}>{predictionResult.confidenceInfo.maxFailStreak}d</strong></span>
                   </div>
                 )}
@@ -1008,6 +1025,24 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   </div>
                 ))}
               </div>
+              {predictionResult.confidenceInfo?.openML && (
+                <div
+                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border font-mono text-[10px] ${
+                    predictionResult.confidenceInfo.openML.grade === 'PLAY'
+                      ? 'bg-emerald-950/60 border-emerald-400/55 text-emerald-200'
+                      : predictionResult.confidenceInfo.openML.grade === 'SKIP'
+                      ? 'bg-rose-950/60 border-rose-400/55 text-rose-200'
+                      : 'bg-amber-950/50 border-amber-400/45 text-amber-200'
+                  }`}
+                >
+                  <span className="font-black uppercase tracking-wide shrink-0">
+                    Open: {predictionResult.confidenceInfo.openML.label} ({predictionResult.confidenceInfo.openML.score})
+                  </span>
+                  <span className="text-[9px] opacity-85 truncate">
+                    {predictionResult.confidenceInfo.openML.reason}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="glass-panel p-4 rounded-2xl border border-blue-500/30 space-y-2.5">
@@ -1043,6 +1078,24 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   </div>
                 ))}
               </div>
+              {predictionResult.confidenceInfo?.closeML && (
+                <div
+                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border font-mono text-[10px] ${
+                    predictionResult.confidenceInfo.closeML.grade === 'PLAY'
+                      ? 'bg-emerald-950/60 border-emerald-400/55 text-emerald-200'
+                      : predictionResult.confidenceInfo.closeML.grade === 'SKIP'
+                      ? 'bg-rose-950/60 border-rose-400/55 text-rose-200'
+                      : 'bg-amber-950/50 border-amber-400/45 text-amber-200'
+                  }`}
+                >
+                  <span className="font-black uppercase tracking-wide shrink-0">
+                    Close: {predictionResult.confidenceInfo.closeML.label} ({predictionResult.confidenceInfo.closeML.score})
+                  </span>
+                  <span className="text-[9px] opacity-85 truncate">
+                    {predictionResult.confidenceInfo.closeML.reason}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="space-y-3">

@@ -3,7 +3,8 @@ import { useChart, useActiveTab, sortChartsByMarketTime, getChartDisplayName, st
 import { JodiPredictor } from './JodiPredictor';
 import { PanaPredictor } from './PanaPredictor';
 import { TestingResults } from './TestingResults';
-import { ClipboardCheck } from 'lucide-react';
+import { BestMarketsPanel } from './BestMarketsPanel';
+import { ClipboardCheck, Sparkles } from 'lucide-react';
 
 const isPanaEntry = (key, ch) => {
   if (ch?.chartType === 'pana' || /\b(PANA|PANEL)\b/i.test(key || '')) return true;
@@ -26,6 +27,7 @@ export const PredictorEngine = ({ isActive = true }) => {
   const { charts, activeChartName, setActiveChartName, activeChart } = useChart();
   const { registerBackHandler, unregisterBackHandler } = useActiveTab();
   const [showTesting, setShowTesting] = useState(false);
+  const [showBestMarkets, setShowBestMarkets] = useState(false);
   const [testingInitialMode, setTestingInitialMode] = useState('jodi');
 
   useEffect(() => {
@@ -33,8 +35,13 @@ export const PredictorEngine = ({ isActive = true }) => {
       registerBackHandler('predictor-testing', () => setShowTesting(false));
       return () => unregisterBackHandler('predictor-testing');
     }
+    if (isActive && showBestMarkets) {
+      registerBackHandler('predictor-best-markets', () => setShowBestMarkets(false));
+      return () => unregisterBackHandler('predictor-best-markets');
+    }
     unregisterBackHandler('predictor-testing');
-  }, [isActive, showTesting, registerBackHandler, unregisterBackHandler]);
+    unregisterBackHandler('predictor-best-markets');
+  }, [isActive, showTesting, showBestMarkets, registerBackHandler, unregisterBackHandler]);
 
   const allSortedChartKeys = sortChartsByMarketTime(Object.keys(charts || {}));
   const panaChartKeys = allSortedChartKeys.filter((k) => isPanaEntry(k, charts[k]));
@@ -42,12 +49,25 @@ export const PredictorEngine = ({ isActive = true }) => {
   const isCurrentPana = isPanaEntry(activeChartName, activeChart);
 
   const handleOpenTesting = () => {
+    setShowBestMarkets(false);
     setTestingInitialMode(isCurrentPana ? 'pana' : 'jodi');
     setShowTesting(true);
   };
 
+  const handleOpenBestMarkets = () => {
+    setShowTesting(false);
+    setShowBestMarkets(true);
+  };
+
+  const handleSelectBestMarket = (chartKey) => {
+    setShowBestMarkets(false);
+    setShowTesting(false);
+    setActiveChartName(chartKey);
+  };
+
   const handleSwitchMode = (targetMode) => {
     setShowTesting(false);
+    setShowBestMarkets(false);
     const base = stripPanaKeySuffix(getChartDisplayName(activeChartName, activeChart))
       .replace(/\s+(?:PANA|PANEL)$/i, '')
       .trim();
@@ -76,13 +96,13 @@ export const PredictorEngine = ({ isActive = true }) => {
           type="button"
           onClick={() => handleSwitchMode('jodi')}
           className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition active:scale-95 ${
-            !showTesting && !isCurrentPana
+            !showTesting && !showBestMarkets && !isCurrentPana
               ? 'bg-gradient-to-r from-blue-600 to-pink-600 text-white shadow-lg'
               : 'text-slate-400 hover:text-white'
           }`}
         >
           <span>Jodi Predictor</span>
-          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${!showTesting && !isCurrentPana ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'}`}>
+          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${!showTesting && !showBestMarkets && !isCurrentPana ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'}`}>
             {jodiChartKeys.length}
           </span>
         </button>
@@ -91,14 +111,29 @@ export const PredictorEngine = ({ isActive = true }) => {
           disabled={panaChartKeys.length === 0}
           onClick={() => handleSwitchMode('pana')}
           className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed ${
-            !showTesting && isCurrentPana
+            !showTesting && !showBestMarkets && isCurrentPana
               ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-lg'
               : 'text-slate-400 hover:text-white'
           }`}
         >
           <span>Pana Predictor</span>
-          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${!showTesting && isCurrentPana ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'}`}>
+          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${!showTesting && !showBestMarkets && isCurrentPana ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'}`}>
             {panaChartKeys.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={handleOpenBestMarkets}
+          className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition active:scale-95 ${
+            showBestMarkets
+              ? 'bg-gradient-to-r from-amber-500 to-emerald-500 text-slate-950 shadow-lg'
+              : 'text-amber-300/90 hover:text-white hover:bg-amber-500/10'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>Best Markets</span>
+          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${showBestMarkets ? 'bg-slate-950/20 text-slate-950' : 'bg-amber-950/80 text-amber-300 border border-amber-500/30'}`}>
+            ML
           </span>
         </button>
         <button
@@ -125,6 +160,15 @@ export const PredictorEngine = ({ isActive = true }) => {
       <>
         {modeBar}
         <TestingResults initialMode={testingInitialMode} initialChartKey={activeChartName} isActive={isActive} />
+      </>
+    );
+  }
+
+  if (showBestMarkets) {
+    return (
+      <>
+        {modeBar}
+        <BestMarketsPanel onSelectMarket={handleSelectBestMarket} />
       </>
     );
   }
