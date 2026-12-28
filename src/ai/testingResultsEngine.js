@@ -582,9 +582,9 @@ const buildPanaRowRecord = (cell, idx, res, dates) => {
   const closeSingles = (res.topCloseSingles || []).slice(0, 3).map((x) => x.digit);
   const openSinglePass = openSingles.includes(o);
 
-  const top2OtcPanas = (res.top4OTCPanas || []).slice(0, 4).map((x) => x.pana);
-  const top2OpenPanas = (res.topOpenPanas || []).slice(0, 6).map((x) => x.pana);
-  const top2ClosePanas = (res.topClosePanas || []).slice(0, 6).map((x) => x.pana);
+  const top2OtcPanas = (res.top4OTCPanas || []).slice(0, 3).map((x) => x.pana);
+  const top2OpenPanas = (res.topOpenPanas || []).slice(0, 3).map((x) => x.pana);
+  const top2ClosePanas = (res.topClosePanas || []).slice(0, 3).map((x) => x.pana);
   const openPanaExact = Boolean(openPana && top2OpenPanas.includes(openPana));
   const openPanaFam = Boolean(actualOpenFam && top2OpenPanas.some((p) => getPanaFamilyKey(p) === actualOpenFam));
 

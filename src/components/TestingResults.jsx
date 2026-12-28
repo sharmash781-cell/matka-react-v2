@@ -1191,7 +1191,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                     valueClass="text-slate-300"
                   />
                   <KpiCard
-                    label="OTC Top-4 Pana"
+                    label="OTC Top-3 Pana"
                     value={`${selectedResult.summary.otcExactPass} Ex`}
                     sub={`Family Hit: ${selectedResult.summary.otcFamPass}/${selectedResult.summary.n}`}
                     accent="border-teal-500/30"
@@ -1455,8 +1455,8 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                           <th className="py-2.5 px-3 whitespace-nowrap">Week / Day</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Actual Result</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Singles (Info)</th>
-                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Open / Close Pana (2)</th>
-                          <th className="py-2.5 px-3 text-center whitespace-nowrap">OTC Panas (2)</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Open / Close Pana (3)</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">OTC Panas (3)</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Top-2 +Total</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Top-2 Bracket</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Pana Result</th>

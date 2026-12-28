@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Updated Jwala app logo from penguin to glossy golden-yellow half-moon emblem with bold white JWALA text',
+    notes: 'Pana Predictor v2.5.0: Strictly Top-3 Panas (OTC 3 Fresh Backup Families, 0% overlap), 220-Pana 35-Family Mass Posterior, 2x(Jodi+Total) Cross-Family Pattern, Causal Negative Anti-Echo Penalties & Stage-2 Sharp Exact-Pana Ranker (Pana-only)',
     builtAt: new Date().toISOString()
   };
 

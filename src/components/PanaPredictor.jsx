@@ -111,9 +111,9 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
       `${r.profile.title.toUpperCase()}`,
       `Week #${r.targetRowDisplay} • ${r.colHeaderDisplay}`,
       '',
-      `TOP 4 OTC PANAS: ${r.top4OTCPanas.slice(0, 4).map((x) => `${x.pana}${x.type === 'DP' ? '(DP)' : ''}`).join(', ')}`,
-      `OPEN PANAS (6): ${r.topOpenPanas.slice(0, 6).map((x) => `${x.pana}${x.type === 'DP' ? '(DP)' : ''}`).join(', ')}`,
-      `CLOSE PANAS (6): ${r.topClosePanas.slice(0, 6).map((x) => `${x.pana}${x.type === 'DP' ? '(DP)' : ''}`).join(', ')}`,
+      `TOP 3 OTC PANAS: ${r.top4OTCPanas.slice(0, 3).map((x) => `${x.pana}${x.type === 'DP' ? '(DP)' : ''}`).join(', ')}`,
+      `OPEN PANAS (3): ${r.topOpenPanas.slice(0, 3).map((x) => `${x.pana}${x.type === 'DP' ? '(DP)' : ''}`).join(', ')}`,
+      `CLOSE PANAS (3): ${r.topClosePanas.slice(0, 3).map((x) => `${x.pana}${x.type === 'DP' ? '(DP)' : ''}`).join(', ')}`,
       `BRACKETS: ${r.topBrackets.slice(0, 2).map((x) => x.jodi).join(', ')}`,
       `CONDITION (CN-CLOSE): ${(r.topConditionPairs || []).slice(0, 2).map((x) => `${x.condPair} (${x.jodis.join('/')})`).join(', ')}`,
       `PLUS TOTAL (+T): ${(r.topPlusTotals || []).slice(0, 2).map((x) => x.digit).join(', ')} | MINUS TOTAL (-T): ${(r.topMinusTotals || []).slice(0, 2).map((x) => x.digit).join(', ')}`,
@@ -744,6 +744,20 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
                         Red Pair
                       </span>
                     )}
+                    {predictionResult.panaCoverageInfo && (
+                      <span
+                        title={`Top-3 Open (${predictionResult.panaCoverageInfo.openTop3MassPct}%) + Top-3 Close (${predictionResult.panaCoverageInfo.closeTop3MassPct}%) = ${predictionResult.panaCoverageInfo.eitherOCProbPct}% O/C • With Orthogonal OTC-3 = ${predictionResult.panaCoverageInfo.combined9ProbPct}% across ${predictionResult.panaCoverageInfo.uniqueFamiliesCovered} unique families`}
+                        className={`px-2.5 py-1 rounded-lg border text-[10px] font-black uppercase tracking-wide ${
+                          predictionResult.panaCoverageInfo.tier === 'SHARP'
+                            ? 'bg-emerald-950/80 border-emerald-400/65 text-emerald-200'
+                            : predictionResult.panaCoverageInfo.tier === 'BALANCED'
+                            ? 'bg-amber-950/75 border-amber-400/55 text-amber-200'
+                            : 'bg-slate-900 border-slate-700 text-slate-300'
+                        }`}
+                      >
+                        {predictionResult.panaCoverageInfo.label} • O/C {predictionResult.panaCoverageInfo.eitherOCProbPct}% · +OTC {predictionResult.panaCoverageInfo.combined9ProbPct}%
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -889,19 +903,19 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
             </div>
           )}
 
-          {/* TOP 4 OTC PANAS (OPEN OR CLOSE — 4 DISTINCT CUT-FAMILIES) */}
+          {/* ORTHOGONAL TOP 3 OTC PANAS (3 FRESH BACKUP CUT-FAMILIES OUTSIDE OPEN/CLOSE TOP 3) */}
           <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-amber-500/35 space-y-3">
             <div className="flex justify-between items-center flex-wrap gap-2">
               <h3 className="text-sm font-black uppercase tracking-wider text-amber-300 flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-400" /> Top 4 Panas (Open or Close • 4 Families)
+                <Trophy className="w-4 h-4 text-amber-400" /> Top 3 Panas (OTC • 3 Fresh Backup Families)
               </h3>
               <span className="text-[10px] text-slate-400 font-mono">
-                Combined Open + Close rank
+                Zero overlap with Open/Close Top 3 • {predictionResult.panaCoverageInfo ? `${predictionResult.panaCoverageInfo.uniqueFamiliesCovered} unique families total` : 'Max unique coverage'}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {predictionResult.top4OTCPanas.slice(0, 4).map((item, idx) => {
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {predictionResult.top4OTCPanas.slice(0, 3).map((item, idx) => {
                 const famKey = `otc_${item.pana}`;
                 const showFam = !!openFamilyCard[famKey];
                 return (
@@ -954,19 +968,14 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
             </div>
           </div>
 
-          {/* OPEN PANAS (TOP 6, CUT-FAMILY DIVERSE + DP SURGE) & CLOSE PANAS (TOP 6) */}
+          {/* OPEN PANAS (TOP 3, FAMILY-MASS POSTERIOR) & CLOSE PANAS (TOP 3) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* OPEN PANAS */}
             <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-emerald-500/30 space-y-3">
               <div className="flex items-center justify-between flex-wrap gap-1.5">
-                <h3 className="text-sm font-black uppercase tracking-wider text-emerald-400">Open Panas (Top 6 • 6 Families)</h3>
+                <h3 className="text-sm font-black uppercase tracking-wider text-emerald-400">Open Panas (Top 3 • 3 Families)</h3>
                 <div className="flex items-center gap-1.5">
-                  {predictionResult.panaRegimeInfo?.dpSurgeOpen && (
-                    <span className="text-[9px] font-mono font-black uppercase px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200">
-                      +1 DP Surge
-                    </span>
-                  )}
-                  <span className="text-[10px] font-mono text-slate-400">Top 3 Singles</span>
+                  <span className="text-[10px] font-mono text-slate-400">Family-Mass Rank</span>
                 </div>
               </div>
 
@@ -985,8 +994,8 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {predictionResult.topOpenPanas.slice(0, 6).map((item, idx) => {
+              <div className="grid grid-cols-3 gap-2">
+                {predictionResult.topOpenPanas.slice(0, 3).map((item, idx) => {
                   const famKey = `op_${item.pana}`;
                   const showFam = !!openFamilyCard[famKey];
                   return (
@@ -995,8 +1004,8 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
                       className={`rounded-2xl p-2.5 space-y-1 transition border ${
                         item.type === 'DP'
                           ? 'bg-amber-950/30 border-amber-400/50 hover:border-amber-300'
-                          : idx < 2
-                          ? 'bg-emerald-950/25 border-emerald-500/45 hover:border-emerald-400'
+                          : idx === 0
+                          ? 'bg-emerald-950/30 border-emerald-400/60 hover:border-emerald-300'
                           : 'bg-slate-950/65 border-slate-800 hover:border-emerald-500/45'
                       }`}
                     >
@@ -1005,8 +1014,8 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
                         <span className={`px-1.5 py-0.5 rounded border font-black ${getTypeBadgeClass(item.type)}`}>{item.type}</span>
                       </div>
                       <div className="text-center py-0.5">
-                        <span className={`font-black font-mono text-white tracking-wider ${idx < 2 ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'}`}>{item.pana}</span>
-                        <span className="block text-[9px] font-mono text-slate-400 mt-0.5">O <strong className="text-emerald-300">{item.total}</strong> • {item.matchPct}%</span>
+                        <span className="font-black font-mono text-white tracking-wider text-2xl sm:text-3xl">{item.pana}</span>
+                        <span className="block text-[9px] font-mono text-slate-400 mt-0.5">O <strong className="text-emerald-300">{item.total}</strong> • {item.famProb ? `${item.famProb}%` : `${item.matchPct}%`}</span>
                       </div>
                       <button
                         type="button"
@@ -1025,14 +1034,9 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
             {/* CLOSE PANAS */}
             <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-blue-500/30 space-y-3">
               <div className="flex items-center justify-between flex-wrap gap-1.5">
-                <h3 className="text-sm font-black uppercase tracking-wider text-blue-400">Close Panas (Top 6 • 6 Families)</h3>
+                <h3 className="text-sm font-black uppercase tracking-wider text-blue-400">Close Panas (Top 3 • 3 Families)</h3>
                 <div className="flex items-center gap-1.5">
-                  {predictionResult.panaRegimeInfo?.dpSurgeClose && (
-                    <span className="text-[9px] font-mono font-black uppercase px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-200">
-                      +1 DP Surge
-                    </span>
-                  )}
-                  <span className="text-[10px] font-mono text-slate-400">Top 3 Singles</span>
+                  <span className="text-[10px] font-mono text-slate-400">Family-Mass Rank</span>
                 </div>
               </div>
 
@@ -1051,8 +1055,8 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {predictionResult.topClosePanas.slice(0, 6).map((item, idx) => {
+              <div className="grid grid-cols-3 gap-2">
+                {predictionResult.topClosePanas.slice(0, 3).map((item, idx) => {
                   const famKey = `cl_${item.pana}`;
                   const showFam = !!openFamilyCard[famKey];
                   return (
@@ -1061,8 +1065,8 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
                       className={`rounded-2xl p-2.5 space-y-1 transition border ${
                         item.type === 'DP'
                           ? 'bg-amber-950/30 border-amber-400/50 hover:border-amber-300'
-                          : idx < 2
-                          ? 'bg-blue-950/25 border-blue-500/45 hover:border-blue-400'
+                          : idx === 0
+                          ? 'bg-blue-950/30 border-blue-400/60 hover:border-blue-300'
                           : 'bg-slate-950/65 border-slate-800 hover:border-blue-500/45'
                       }`}
                     >
@@ -1071,8 +1075,8 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
                         <span className={`px-1.5 py-0.5 rounded border font-black ${getTypeBadgeClass(item.type)}`}>{item.type}</span>
                       </div>
                       <div className="text-center py-0.5">
-                        <span className={`font-black font-mono text-white tracking-wider ${idx < 2 ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'}`}>{item.pana}</span>
-                        <span className="block text-[9px] font-mono text-slate-400 mt-0.5">C <strong className="text-blue-300">{item.total}</strong> • {item.matchPct}%</span>
+                        <span className="font-black font-mono text-white tracking-wider text-2xl sm:text-3xl">{item.pana}</span>
+                        <span className="block text-[9px] font-mono text-slate-400 mt-0.5">C <strong className="text-blue-300">{item.total}</strong> • {item.famProb ? `${item.famProb}%` : `${item.matchPct}%`}</span>
                       </div>
                       <button
                         type="button"
@@ -1088,6 +1092,76 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
               </div>
             </div>
           </div>
+
+          {/* DOUBLE-(JODI + TOTAL) CROSS-FAMILY TRACKER CARD */}
+          {(predictionResult.doubleJodiTotalInfo?.cross || predictionResult.doubleJodiTotalInfo?.vertical) && (
+            <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-amber-500/35 bg-gradient-to-br from-slate-950/90 via-slate-900/90 to-amber-950/20 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black uppercase tracking-wider text-amber-300 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-400" /> Double (Jodi + Total) Cross-Family Pattern
+                  </h3>
+                  <p className="text-[10px] font-mono text-slate-400 mt-0.5">
+                    2 × (Jodi + Total) → 3-Digit Pana Family • Self-weighted per chart &amp; side (auto-boosts when chart beats chance)
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {[
+                  { key: 'cross', label: 'Cross Family', accent: 'amber', info: predictionResult.doubleJodiTotalInfo.cross },
+                  { key: 'vertical', label: 'Vertical Family', accent: 'cyan', info: predictionResult.doubleJodiTotalInfo.vertical }
+                ].map(({ key, label, accent, info }) => {
+                  if (!info) return null;
+                  const borderCls = accent === 'amber' ? 'border-amber-500/35' : 'border-cyan-500/35';
+                  const titleCls = accent === 'amber' ? 'text-amber-300' : 'text-cyan-300';
+                  return (
+                    <div key={`djt_${key}`} className={`bg-slate-950/75 border ${borderCls} rounded-2xl p-3 space-y-2.5`}>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className={`text-[11px] font-black uppercase tracking-wider ${titleCls}`}>
+                          {info.dir} {label} ({info.dirLabel})
+                        </span>
+                        <span className="text-[9px] font-mono text-slate-400">
+                          Hist O:<strong className="text-emerald-300">{info.openActualPct}%</strong>(×{info.openLift}) · C:<strong className="text-blue-300">{info.closeActualPct}%</strong>(×{info.closeLift})
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/85 border border-slate-800 rounded-xl px-2.5 py-2 font-mono text-[10px]">
+                        <span className="text-slate-300">
+                          W{info.srcRowNum}·{info.srcDay} <strong className="text-white">{info.jodi}</strong> → <span className="text-amber-200">{info.formula}</span>
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-black">
+                          Fam {info.familyKey} ({info.family.length}P)
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {info.family.map((fp) => (
+                            <span
+                              key={`djtf_${key}_${fp}`}
+                              className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                                fp === info.topOpenPana || fp === info.topClosePana
+                                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200 font-black'
+                                  : fp === info.normPana
+                                  ? 'bg-amber-500/20 border-amber-400/55 text-amber-200 font-bold'
+                                  : 'bg-slate-900 border-slate-800 text-slate-300'
+                              }`}
+                            >
+                              {fp}
+                            </span>
+                          ))}
+                        </div>
+                        <span className="text-[9px] text-slate-400">
+                          Top O:<strong className="text-emerald-300">{info.topOpenPana}</strong> · C:<strong className="text-blue-300">{info.topClosePana}</strong>
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* DIAGONAL D3 (LAST PANA DIGIT ↘ / ↙) TRACKER CARD */}
           {(predictionResult.diagonalD3Info?.open || predictionResult.diagonalD3Info?.close) && (
