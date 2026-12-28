@@ -1,7 +1,7 @@
 {
-  "version": "2.4.4",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.4",
-  "checksum": "05370178ee97c1cc036ab2f5671c2c7987f5a84da6ec5c03b507761de94d5bf0",
-  "notes": "Added separate app-only Digit-Sum (Top 2) card under Top Totals for SRIDEVI, TIME BAZAR & SRIDEVI NIGHT (Down/Up digits + formula, skips holidays, not in Telegram)",
-  "builtAt": "2026-12-28T06:50:42.218Z"
+  "version": "2.4.5",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.4.5",
+  "checksum": "d62c86e5bbe510a9e8ba0042c20ff4c58f521a768cd2c17585a158425fef94ea",
+  "notes": "Hotfix: fixed ReferenceError (selectedChartKey -> activeChartName) in JodiPredictor + made Digit-Sum (Top 2) digits big & bold below Top Totals",
+  "builtAt": "2026-12-28T06:56:46.447Z"
 }
