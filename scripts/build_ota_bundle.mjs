@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Added Best Markets Results tab beside Skip (no tomorrow mix) + Milan Day Total ±1/±2 pattern card + 21-market auto-sync fix for all 8 Pana charts + clean Testing Results header',
+    notes: 'Updated Jwala app logo from penguin to glossy golden-yellow half-moon emblem with bold white JWALA text',
     builtAt: new Date().toISOString()
   };
 
