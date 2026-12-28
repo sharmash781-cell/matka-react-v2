@@ -1,7 +1,7 @@
 {
-  "version": "2.5.0",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.5.0",
-  "checksum": "89d8667a61b10486a29610378b49042f7c9d0b2105c6903fce206ed814819fb4",
-  "notes": "Pana Predictor v2.5.0: Strictly Top-3 Panas (OTC 3 Fresh Backup Families, 0% overlap), 220-Pana 35-Family Mass Posterior, 2x(Jodi+Total) Cross-Family Pattern, Causal Negative Anti-Echo Penalties & Stage-2 Sharp Exact-Pana Ranker (Pana-only)",
-  "builtAt": "2026-12-28T15:56:24.117Z"
+  "version": "2.5.1",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.5.1",
+  "checksum": "d4c7b520c95195b4d94c61450b046e1f1d71929347e182d534b913d422950e55",
+  "notes": "Testing Results v2.5.1: 13.4x faster O(N) Pana batch scanner (zero UI lag, instant tab switching) + transparent O/C + Fresh OTC Backup Pana tracking (strictly 3 Panas/box, 0 Jodi changes)",
+  "builtAt": "2026-12-28T16:17:50.514Z"
 }
