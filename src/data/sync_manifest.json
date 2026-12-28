@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-28T09:00:25.173Z",
+  "syncedAt": "2026-12-28T10:26:14.085Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
@@ -50,12 +50,26 @@
       "presetVersion": 5,
       "updatedAt": "2026-12-27T17:24:29.967Z"
     },
+    "SRIDEVI NIGHT (PANA)": {
+      "file": "sridevi_night_pana_preset.json",
+      "rows": 222,
+      "cols": 7,
+      "presetVersion": 1,
+      "updatedAt": "2026-12-28T09:31:18.764Z"
+    },
     "MAIN BAZAR": {
       "file": "main_bazar_preset.json",
       "rows": 568,
       "cols": 5,
       "presetVersion": 3,
       "updatedAt": "2026-12-25T21:53:20.365Z"
+    },
+    "MAIN BAZAR (PANA)": {
+      "file": "main_bazar_pana_preset.json",
+      "rows": 102,
+      "cols": 5,
+      "presetVersion": 1,
+      "updatedAt": "2026-12-28T09:31:18.764Z"
     },
     "RAJADHANI NIGHT": {
       "file": "raja_dhani_night_preset.json",
@@ -64,12 +78,26 @@
       "presetVersion": 3,
       "updatedAt": "2026-12-25T21:53:20.789Z"
     },
+    "RAJADHANI NIGHT (PANA)": {
+      "file": "raja_dhani_night_pana_preset.json",
+      "rows": 102,
+      "cols": 5,
+      "presetVersion": 1,
+      "updatedAt": "2026-12-28T09:31:18.764Z"
+    },
     "MILAN DAYY": {
       "file": "milan_dayy_preset.json",
-      "rows": 410,
+      "rows": 411,
       "cols": 7,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-26T11:55:43.600Z"
+      "presetVersion": 4,
+      "updatedAt": "2026-12-28T10:26:09.099Z"
+    },
+    "MILAN DAYY (PANA)": {
+      "file": "milan_dayy_pana_preset.json",
+      "rows": 235,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-28T10:26:09.106Z"
     },
     "MILAN NIGHTT": {
       "file": "milan_nightt_preset.json",
@@ -77,6 +105,13 @@
       "cols": 6,
       "presetVersion": 5,
       "updatedAt": "2026-12-26T20:28:41.866Z"
+    },
+    "MILAN NIGHTT (PANA)": {
+      "file": "milan_nightt_pana_preset.json",
+      "rows": 221,
+      "cols": 6,
+      "presetVersion": 1,
+      "updatedAt": "2026-12-28T09:31:18.764Z"
     },
     "KALYAN NIGHT": {
       "file": "kalyan_night_preset.json",

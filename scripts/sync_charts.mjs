@@ -90,6 +90,16 @@ const MARKETS = [
     liveOpenCheck: { marketLabel: 'SRIDEVI NIGHT', primaryUrl: 'https://dpbossss.com/', crossUrl: 'https://dpboss.boston/' }
   },
   {
+    name: 'SRIDEVI NIGHT (PANA)',
+    file: 'sridevi_night_pana_preset.json',
+    kind: 'pana',
+    cols: 7,
+    tradingCols: 7,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/sridevi-night-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/sridevinight-panel-chart' }
+  },
+  {
     name: 'MAIN BAZAR',
     file: 'main_bazar_preset.json',
     kind: 'jodi',
@@ -99,6 +109,16 @@ const MARKETS = [
     primary: { type: 'khabar', url: 'https://khabar.bet/main-bazar-matka-chart-lite' },
     crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/mainbazar-panel-chart' },
     liveOpenCheck: { marketLabel: 'MAIN BAZAR', primaryUrl: 'https://dpbossss.com/', crossUrl: 'https://dpboss.boston/' }
+  },
+  {
+    name: 'MAIN BAZAR (PANA)',
+    file: 'main_bazar_pana_preset.json',
+    kind: 'pana',
+    cols: 5,
+    tradingCols: 5,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/main-bazar-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/mainbazar-panel-chart' }
   },
   {
     name: 'RAJADHANI NIGHT',
@@ -112,6 +132,16 @@ const MARKETS = [
     liveOpenCheck: { marketLabel: 'RAJDHANI NIGHT', primaryUrl: 'https://dpbossss.com/', crossUrl: 'https://dpboss.boston/' }
   },
   {
+    name: 'RAJADHANI NIGHT (PANA)',
+    file: 'raja_dhani_night_pana_preset.json',
+    kind: 'pana',
+    cols: 5,
+    tradingCols: 5,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/rajdhani-night-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/rajdhaninight-panel-chart' }
+  },
+  {
     name: 'MILAN DAYY',
     file: 'milan_dayy_preset.json',
     kind: 'jodi',
@@ -122,9 +152,29 @@ const MARKETS = [
     crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/milanday-panel-chart' }
   },
   {
+    name: 'MILAN DAYY (PANA)',
+    file: 'milan_dayy_pana_preset.json',
+    kind: 'pana',
+    cols: 7,
+    tradingCols: 6,
+    sundayHoliday: true,
+    primary: { type: 'khabar', url: 'https://khabar.bet/milan-day-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/milanday-panel-chart' }
+  },
+  {
     name: 'MILAN NIGHTT',
     file: 'milan_nightt_preset.json',
     kind: 'jodi',
+    cols: 6,
+    tradingCols: 6,
+    sundayHoliday: false,
+    primary: { type: 'khabar', url: 'https://khabar.bet/milan-night-matka-chart-lite' },
+    crossCheck: { type: 'sk', label: 'SK Chart', url: 'https://sattamatkask.in/pannelchart/milannight-panel-chart' }
+  },
+  {
+    name: 'MILAN NIGHTT (PANA)',
+    file: 'milan_nightt_pana_preset.json',
+    kind: 'pana',
     cols: 6,
     tradingCols: 6,
     sundayHoliday: false,
