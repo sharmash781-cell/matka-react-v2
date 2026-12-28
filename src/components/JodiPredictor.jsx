@@ -389,8 +389,8 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
     if (!predictionResult || predictionResult.empty || !activeChart?.data) return null;
     const tRowIdx = (predictionResult.targetRowDisplay || parseInt(targetRow, 10) || 1) - 1;
     const tColIdx = (predictionResult.targetColDisplay || parseInt(targetCol, 10) || 1) - 1;
-    return computeDigitSumTop2(activeChart.data, maxCols, tRowIdx, tColIdx, selectedChartKey);
-  }, [predictionResult, activeChart?.data, maxCols, targetRow, targetCol, selectedChartKey]);
+    return computeDigitSumTop2(activeChart.data, maxCols, tRowIdx, tColIdx, activeChartName);
+  }, [predictionResult, activeChart?.data, maxCols, targetRow, targetCol, activeChartName]);
 
   const staleStatus = useMemo(() => {
     if (!activeChart?.data?.length) return { isBehind: false, istDayLabel: '' };
@@ -1076,24 +1076,24 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
               </div>
 
               {digitSumInfo && (
-                <div className="glass-panel p-3.5 rounded-2xl border border-cyan-500/35 bg-slate-950/60 space-y-2">
+                <div className="glass-panel p-4 rounded-2xl border border-cyan-400/45 bg-slate-950/70 space-y-2.5 shadow-lg">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-xs font-black uppercase tracking-wider text-cyan-300">Digit-Sum (Top 2)</h3>
-                    <span className="text-[9px] font-mono text-cyan-200/80">
-                      Wk#{digitSumInfo.prevRowDisplay} {digitSumInfo.prevDay}: {digitSumInfo.prevVal}
+                    <span className="text-[9px] font-mono text-cyan-200/85">
+                      {digitSumInfo.prevDay}: {digitSumInfo.prevVal}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2.5">
                     {digitSumInfo.digits.map((digit) => (
                       <div
                         key={`ds_${digit}`}
-                        className="rounded-xl py-2 text-center font-mono border bg-cyan-950/40 border-cyan-400/45"
+                        className="rounded-2xl py-3.5 text-center font-mono border bg-cyan-950/45 border-cyan-400/55 shadow-md shadow-cyan-950/40"
                       >
-                        <span className="block text-2xl font-black leading-tight text-cyan-200">{digit}</span>
+                        <span className="block text-4xl sm:text-5xl font-black leading-none text-cyan-200">{digit}</span>
                       </div>
                     ))}
                   </div>
-                  <p className="text-[9px] font-mono text-slate-400 text-center truncate">
+                  <p className="text-[9px] font-mono text-slate-400 text-center">
                     {digitSumInfo.formula}
                   </p>
                 </div>

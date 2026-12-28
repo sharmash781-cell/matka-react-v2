@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Added separate app-only Digit-Sum (Top 2) card under Top Totals for SRIDEVI, TIME BAZAR & SRIDEVI NIGHT (Down/Up digits + formula, skips holidays, not in Telegram)',
+    notes: 'Hotfix: fixed ReferenceError (selectedChartKey -> activeChartName) in JodiPredictor + made Digit-Sum (Top 2) digits big & bold below Top Totals',
     builtAt: new Date().toISOString()
   };
 
