@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-29T12:30:26.577Z",
+  "syncedAt": "2026-12-29T20:29:16.192Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
@@ -47,43 +47,43 @@
       "file": "sridevi_night_preset.json",
       "rows": 409,
       "cols": 7,
-      "presetVersion": 6,
-      "updatedAt": "2026-12-28T23:22:15.171Z"
+      "presetVersion": 7,
+      "updatedAt": "2026-12-29T20:29:10.315Z"
     },
     "SRIDEVI NIGHT (PANA)": {
       "file": "sridevi_night_pana_preset.json",
       "rows": 223,
       "cols": 7,
-      "presetVersion": 2,
-      "updatedAt": "2026-12-28T23:22:15.182Z"
+      "presetVersion": 3,
+      "updatedAt": "2026-12-29T20:29:10.336Z"
     },
     "MAIN BAZAR": {
       "file": "main_bazar_preset.json",
       "rows": 569,
       "cols": 5,
-      "presetVersion": 4,
-      "updatedAt": "2026-12-28T23:22:15.631Z"
+      "presetVersion": 5,
+      "updatedAt": "2026-12-29T20:29:10.793Z"
     },
     "MAIN BAZAR (PANA)": {
       "file": "main_bazar_pana_preset.json",
       "rows": 103,
       "cols": 5,
-      "presetVersion": 2,
-      "updatedAt": "2026-12-28T23:22:15.636Z"
+      "presetVersion": 3,
+      "updatedAt": "2026-12-29T20:29:10.802Z"
     },
     "RAJADHANI NIGHT": {
       "file": "raja_dhani_night_preset.json",
       "rows": 547,
       "cols": 5,
-      "presetVersion": 4,
-      "updatedAt": "2026-12-28T23:22:16.104Z"
+      "presetVersion": 5,
+      "updatedAt": "2026-12-29T20:29:11.259Z"
     },
     "RAJADHANI NIGHT (PANA)": {
       "file": "raja_dhani_night_pana_preset.json",
       "rows": 103,
       "cols": 5,
-      "presetVersion": 2,
-      "updatedAt": "2026-12-28T23:22:16.108Z"
+      "presetVersion": 3,
+      "updatedAt": "2026-12-29T20:29:11.267Z"
     },
     "MILAN DAYY": {
       "file": "milan_dayy_preset.json",
@@ -103,29 +103,29 @@
       "file": "milan_nightt_preset.json",
       "rows": 411,
       "cols": 6,
-      "presetVersion": 6,
-      "updatedAt": "2026-12-28T23:22:17.537Z"
+      "presetVersion": 7,
+      "updatedAt": "2026-12-29T20:29:12.598Z"
     },
     "MILAN NIGHTT (PANA)": {
       "file": "milan_nightt_pana_preset.json",
       "rows": 222,
       "cols": 6,
-      "presetVersion": 2,
-      "updatedAt": "2026-12-28T23:22:17.546Z"
+      "presetVersion": 3,
+      "updatedAt": "2026-12-29T20:29:12.612Z"
     },
     "KALYAN NIGHT": {
       "file": "kalyan_night_preset.json",
       "rows": 368,
       "cols": 5,
-      "presetVersion": 4,
-      "updatedAt": "2026-12-28T23:22:18.644Z"
+      "presetVersion": 5,
+      "updatedAt": "2026-12-29T20:29:13.595Z"
     },
     "SITA NIGHT": {
       "file": "sita_night_preset.json",
       "rows": 231,
       "cols": 7,
-      "presetVersion": 5,
-      "updatedAt": "2026-12-28T23:22:19.748Z"
+      "presetVersion": 6,
+      "updatedAt": "2026-12-29T20:29:14.517Z"
     },
     "STAR TARA MORNING": {
       "file": "star_tara_morning_preset.json",
@@ -138,8 +138,8 @@
       "file": "night_time_bazaar_preset.json",
       "rows": 433,
       "cols": 6,
-      "presetVersion": 6,
-      "updatedAt": "2026-12-28T23:22:21.014Z"
+      "presetVersion": 7,
+      "updatedAt": "2026-12-29T20:29:15.822Z"
     },
     "KARNATAKA DAY": {
       "file": "public/extra_charts/karnataka_day.json",
