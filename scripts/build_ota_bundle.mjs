@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'SRIDEVI Pana AI v2.5.4: Causal 4Wk-SameDay Anti-Echo + 1Wk-Above >=2-Digit Guard + Lag-1 Exact Cooldown + Live-Open Close Exclusion (50D 48%->54%, 1500D Exact 161->171; KALYAN & other 6 charts locked/untouched)',
+    notes: 'Smart Find Chat v2.5.5: Tenglish + English Chat Assistant, Jodi + Pana Auto-Scan, Bot Circle/Line Overlay, Freehand Draw/Circle/Line + Undo on Locked Chart',
     builtAt: new Date().toISOString()
   };
 
