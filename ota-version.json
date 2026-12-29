@@ -1,7 +1,7 @@
 {
-  "version": "2.6.0",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.6.0",
-  "checksum": "203e098d7316b7b3c0d8952b7869c1dfd115906a04080a768b4727898774a212",
-  "notes": "Smart Find Hybrid AI Brain v2.6.0: Stateful Multi-Turn Tenglish/English NLP v4 (3-Step Chains, Near-Gap Check, Hot/Cold Stats, Selective Remove, Recolor) + Optional Live Gemini/Groq/OpenAI LLM Tool-Calling + Voice Mic",
-  "builtAt": "2026-12-29T10:53:24.762Z"
+  "version": "2.6.1",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.6.1",
+  "checksum": "898e981d6818af2656180f2afe685abe911be7dcb4367ce4ad052a644aee6d6a",
+  "notes": "Smart Find Hybrid AI v2.6.1: Full Matka Domain Intelligence (SP/DP/TP Pana Classification & Chart Scanning, \"explain 123\" -> \"what is its second digit?\" Pronoun Memory, Terminology Q&A) + Multi-Turn Tenglish NLP v4 + Optional Live Gemini/Groq/OpenAI Brain + Voice Mic",
+  "builtAt": "2026-12-29T11:01:25.647Z"
 }
