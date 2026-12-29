@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Smart Find Complete Domain & Rule Engine v2.6.2: Berij/Farak, 8-Panna Family Scan, Motor & Cycle Patti Generators, Interval Analyzer, Between A&B, Compare Upper/Lower, Repeated Jodi/Pana Detection, Check N Steps Up/Down, Custom Rules + Self-Learning Glossary + Multilingual Telugu/Hindi/Tenglish NLU + Hybrid LLM Brain',
+    notes: 'Jwala v2.6.3: Live 21-Market Sync Update (29 Dec Results) + 8 Extra Upcoming Week Rows Below Chart End in Find View (Zero Bottom-Nav Overlap + Room for Future Drawings)',
     builtAt: new Date().toISOString()
   };
 

@@ -55,6 +55,47 @@ const getJodiFamily = (jodiStr) => {
   ]);
 };
 
+const EXTRA_UPCOMING_WEEKS = 8;
+
+const formatDMY = (dt, sep = '/') => {
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const yyyy = dt.getFullYear();
+  return `${dd}${sep}${mm}${sep}${yyyy}`;
+};
+
+const parseDMY = (str = '') => {
+  const m = String(str).trim().match(/^(\d{2})([\/\-])(\d{2})\2(\d{4})$/);
+  if (!m) return null;
+  const d = new Date(parseInt(m[4], 10), parseInt(m[3], 10) - 1, parseInt(m[1], 10));
+  return Number.isNaN(d.getTime()) ? null : { date: d, sep: m[2] };
+};
+
+const buildUpcomingWeekDates = (dates = [], count = EXTRA_UPCOMING_WEEKS) => {
+  if (!Array.isArray(dates) || dates.length === 0) return Array.from({ length: count }, () => '');
+  let lastValid = '';
+  for (let i = dates.length - 1; i >= 0; i--) {
+    if (dates[i] && String(dates[i]).trim()) {
+      lastValid = String(dates[i]).trim();
+      break;
+    }
+  }
+  const lines = lastValid.split('\n').map((s) => s.trim()).filter(Boolean);
+  const startP = parseDMY(lines[0]);
+  const endP = parseDMY(lines[lines.length - 1]);
+  if (!startP || !endP) return Array.from({ length: count }, () => '');
+
+  const out = [];
+  for (let w = 1; w <= count; w++) {
+    const s = new Date(startP.date);
+    s.setDate(s.getDate() + w * 7);
+    const e = new Date(endP.date);
+    e.setDate(e.getDate() + w * 7);
+    out.push(`${formatDMY(s, startP.sep)}\nTo\n${formatDMY(e, endP.sep)}`);
+  }
+  return out;
+};
+
 const isHolidayVal = (val) => {
   if (!val) return false;
   const v = val.toUpperCase();
@@ -920,7 +961,20 @@ export const ChartFinder = () => {
     }
   }, [userDrawings, headerOffsetPx, rowHeight, colsInput, dataStartPct, grid, selectedChart, scrollToRowIndex]);
 
-  const totalRows = grid.length;
+  // Append 8 upcoming empty week rows at the bottom so the latest week scrolls clear above bottom nav & supports future drawing
+  const displayGrid = useMemo(() => {
+    if (!grid || grid.length === 0) return [];
+    const emptyRow = () =>
+      Array.from({ length: colsInput }, () => (isPanaChart ? { openPana: '', val: '', closePana: '' } : { val: '' }));
+    return [...grid, ...Array.from({ length: EXTRA_UPCOMING_WEEKS }, emptyRow)];
+  }, [grid, colsInput, isPanaChart]);
+
+  const displayDates = useMemo(() => {
+    if (!hasDateCol) return dates;
+    return [...dates, ...buildUpcomingWeekDates(dates, EXTRA_UPCOMING_WEEKS)];
+  }, [dates, hasDateCol]);
+
+  const totalRows = displayGrid.length;
   const { startRow, endRow, topPadding, bottomPadding } = useMemo(() => {
     if (totalRows <= 60) {
       return { startRow: 0, endRow: totalRows, topPadding: 0, bottomPadding: 0 };
@@ -937,7 +991,7 @@ export const ChartFinder = () => {
     };
   }, [scrollTop, totalRows, rowHeight]);
 
-  const visibleRows = useMemo(() => grid.slice(startRow, endRow), [grid, startRow, endRow]);
+  const visibleRows = useMemo(() => displayGrid.slice(startRow, endRow), [displayGrid, startRow, endRow]);
 
   const latestBotMsg = useMemo(() => {
     for (let i = chatMessages.length - 1; i >= 0; i--) {
@@ -1359,7 +1413,7 @@ export const ChartFinder = () => {
               </div>
 
               <button
-                onClick={() => totalRows > 0 && scrollToRowIndex(totalRows - 1)}
+                onClick={() => grid.length > 0 && scrollToRowIndex(grid.length - 1)}
                 className="flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 cursor-pointer"
                 title="Jump to latest week"
               >
@@ -1428,7 +1482,7 @@ export const ChartFinder = () => {
                 firstDayThRef={firstDayThRef}
                 bannerTitle={displayTitle}
                 visibleRows={visibleRows}
-                dates={dates}
+                dates={displayDates}
                 hasDateCol={hasDateCol}
                 startRow={startRow}
                 colsInput={colsInput}
