@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-29T11:12:15.379Z",
+  "syncedAt": "2026-12-29T12:30:26.577Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
@@ -33,15 +33,15 @@
       "file": "kalyan_preset.json",
       "rows": 721,
       "cols": 6,
-      "presetVersion": 6,
-      "updatedAt": "2026-12-29T11:12:10.554Z"
+      "presetVersion": 7,
+      "updatedAt": "2026-12-29T12:30:19.579Z"
     },
     "KALYAN (PANA)": {
       "file": "kalyan_pana_preset.json",
       "rows": 721,
       "cols": 6,
-      "presetVersion": 8,
-      "updatedAt": "2026-12-29T11:12:10.561Z"
+      "presetVersion": 9,
+      "updatedAt": "2026-12-29T12:30:19.589Z"
     },
     "SRIDEVI NIGHT": {
       "file": "sridevi_night_preset.json",
@@ -89,15 +89,15 @@
       "file": "milan_dayy_preset.json",
       "rows": 411,
       "cols": 7,
-      "presetVersion": 6,
-      "updatedAt": "2026-12-29T11:12:12.963Z"
+      "presetVersion": 7,
+      "updatedAt": "2026-12-29T12:30:22.361Z"
     },
     "MILAN DAYY (PANA)": {
       "file": "milan_dayy_pana_preset.json",
       "rows": 235,
       "cols": 7,
-      "presetVersion": 4,
-      "updatedAt": "2026-12-29T11:12:12.970Z"
+      "presetVersion": 5,
+      "updatedAt": "2026-12-29T12:30:22.369Z"
     },
     "MILAN NIGHTT": {
       "file": "milan_nightt_preset.json",

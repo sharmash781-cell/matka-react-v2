@@ -2,10 +2,10 @@
   "name": "MILAN DAYY (PANA)",
   "displayName": "MILAN DAYY",
   "chartType": "pana",
-  "presetVersion": 4,
+  "presetVersion": 5,
   "rows": 235,
   "cols": 7,
-  "updatedAt": "2026-12-29T11:12:12.970Z",
+  "updatedAt": "2026-12-29T12:30:22.369Z",
   "dates": [
     "13/06/2022\nTo\n18/06/2022",
     "20/06/2022\nTo\n24/06/2022",
@@ -8910,8 +8910,8 @@
       },
       {
         "openPana": "577",
-        "val": "9",
-        "closePana": ""
+        "val": "94",
+        "closePana": "338"
       },
       {
         "openPana": "",
