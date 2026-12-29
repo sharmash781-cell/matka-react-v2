@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 3000 --host",
-    "build": "vite build",
+    "build": "vite build && node scripts/build_ota_bundle.mjs",
     "preview": "vite preview",
-    "predeploy": "npm run build && node scripts/build_ota_bundle.mjs",
+    "predeploy": "npm run build",
     "deploy": "gh-pages -d dist",
     "sync": "node scripts/sync_charts.mjs"
   },
