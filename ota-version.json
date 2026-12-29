@@ -1,7 +1,7 @@
 {
-  "version": "2.5.1",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.5.1",
-  "checksum": "9d3bd80496d620c56d0330bd2ae010da56cd7f447657d83655d9436386df7b64",
-  "notes": "Testing Results v2.5.1: 13.4x faster O(N) Pana batch scanner (zero UI lag, instant tab switching) + transparent O/C + Fresh OTC Backup Pana tracking (strictly 3 Panas/box, 0 Jodi changes)",
-  "builtAt": "2026-12-28T23:22:44.422Z"
+  "version": "2.5.2",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.5.2",
+  "checksum": "53e9af83db03e5efb7e3d66405b0ec0cd74f191347c0f07b75e93ead0ae1427a",
+  "notes": "Best Markets & JodiPredictor v2.5.2: #1 Best Market Today spotlight + separate 30-Day History & Daily Ranking tab, backtest-proven Avoid O/C digits (83.9% Open miss), calibrated Red Risk alert (>=20.5%), and 3F Streak watch",
+  "builtAt": "2026-12-29T05:12:34.944Z"
 }
