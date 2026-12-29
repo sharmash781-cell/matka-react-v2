@@ -18,12 +18,82 @@ import {
   Clock,
   Trophy,
   History,
+  Ban,
   ChevronDown,
   ChevronUp
 } from 'lucide-react';
 
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'C8'];
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// Persistent module-level caches so switching tabs (Best Markets <-> Jodi <-> History <-> Avoid O/C) is 0ms instant
+const TODAY_SCAN_CACHE = new Map();
+const HISTORY_30D_CACHE = new Map();
+const MAX_CACHE_ENTRIES = 4;
+
+const setBoundedCache = (map, key, val) => {
+  if (map.has(key)) map.delete(key);
+  map.set(key, val);
+  while (map.size > MAX_CACHE_ENTRIES) {
+    const oldest = map.keys().next().value;
+    map.delete(oldest);
+  }
+};
+
+// Fast O(1)-per-chart fingerprint checking only the trailing non-empty cell + length + updatedAt
+const buildChartsFingerprint = (charts, jodiKeys, todayIso) => {
+  const parts = [todayIso, String(jodiKeys.length)];
+  for (let i = 0; i < jodiKeys.length; i++) {
+    const k = jodiKeys[i];
+    const ch = charts[k];
+    const grid = ch?.data;
+    const len = Array.isArray(grid) ? grid.length : 0;
+    const cols = ch?.cols || 7;
+    let lastR = -1;
+    let lastC = -1;
+    let lastVal = '';
+    for (let r = len - 1; r >= 0 && lastR === -1; r--) {
+      const row = grid[r];
+      if (!Array.isArray(row)) continue;
+      for (let c = Math.min(cols, row.length) - 1; c >= 0; c--) {
+        const v = (row[c]?.val || '').toString().trim();
+        if (v !== '') {
+          lastR = r;
+          lastC = c;
+          lastVal = v;
+          break;
+        }
+      }
+    }
+    parts.push(`${k}:${len}:${ch?.updatedAt || 0}:${lastR}:${lastC}:${lastVal}`);
+  }
+  return parts.join('|');
+};
+
+// Double-yield scheduler: lets browser paint AND process scroll/tap input cleanly between every single market
+const scheduleNextFrameTask = (fn, stateRef) => {
+  stateRef.rafId = requestAnimationFrame(() => {
+    stateRef.rafId = null;
+    if (stateRef.cancelled) return;
+    stateRef.timerId = setTimeout(() => {
+      stateRef.timerId = null;
+      if (stateRef.cancelled) return;
+      fn();
+    }, 0);
+  });
+};
+
+const cancelScheduledTask = (stateRef) => {
+  stateRef.cancelled = true;
+  if (stateRef.rafId !== null) {
+    cancelAnimationFrame(stateRef.rafId);
+    stateRef.rafId = null;
+  }
+  if (stateRef.timerId !== null) {
+    clearTimeout(stateRef.timerId);
+    stateRef.timerId = null;
+  }
+};
 
 const isPanaEntry = (key, ch) => {
   if (ch?.chartType === 'pana' || /\b(PANA|PANEL)\b/i.test(key || '')) return true;
@@ -171,155 +241,212 @@ const evalSide2Fam = (top3Items = [], actualDigit) => {
 export const BestMarketsPanel = ({ onSelectMarket }) => {
   const { charts = {} } = useChart();
   const [filterGrade, setFilterGrade] = useState('ALL');
-  const [upcomingResults, setUpcomingResults] = useState([]);
-  const [completedResults, setCompletedResults] = useState([]);
-  const [offTodayCount, setOffTodayCount] = useState(0);
   const [todayInfo, setTodayInfo] = useState(() => getTodayIST());
-  const [isScanning, setIsScanning] = useState(false);
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [scanTick, setScanTick] = useState(0);
-  const [historyDays, setHistoryDays] = useState([]);
-  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
-  const [historyLoadedKey, setHistoryLoadedKey] = useState('');
-  const [expandedDayIso, setExpandedDayIso] = useState(null);
-  const runIdRef = useRef(0);
-  const historyRunIdRef = useRef(0);
 
   const jodiKeys = useMemo(() => {
     const allSorted = sortChartsByMarketTime(Object.keys(charts || {}));
     return allSorted.filter((k) => !isPanaEntry(k, charts[k]) && Array.isArray(charts[k]?.data) && charts[k].data.length > 0);
   }, [charts]);
 
+  const chartsFingerprint = useMemo(
+    () => buildChartsFingerprint(charts, jodiKeys, todayInfo.iso),
+    [charts, jodiKeys, todayInfo.iso]
+  );
+
+  // Instant 0ms hydration from module-level cache on remount / tab switch
+  const cachedToday = TODAY_SCAN_CACHE.get(chartsFingerprint);
+  const cachedHistory = HISTORY_30D_CACHE.get(chartsFingerprint);
+
+  const [upcomingResults, setUpcomingResults] = useState(() => cachedToday?.upcoming || []);
+  const [completedResults, setCompletedResults] = useState(() => cachedToday?.completed || []);
+  const [offTodayCount, setOffTodayCount] = useState(() => cachedToday?.offCount || 0);
+  const [isScanning, setIsScanning] = useState(() => !cachedToday && jodiKeys.length > 0);
+  const [progress, setProgress] = useState(() =>
+    cachedToday
+      ? { done: jodiKeys.length, total: jodiKeys.length, currentName: '' }
+      : { done: 0, total: jodiKeys.length, currentName: '' }
+  );
+
+  const [historyDays, setHistoryDays] = useState(() => cachedHistory || []);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [historyProgress, setHistoryProgress] = useState({ done: 0, total: 0, currentName: '' });
+  const [expandedDayIso, setExpandedDayIso] = useState(null);
+  const [avoidSubView, setAvoidSubView] = useState('MARKET'); // 'MARKET' | 'DAY'
+  const [expandedAvoidMarket, setExpandedAvoidMarket] = useState(null);
+  const [expandedAvoidDayIso, setExpandedAvoidDayIso] = useState(null);
+  const runIdRef = useRef(0);
+  const historyRunIdRef = useRef(0);
+
+  const handleForceRescan = () => {
+    TODAY_SCAN_CACHE.clear();
+    HISTORY_30D_CACHE.clear();
+    setScanTick((t) => t + 1);
+  };
+
   useEffect(() => {
     const myRun = ++runIdRef.current;
     const today = getTodayIST();
-    setTodayInfo(today);
+    if (today.iso !== todayInfo.iso) {
+      setTodayInfo(today);
+    }
 
     if (jodiKeys.length === 0) {
       setUpcomingResults([]);
       setCompletedResults([]);
       setOffTodayCount(0);
       setIsScanning(false);
+      setProgress({ done: 0, total: 0, currentName: '' });
+      return;
+    }
+
+    const fp = buildChartsFingerprint(charts, jodiKeys, today.iso);
+    const hit = TODAY_SCAN_CACHE.get(fp);
+    if (hit) {
+      setUpcomingResults(hit.upcoming);
+      setCompletedResults(hit.completed);
+      setOffTodayCount(hit.offCount);
+      setProgress({ done: jodiKeys.length, total: jodiKeys.length, currentName: '' });
+      setIsScanning(false);
       return;
     }
 
     setIsScanning(true);
-    setProgress({ done: 0, total: jodiKeys.length });
+    setProgress({ done: 0, total: jodiKeys.length, currentName: '' });
     const upcoming = [];
     const completed = [];
     let offCount = 0;
     let idx = 0;
-    let rafId = null;
+    const sched = { cancelled: false, rafId: null, timerId: null };
 
-    const processChunk = () => {
-      if (runIdRef.current !== myRun) return;
-      const chunkEnd = Math.min(jodiKeys.length, idx + 4);
-      for (; idx < chunkEnd; idx++) {
-        const key = jodiKeys[idx];
-        const ch = charts[key];
-        if (!ch || !Array.isArray(ch.data)) continue;
+    // Process strictly 1 market per painted frame so mobile WebView stays locked at 60fps with zero freeze
+    const processOneMarket = () => {
+      if (sched.cancelled || runIdRef.current !== myRun) return;
+      const key = jodiKeys[idx];
+      const ch = charts[key];
+      const displayName = ch ? getChartDisplayName(key, ch) : key;
+
+      if (ch && Array.isArray(ch.data)) {
         const cols = ch.cols || 7;
         const cls = classifyMarketForToday(ch.data, cols, ch.updatedAt, today);
         if (cls.status === 'OFF_TODAY') {
           offCount++;
-          continue;
-        }
-        try {
-          const pred = computePositionStrictJodiPrediction({
-            grid: ch.data,
-            cols,
-            chartName: key,
-            targetRow: cls.targetRow,
-            targetCol: cls.targetCol,
-            useLiveOpen: false
-          });
-          if (!pred || pred.empty || !pred.confidenceInfo) continue;
-          const ci = pred.confidenceInfo;
-
-          const baseItem = {
-            key,
-            displayName: getChartDisplayName(key, ch),
-            nextRow: cls.targetRow,
-            nextCol: cls.targetCol,
-            dayLabel: DAY_NAMES[cls.targetCol - 1] || `C${cls.targetCol}`,
-            lastVal: cls.lastVal || '',
-            isLiveOpen: Boolean(cls.isLiveOpen),
-            liveOpenDigit: cls.liveOpenDigit || null,
-            mlGrade: ci.mlGrade,
-            mlStrong: ci.mlStrong,
-            mlLabel: ci.label,
-            mlScore: ci.mlScore,
-            mlZ: ci.mlZ,
-            mlSummary: ci.mlSummary,
-            agreeCount: ci.agreeCount,
-            regimeShift: ci.regimeShift,
-            regimeStatus: ci.regimeStatus,
-            logLossAvg: ci.logLossAvg,
-            any2FamPct: ci.any2FamPct,
-            maxFailStreak: ci.maxFailStreak,
-            dayPct: ci.dayPct,
-            openML: ci.openML || null,
-            closeML: ci.closeML || null,
-            avoidOpen: (pred.avoidOpenDigits || []).map((x) => x.digit).join(' '),
-            avoidClose: (pred.avoidCloseDigits || []).map((x) => x.digit).join(' '),
-            redRiskInfo: pred.redRiskInfo || null,
-            cooldownInfo: pred.cooldownInfo || null,
-            topOpens: (pred.topOpens || []).map((x) => x.digit).join(' '),
-            topCloses: (pred.topCloses || []).map((x) => x.digit).join(' '),
-            top3Jodis: (pred.top3 || []).map((x) => x.jodi).join(' · ')
-          };
-
-          if (cls.status === 'COMPLETED_TODAY') {
-            const actualJodi = cls.actualJodi;
-            const actualO = parseInt(actualJodi[0], 10);
-            const actualC = parseInt(actualJodi[1], 10);
-            const openEval = evalSide2Fam(pred.topOpens || [], actualO);
-            const closeEval = evalSide2Fam(pred.topCloses || [], actualC);
-            const dayPass = openEval.pass || closeEval.pass;
-            const dayBoth = openEval.pass && closeEval.pass;
-            const dayResult = dayBoth ? 'BOTH' : dayPass ? 'PASS' : 'FAIL';
-            const mlRight = ci.mlGrade === 'SKIP' ? !dayPass : dayPass;
-            const top3List = (pred.top3 || []).map((x) => x.jodi);
-            const jodiExactPass = top3List.includes(actualJodi);
-            completed.push({
-              ...baseItem,
-              actualJodi,
-              actualO,
-              actualC,
-              isRed: isRedJodi(actualJodi),
-              openEval,
-              closeEval,
-              dayPass,
-              dayBoth,
-              dayResult,
-              mlRight,
-              jodiExactPass
+        } else {
+          try {
+            const pred = computePositionStrictJodiPrediction({
+              grid: ch.data,
+              cols,
+              chartName: key,
+              targetRow: cls.targetRow,
+              targetCol: cls.targetCol,
+              useLiveOpen: false
             });
-          } else {
-            upcoming.push(baseItem);
+            if (pred && !pred.empty && pred.confidenceInfo) {
+              const ci = pred.confidenceInfo;
+              const avoidOpenArr = (pred.avoidOpenDigits || []).map((x) => Number(x.digit));
+              const avoidCloseArr = (pred.avoidCloseDigits || []).map((x) => Number(x.digit));
+
+              const baseItem = {
+                key,
+                displayName,
+                nextRow: cls.targetRow,
+                nextCol: cls.targetCol,
+                dayLabel: DAY_NAMES[cls.targetCol - 1] || `C${cls.targetCol}`,
+                lastVal: cls.lastVal || '',
+                isLiveOpen: Boolean(cls.isLiveOpen),
+                liveOpenDigit: cls.liveOpenDigit || null,
+                mlGrade: ci.mlGrade,
+                mlStrong: ci.mlStrong,
+                mlLabel: ci.label,
+                mlScore: ci.mlScore,
+                mlZ: ci.mlZ,
+                mlSummary: ci.mlSummary,
+                agreeCount: ci.agreeCount,
+                regimeShift: ci.regimeShift,
+                regimeStatus: ci.regimeStatus,
+                logLossAvg: ci.logLossAvg,
+                any2FamPct: ci.any2FamPct,
+                maxFailStreak: ci.maxFailStreak,
+                dayPct: ci.dayPct,
+                openML: ci.openML || null,
+                closeML: ci.closeML || null,
+                avoidOpenArr,
+                avoidCloseArr,
+                avoidOpen: avoidOpenArr.join(' '),
+                avoidClose: avoidCloseArr.join(' '),
+                redRiskInfo: pred.redRiskInfo || null,
+                cooldownInfo: pred.cooldownInfo || null,
+                topOpens: (pred.topOpens || []).map((x) => x.digit).join(' '),
+                topCloses: (pred.topCloses || []).map((x) => x.digit).join(' '),
+                top3Jodis: (pred.top3 || []).map((x) => x.jodi).join(' · ')
+              };
+
+              if (cls.status === 'COMPLETED_TODAY') {
+                const actualJodi = cls.actualJodi;
+                const actualO = parseInt(actualJodi[0], 10);
+                const actualC = parseInt(actualJodi[1], 10);
+                const openEval = evalSide2Fam(pred.topOpens || [], actualO);
+                const closeEval = evalSide2Fam(pred.topCloses || [], actualC);
+                const dayPass = openEval.pass || closeEval.pass;
+                const dayBoth = openEval.pass && closeEval.pass;
+                const dayResult = dayBoth ? 'BOTH' : dayPass ? 'PASS' : 'FAIL';
+                const mlRight = ci.mlGrade === 'SKIP' ? !dayPass : dayPass;
+                const top3List = (pred.top3 || []).map((x) => x.jodi);
+                const jodiExactPass = top3List.includes(actualJodi);
+                const avoidOpenPass = avoidOpenArr.length > 0 ? !avoidOpenArr.includes(actualO) : null;
+                const avoidClosePass = avoidCloseArr.length > 0 ? !avoidCloseArr.includes(actualC) : null;
+                const avoidBothPass =
+                  avoidOpenPass !== null && avoidClosePass !== null ? avoidOpenPass && avoidClosePass : null;
+                completed.push({
+                  ...baseItem,
+                  actualJodi,
+                  actualO,
+                  actualC,
+                  isRed: isRedJodi(actualJodi),
+                  openEval,
+                  closeEval,
+                  dayPass,
+                  dayBoth,
+                  dayResult,
+                  mlRight,
+                  jodiExactPass,
+                  avoidOpenPass,
+                  avoidClosePass,
+                  avoidBothPass
+                });
+              } else {
+                upcoming.push(baseItem);
+              }
+            }
+          } catch (err) {
+            console.error(`BestMarkets scan error for ${key}:`, err);
           }
-        } catch (err) {
-          console.error(`BestMarkets scan error for ${key}:`, err);
         }
       }
-      setProgress({ done: idx, total: jodiKeys.length });
+
+      idx++;
+      const sortedUpcoming = [...upcoming].sort((a, b) => b.mlZ - a.mlZ);
+      const sortedCompleted = [...completed].sort((a, b) => b.mlZ - a.mlZ);
+      setUpcomingResults(sortedUpcoming);
+      setCompletedResults(sortedCompleted);
+      setOffTodayCount(offCount);
+      setProgress({ done: idx, total: jodiKeys.length, currentName: displayName });
+
       if (idx < jodiKeys.length) {
-        rafId = requestAnimationFrame(processChunk);
+        scheduleNextFrameTask(processOneMarket, sched);
       } else {
-        upcoming.sort((a, b) => b.mlZ - a.mlZ);
-        completed.sort((a, b) => b.mlZ - a.mlZ);
-        setUpcomingResults(upcoming);
-        setCompletedResults(completed);
-        setOffTodayCount(offCount);
+        setBoundedCache(TODAY_SCAN_CACHE, fp, {
+          upcoming: sortedUpcoming,
+          completed: sortedCompleted,
+          offCount
+        });
         setIsScanning(false);
       }
     };
 
-    rafId = requestAnimationFrame(processChunk);
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-    };
-  }, [jodiKeys, charts, scanTick]);
+    scheduleNextFrameTask(processOneMarket, sched);
+    return () => cancelScheduledTask(sched);
+  }, [jodiKeys, charts, chartsFingerprint, scanTick, todayInfo.iso]);
 
   const counts = useMemo(() => {
     let play = 0, watch = 0, skip = 0;
@@ -339,10 +466,25 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
     let watchPass = 0, watchTotal = 0;
     let skipPass = 0, skipTotal = 0;
     let mlRight = 0;
+    let avoidOpenPass = 0, avoidOpenTotal = 0;
+    let avoidClosePass = 0, avoidCloseTotal = 0;
+    let avoidBothPass = 0, avoidBothTotal = 0;
     for (const r of completedResults) {
       if (r.dayPass) pass++;
       if (r.dayBoth) both++;
       if (r.mlRight) mlRight++;
+      if (r.avoidOpenPass !== null && r.avoidOpenPass !== undefined) {
+        avoidOpenTotal++;
+        if (r.avoidOpenPass) avoidOpenPass++;
+      }
+      if (r.avoidClosePass !== null && r.avoidClosePass !== undefined) {
+        avoidCloseTotal++;
+        if (r.avoidClosePass) avoidClosePass++;
+      }
+      if (r.avoidBothPass !== null && r.avoidBothPass !== undefined) {
+        avoidBothTotal++;
+        if (r.avoidBothPass) avoidBothPass++;
+      }
       if (r.mlGrade === 'PLAY') {
         playTotal++;
         if (r.dayPass) playPass++;
@@ -375,61 +517,78 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
       skipPass,
       skipTotal,
       skipAvoided: skipTotal - skipPass,
-      mlRight
+      mlRight,
+      avoidOpenPass,
+      avoidOpenTotal,
+      avoidClosePass,
+      avoidCloseTotal,
+      avoidBothPass,
+      avoidBothTotal
     };
   }, [completedResults]);
 
   const visibleUpcoming = useMemo(() => {
     if (filterGrade === 'ALL') return upcomingResults;
-    if (filterGrade === 'RESULTS') return [];
+    if (filterGrade === 'RESULTS' || filterGrade === 'HISTORY' || filterGrade === 'AVOID') return [];
     return upcomingResults.filter((r) => r.mlGrade === filterGrade);
   }, [upcomingResults, filterGrade]);
 
   const isResultsView = filterGrade === 'RESULTS';
   const isHistoryView = filterGrade === 'HISTORY';
+  const isAvoidView = filterGrade === 'AVOID';
+  const needs30dHistory = isHistoryView || isAvoidView;
 
-  // Compute last 30 calendar days of #1 Best Market & Daily Rankings lazily when History tab is opened
-  const historyFingerprint = useMemo(
-    () => `${todayInfo.iso}|${jodiKeys.length}|${scanTick}|${jodiKeys.map((k) => `${k}:${charts[k]?.data?.length || 0}:${charts[k]?.updatedAt || 0}`).join(',')}`,
-    [todayInfo.iso, jodiKeys, charts, scanTick]
-  );
-
+  // Compute last 30 calendar days of #1 Best Market, Daily Rankings & Avoid O/C Pass/Fail lazily & smoothly (1 market/frame + cached)
   useEffect(() => {
-    if (!isHistoryView) return;
-    if (historyLoadedKey === historyFingerprint && historyDays.length > 0) return;
+    if (!needs30dHistory) return;
+
+    const hit = HISTORY_30D_CACHE.get(chartsFingerprint);
+    if (hit) {
+      setHistoryDays(hit);
+      setIsHistoryLoading(false);
+      setHistoryProgress({ done: jodiKeys.length, total: jodiKeys.length, currentName: '' });
+      return;
+    }
+
+    if (jodiKeys.length === 0) {
+      setHistoryDays([]);
+      setIsHistoryLoading(false);
+      return;
+    }
+
     const myHistRun = ++historyRunIdRef.current;
     setIsHistoryLoading(true);
+    setHistoryProgress({ done: 0, total: jodiKeys.length, currentName: '' });
 
-    const raf = requestAnimationFrame(() => {
-      if (historyRunIdRef.current !== myHistRun) return;
-      const istNow = new Date(Date.now() + 5.5 * 3600 * 1000);
-      const todayCol = (istNow.getUTCDay() + 6) % 7; // 0=Mon..6=Sun
-      const week0MonMs = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate() - todayCol);
-      const byDate = new Map();
+    const istNow = new Date(Date.now() + 5.5 * 3600 * 1000);
+    const todayCol = (istNow.getUTCDay() + 6) % 7; // 0=Mon..6=Sun
+    const week0MonMs = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate() - todayCol);
+    const byDate = new Map();
+    const sched = { cancelled: false, rafId: null, timerId: null };
+    let kIdx = 0;
 
-      let kIdx = 0;
-      const runHistChunk = () => {
-        if (historyRunIdRef.current !== myHistRun) return;
-        const end = Math.min(jodiKeys.length, kIdx + 3);
-        for (; kIdx < end; kIdx++) {
-          const key = jodiKeys[kIdx];
-          const ch = charts[key];
-          if (!ch || !Array.isArray(ch.data) || /PANEL/i.test(key)) continue;
-          const grid = ch.data;
-          const cols = ch.cols || (grid[0]?.length || 7);
+    // Process strictly 1 market per painted frame so scrolling & clicking remain 60fps smooth
+    const runOneHistMarket = () => {
+      if (sched.cancelled || historyRunIdRef.current !== myHistRun) return;
+      const key = jodiKeys[kIdx];
+      const ch = charts[key];
+      const displayName = ch ? getChartDisplayName(key, ch) : key;
 
-          let lastR = -1, lastC = -1;
-          for (let r = grid.length - 1; r >= 0 && lastR === -1; r--) {
-            const row = grid[r];
-            if (!Array.isArray(row)) continue;
-            for (let c = Math.min(cols, row.length) - 1; c >= 0; c--) {
-              const v = (row[c]?.val || '').toString().trim();
-              if (/^\d{1,2}$/.test(v)) { lastR = r; lastC = c; break; }
-            }
+      if (ch && Array.isArray(ch.data) && !/PANEL/i.test(key)) {
+        const grid = ch.data;
+        const cols = ch.cols || (grid[0]?.length || 7);
+
+        let lastR = -1, lastC = -1;
+        for (let r = grid.length - 1; r >= 0 && lastR === -1; r--) {
+          const row = grid[r];
+          if (!Array.isArray(row)) continue;
+          for (let c = Math.min(cols, row.length) - 1; c >= 0; c--) {
+            const v = (row[c]?.val || '').toString().trim();
+            if (/^\d{1,2}$/.test(v)) { lastR = r; lastC = c; break; }
           }
-          if (lastR === -1) continue;
+        }
 
-          // Align last row to week 0 (this week) or week -1 (last week) based on weekday position vs todayCol
+        if (lastR !== -1) {
           const updatedMs = ch.updatedAt ? (typeof ch.updatedAt === 'number' ? ch.updatedAt : Date.parse(ch.updatedAt)) : NaN;
           const ageDays = Number.isFinite(updatedMs) ? (Date.now() - updatedMs) / (24 * 3600 * 1000) : 0;
           const lastRowWeekOff = lastC <= todayCol && ageDays < 5 ? 0 : -1;
@@ -452,86 +611,126 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
               }
             }
           }
-          if (cells.length === 0) continue;
 
-          try {
-            const batchMap = computePositionStrictJodiBatch({
-              grid,
-              cols,
-              chartName: key,
-              targetCells: cells
-            });
-            for (const cell of cells) {
-              const res = batchMap.get(`${cell.r}_${cell.c}`);
-              if (!res || res.empty || !res.confidenceInfo) continue;
-              const ci = res.confidenceInfo;
-              const oEval = evalSide2Fam(res.topOpens || [], cell.o);
-              const cEval = evalSide2Fam(res.topCloses || [], cell.cl);
-              const dayPass = oEval.pass || cEval.pass;
-              const dayBoth = oEval.pass && cEval.pass;
-              if (!byDate.has(cell.iso)) byDate.set(cell.iso, { iso: cell.iso, label: cell.label, items: [] });
-              byDate.get(cell.iso).items.push({
-                key,
-                displayName: getChartDisplayName(key, ch),
-                actualJodi: cell.val,
-                isRed: isRedJodi(cell.val),
-                topOpens: (res.topOpens || []).map((x) => x.digit).join(' '),
-                topCloses: (res.topCloses || []).map((x) => x.digit).join(' '),
-                avoidOpen: (res.avoidOpenDigits || []).map((x) => x.digit).join(' '),
-                avoidClose: (res.avoidCloseDigits || []).map((x) => x.digit).join(' '),
-                redRiskInfo: res.redRiskInfo || null,
-                mlZ: ci.mlZ,
-                mlScore: ci.mlScore,
-                mlGrade: ci.mlGrade,
-                mlStrong: ci.mlStrong,
-                mlLabel: ci.label,
-                oEval,
-                cEval,
-                dayPass,
-                dayBoth
+          if (cells.length > 0) {
+            try {
+              const batchMap = computePositionStrictJodiBatch({
+                grid,
+                cols,
+                chartName: key,
+                targetCells: cells
               });
+              for (const cell of cells) {
+                const res = batchMap.get(`${cell.r}_${cell.c}`);
+                if (!res || res.empty || !res.confidenceInfo) continue;
+                const ci = res.confidenceInfo;
+                const oEval = evalSide2Fam(res.topOpens || [], cell.o);
+                const cEval = evalSide2Fam(res.topCloses || [], cell.cl);
+                const dayPass = oEval.pass || cEval.pass;
+                const dayBoth = oEval.pass && cEval.pass;
+                const avoidOpenArr = (res.avoidOpenDigits || []).map((x) => Number(x.digit));
+                const avoidCloseArr = (res.avoidCloseDigits || []).map((x) => Number(x.digit));
+                const avoidOpenPass = avoidOpenArr.length > 0 ? !avoidOpenArr.includes(cell.o) : null;
+                const avoidClosePass = avoidCloseArr.length > 0 ? !avoidCloseArr.includes(cell.cl) : null;
+                const avoidBothPass =
+                  avoidOpenPass !== null && avoidClosePass !== null ? avoidOpenPass && avoidClosePass : null;
+
+                if (!byDate.has(cell.iso)) byDate.set(cell.iso, { iso: cell.iso, label: cell.label, items: [] });
+                byDate.get(cell.iso).items.push({
+                  key,
+                  displayName,
+                  actualJodi: cell.val,
+                  actualO: cell.o,
+                  actualC: cell.cl,
+                  isRed: isRedJodi(cell.val),
+                  topOpens: (res.topOpens || []).map((x) => x.digit).join(' '),
+                  topCloses: (res.topCloses || []).map((x) => x.digit).join(' '),
+                  avoidOpenArr,
+                  avoidCloseArr,
+                  avoidOpen: avoidOpenArr.join(' '),
+                  avoidClose: avoidCloseArr.join(' '),
+                  avoidOpenPass,
+                  avoidClosePass,
+                  avoidBothPass,
+                  redRiskInfo: res.redRiskInfo || null,
+                  mlZ: ci.mlZ,
+                  mlScore: ci.mlScore,
+                  mlGrade: ci.mlGrade,
+                  mlStrong: ci.mlStrong,
+                  mlLabel: ci.label,
+                  oEval,
+                  cEval,
+                  dayPass,
+                  dayBoth
+                });
+              }
+            } catch (err) {
+              console.error(`BestMarkets history error for ${key}:`, err);
             }
-          } catch (err) {
-            console.error(`BestMarkets history error for ${key}:`, err);
           }
         }
+      }
 
-        if (kIdx < jodiKeys.length) {
-          requestAnimationFrame(runHistChunk);
-        } else {
-          const daysList = Array.from(byDate.values())
-            .filter((d) => d.items.length >= 3)
-            .sort((a, b) => b.iso.localeCompare(a.iso))
-            .slice(0, 30)
-            .map((d) => {
-              const ranked = [...d.items].sort((a, b) => b.mlZ - a.mlZ);
-              const pass = ranked.filter((x) => x.dayPass).length;
-              const top3 = ranked.slice(0, 3);
-              const top3Pass = top3.filter((x) => x.dayPass).length;
-              return {
-                iso: d.iso,
-                label: d.label,
-                total: ranked.length,
-                pass,
-                fail: ranked.length - pass,
-                pct: Math.round((100 * pass) / ranked.length),
-                top1: ranked[0],
-                top3Pass,
-                top3Total: top3.length,
-                ranked
-              };
-            });
-          setHistoryDays(daysList);
-          setHistoryLoadedKey(historyFingerprint);
-          setIsHistoryLoading(false);
-        }
-      };
+      kIdx++;
+      setHistoryProgress({ done: kIdx, total: jodiKeys.length, currentName: displayName });
 
-      runHistChunk();
-    });
+      if (kIdx < jodiKeys.length) {
+        scheduleNextFrameTask(runOneHistMarket, sched);
+      } else {
+        const daysList = Array.from(byDate.values())
+          .filter((d) => d.items.length >= 3)
+          .sort((a, b) => b.iso.localeCompare(a.iso))
+          .slice(0, 30)
+          .map((d) => {
+            const ranked = [...d.items].sort((a, b) => b.mlZ - a.mlZ);
+            const pass = ranked.filter((x) => x.dayPass).length;
+            const top3 = ranked.slice(0, 3);
+            const top3Pass = top3.filter((x) => x.dayPass).length;
+            let avoidOpenPass = 0, avoidOpenTotal = 0;
+            let avoidClosePass = 0, avoidCloseTotal = 0;
+            let avoidBothPass = 0, avoidBothTotal = 0;
+            for (const x of ranked) {
+              if (x.avoidOpenPass !== null) {
+                avoidOpenTotal++;
+                if (x.avoidOpenPass) avoidOpenPass++;
+              }
+              if (x.avoidClosePass !== null) {
+                avoidCloseTotal++;
+                if (x.avoidClosePass) avoidClosePass++;
+              }
+              if (x.avoidBothPass !== null) {
+                avoidBothTotal++;
+                if (x.avoidBothPass) avoidBothPass++;
+              }
+            }
+            return {
+              iso: d.iso,
+              label: d.label,
+              total: ranked.length,
+              pass,
+              fail: ranked.length - pass,
+              pct: Math.round((100 * pass) / ranked.length),
+              top1: ranked[0],
+              top3Pass,
+              top3Total: top3.length,
+              avoidOpenPass,
+              avoidOpenTotal,
+              avoidClosePass,
+              avoidCloseTotal,
+              avoidBothPass,
+              avoidBothTotal,
+              ranked
+            };
+          });
+        setBoundedCache(HISTORY_30D_CACHE, chartsFingerprint, daysList);
+        setHistoryDays(daysList);
+        setIsHistoryLoading(false);
+      }
+    };
 
-    return () => cancelAnimationFrame(raf);
-  }, [isHistoryView, historyFingerprint, historyLoadedKey, historyDays.length, jodiKeys, charts, todayInfo.iso]);
+    scheduleNextFrameTask(runOneHistMarket, sched);
+    return () => cancelScheduledTask(sched);
+  }, [needs30dHistory, chartsFingerprint, jodiKeys, charts, todayInfo.iso, scanTick]);
 
   const historySummary = useMemo(() => {
     let days = historyDays.length;
@@ -548,6 +747,111 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
     const allPct = allTotal > 0 ? parseFloat(((100 * allPass) / allTotal).toFixed(1)) : 0;
     const edgePp = parseFloat((top1Pct - allPct).toFixed(1));
     return { days, top1Pass, top1Fail: days - top1Pass, top1Pct, top3Pass, top3Fail: top3Total - top3Pass, top3Pct, allPass, allFail: allTotal - allPass, allTotal, allPct, edgePp };
+  }, [historyDays]);
+
+  // Unified Avoid O/C Pass/Fail Audit (30D): overall KPIs + per-market drill-down
+  const avoidAudit = useMemo(() => {
+    let openPass = 0, openTotal = 0;
+    let closePass = 0, closeTotal = 0;
+    let bothPass = 0, bothTotal = 0;
+    const marketMap = new Map();
+
+    for (const day of historyDays) {
+      for (const item of day.ranked) {
+        if (item.avoidOpenPass !== null) {
+          openTotal++;
+          if (item.avoidOpenPass) openPass++;
+        }
+        if (item.avoidClosePass !== null) {
+          closeTotal++;
+          if (item.avoidClosePass) closePass++;
+        }
+        if (item.avoidBothPass !== null) {
+          bothTotal++;
+          if (item.avoidBothPass) bothPass++;
+        }
+        if (!marketMap.has(item.key)) {
+          marketMap.set(item.key, {
+            key: item.key,
+            displayName: item.displayName,
+            openPass: 0,
+            openTotal: 0,
+            closePass: 0,
+            closeTotal: 0,
+            bothPass: 0,
+            bothTotal: 0,
+            draws: []
+          });
+        }
+        const m = marketMap.get(item.key);
+        if (item.avoidOpenPass !== null) {
+          m.openTotal++;
+          if (item.avoidOpenPass) m.openPass++;
+        }
+        if (item.avoidClosePass !== null) {
+          m.closeTotal++;
+          if (item.avoidClosePass) m.closePass++;
+        }
+        if (item.avoidBothPass !== null) {
+          m.bothTotal++;
+          if (item.avoidBothPass) m.bothPass++;
+        }
+        m.draws.push({
+          iso: day.iso,
+          label: day.label,
+          actualJodi: item.actualJodi,
+          actualO: item.actualO,
+          actualC: item.actualC,
+          isRed: item.isRed,
+          avoidOpenArr: item.avoidOpenArr,
+          avoidCloseArr: item.avoidCloseArr,
+          avoidOpen: item.avoidOpen,
+          avoidClose: item.avoidClose,
+          avoidOpenPass: item.avoidOpenPass,
+          avoidClosePass: item.avoidClosePass,
+          avoidBothPass: item.avoidBothPass
+        });
+      }
+    }
+
+    const openPct = openTotal > 0 ? parseFloat(((100 * openPass) / openTotal).toFixed(1)) : 0;
+    const closePct = closeTotal > 0 ? parseFloat(((100 * closePass) / closeTotal).toFixed(1)) : 0;
+    const bothPct = bothTotal > 0 ? parseFloat(((100 * bothPass) / bothTotal).toFixed(1)) : 0;
+    const openEdge = parseFloat((openPct - 80).toFixed(1));
+    const closeEdge = parseFloat((closePct - 80).toFixed(1));
+    const bothEdge = parseFloat((bothPct - 64).toFixed(1));
+
+    const markets = Array.from(marketMap.values())
+      .map((m) => ({
+        ...m,
+        openFail: m.openTotal - m.openPass,
+        closeFail: m.closeTotal - m.closePass,
+        bothFail: m.bothTotal - m.bothPass,
+        openPct: m.openTotal > 0 ? parseFloat(((100 * m.openPass) / m.openTotal).toFixed(1)) : 0,
+        closePct: m.closeTotal > 0 ? parseFloat(((100 * m.closePass) / m.closeTotal).toFixed(1)) : 0,
+        bothPct: m.bothTotal > 0 ? parseFloat(((100 * m.bothPass) / m.bothTotal).toFixed(1)) : 0
+      }))
+      .sort((a, b) => b.bothPct - a.bothPct || b.openPct - a.openPct);
+
+    return {
+      days: historyDays.length,
+      openPass,
+      openFail: openTotal - openPass,
+      openTotal,
+      openPct,
+      openEdge,
+      closePass,
+      closeFail: closeTotal - closePass,
+      closeTotal,
+      closePct,
+      closeEdge,
+      bothPass,
+      bothFail: bothTotal - bothPass,
+      bothTotal,
+      bothPct,
+      bothEdge,
+      markets
+    };
   }, [historyDays]);
 
   return (
@@ -571,13 +875,32 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
           <button
             type="button"
             disabled={isScanning}
-            onClick={() => setScanTick((t) => t + 1)}
+            onClick={handleForceRescan}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-black text-slate-200 hover:border-emerald-400/60 hover:text-white active:scale-95 transition disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isScanning ? 'animate-spin text-emerald-400' : ''}`} />
             {isScanning ? `Scanning ${progress.done}/${progress.total}...` : 'Rescan All'}
           </button>
         </div>
+
+        {/* Smooth 1-market-per-frame progress strip (never blocks scrolling or taps) */}
+        {isScanning && progress.total > 0 && (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[10px] font-mono text-emerald-300/90">
+              <span>
+                Smooth scan: {progress.done}/{progress.total}
+                {progress.currentName ? ` • ${progress.currentName}` : ''}
+              </span>
+              <span>{Math.round((100 * progress.done) / progress.total)}%</span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-slate-800/90 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-150"
+                style={{ width: `${Math.min(100, Math.round((100 * progress.done) / progress.total))}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Summary & Filter Cards (PLAY / WATCH / SKIP / RESULTS) */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -656,7 +979,7 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
           </button>
         </div>
 
-        {/* Filter Bar: All | Play | Watch | Skip | Results | History (30D) */}
+        {/* Filter Bar: All | Play | Watch | Skip | Results | History (30D) | Avoid O/C (30D) */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-black">
             {[
@@ -665,7 +988,8 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
               ['WATCH', `WATCH (${counts.watch})`],
               ['SKIP', `SKIP (${counts.skip})`],
               ['RESULTS', `Today Results (${completedResults.length})`],
-              ['HISTORY', 'History (30D)']
+              ['HISTORY', 'History (30D)'],
+              ['AVOID', 'Avoid O/C (30D)']
             ].map(([g, label]) => (
               <button
                 key={g}
@@ -673,11 +997,15 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                 onClick={() => setFilterGrade(g)}
                 className={`px-2.5 py-1 rounded-lg border uppercase transition inline-flex items-center gap-1 ${
                   filterGrade === g
-                    ? g === 'HISTORY'
+                    ? g === 'AVOID'
+                      ? 'bg-rose-500/30 border-rose-400 text-rose-100 shadow'
+                      : g === 'HISTORY'
                       ? 'bg-purple-500/30 border-purple-400 text-purple-100 shadow'
                       : g === 'RESULTS'
                       ? 'bg-sky-500/30 border-sky-400 text-sky-100 shadow'
                       : 'bg-sky-500/25 border-sky-400 text-sky-100'
+                    : g === 'AVOID'
+                    ? 'bg-rose-950/40 border-rose-500/40 text-rose-300 hover:text-white'
                     : g === 'HISTORY'
                     ? 'bg-purple-950/40 border-purple-500/40 text-purple-300 hover:text-white'
                     : g === 'RESULTS'
@@ -686,6 +1014,7 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                 }`}
               >
                 {g === 'HISTORY' && <History className="w-3 h-3" />}
+                {g === 'AVOID' && <Ban className="w-3 h-3" />}
                 {label}
               </button>
             ))}
@@ -706,7 +1035,7 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
       </div>
 
       {/* #5 TOP 1 BEST MARKET OF THE DAY SPOTLIGHT */}
-      {!isScanning && upcomingResults.length > 0 && !isResultsView && !isHistoryView && (() => {
+      {!isScanning && upcomingResults.length > 0 && !isResultsView && !isHistoryView && !isAvoidView && (() => {
         const top1 = upcomingResults[0];
         if (!top1) return null;
         return (
@@ -780,15 +1109,367 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
       })()}
 
       {/* BODY */}
-      {isHistoryView ? (
+      {isAvoidView ? (
+        /* UNIFIED AVOID OPEN & CLOSE PASS/FAIL AUDIT (LAST 30 DAYS) */
+        <div className="space-y-3">
+          {isHistoryLoading ? (
+            <div className="glass-panel rounded-2xl p-6 text-center border border-rose-500/35 space-y-2.5">
+              <RefreshCw className="w-6 h-6 text-rose-400 animate-spin mx-auto" />
+              <p className="text-sm font-bold text-slate-200">
+                Auditing Avoid Open &amp; Close Pass/Fail ({historyProgress.done}/{historyProgress.total}
+                {historyProgress.currentName ? ` • ${historyProgress.currentName}` : ''})...
+              </p>
+              {historyProgress.total > 0 && (
+                <div className="max-w-xs mx-auto h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-150"
+                    style={{ width: `${Math.min(100, Math.round((100 * historyProgress.done) / historyProgress.total))}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          ) : avoidAudit.openTotal === 0 ? (
+            <div className="glass-panel rounded-2xl p-8 text-center border border-slate-800 space-y-2">
+              <Ban className="w-7 h-7 text-rose-400 mx-auto" />
+              <p className="text-sm font-black text-white">No Avoid O/C audit history available yet.</p>
+            </div>
+          ) : (
+            <>
+              {/* Clear Pass/Fail Rule Legend */}
+              <div className="glass-panel rounded-2xl px-3.5 py-2.5 border border-rose-500/30 bg-rose-950/20 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-mono font-black text-[10px]">
+                    ✓ PASS
+                  </span>
+                  <span className="text-slate-200 font-semibold">
+                    Avoided digits did <strong className="text-emerald-300">NOT</strong> hit (safe skip)
+                  </span>
+                  <span className="text-slate-600">•</span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/20 border border-rose-400/50 text-rose-200 font-mono font-black text-[10px]">
+                    ✕ FAIL
+                  </span>
+                  <span className="text-slate-300">An avoided digit hit</span>
+                </div>
+                <span className="text-[10px] font-mono text-slate-400">
+                  Random baseline: 80% per side • 64% both
+                </span>
+              </div>
+
+              {/* 4 Avoid O/C KPI Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="glass-panel rounded-2xl p-3 border border-emerald-500/40 bg-emerald-950/25">
+                  <p className="text-[9.5px] font-black uppercase tracking-wider text-emerald-300">Avoid Open (2)</p>
+                  <p className="text-xl font-black font-mono text-white mt-0.5">
+                    {avoidAudit.openPass}P / {avoidAudit.openFail}F
+                  </p>
+                  <p className="text-[10px] font-mono text-emerald-300 font-bold">
+                    {avoidAudit.openPct}% safe ({avoidAudit.openEdge >= 0 ? '+' : ''}{avoidAudit.openEdge}% vs 80%)
+                  </p>
+                </div>
+                <div className="glass-panel rounded-2xl p-3 border border-sky-500/40 bg-sky-950/25">
+                  <p className="text-[9.5px] font-black uppercase tracking-wider text-sky-300">Avoid Close (2)</p>
+                  <p className="text-xl font-black font-mono text-white mt-0.5">
+                    {avoidAudit.closePass}P / {avoidAudit.closeFail}F
+                  </p>
+                  <p className="text-[10px] font-mono text-sky-300 font-bold">
+                    {avoidAudit.closePct}% safe ({avoidAudit.closeEdge >= 0 ? '+' : ''}{avoidAudit.closeEdge}% vs 80%)
+                  </p>
+                </div>
+                <div className="glass-panel rounded-2xl p-3 border border-purple-500/40 bg-purple-950/25">
+                  <p className="text-[9.5px] font-black uppercase tracking-wider text-purple-300">Both O&amp;C Safe</p>
+                  <p className="text-xl font-black font-mono text-white mt-0.5">
+                    {avoidAudit.bothPass}P / {avoidAudit.bothFail}F
+                  </p>
+                  <p className="text-[10px] font-mono text-purple-200 font-bold">
+                    {avoidAudit.bothPct}% ({avoidAudit.bothEdge >= 0 ? '+' : ''}{avoidAudit.bothEdge}% vs 64%)
+                  </p>
+                </div>
+                <div className="glass-panel rounded-2xl p-3 border border-rose-500/35 bg-slate-950/75">
+                  <p className="text-[9.5px] font-black uppercase tracking-wider text-rose-300">Edge vs Random</p>
+                  <p className={`text-lg sm:text-xl font-black font-mono mt-0.5 ${avoidAudit.openEdge >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                    {avoidAudit.openEdge >= 0 ? '+' : ''}{avoidAudit.openEdge}% O
+                  </p>
+                  <p className="text-[10px] font-mono text-slate-300 font-bold">
+                    {avoidAudit.closeEdge >= 0 ? '+' : ''}{avoidAudit.closeEdge}% C • {avoidAudit.openTotal} draws
+                  </p>
+                </div>
+              </div>
+
+              {/* Sub-view Switcher: By Market | By Day */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-950/90 border border-slate-800 text-[10px] font-black">
+                  <button
+                    type="button"
+                    onClick={() => setAvoidSubView('MARKET')}
+                    className={`px-3 py-1 rounded-lg uppercase transition ${
+                      avoidSubView === 'MARKET'
+                        ? 'bg-rose-500/30 border border-rose-400/70 text-rose-100'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    By Market ({avoidAudit.markets.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAvoidSubView('DAY')}
+                    className={`px-3 py-1 rounded-lg uppercase transition ${
+                      avoidSubView === 'DAY'
+                        ? 'bg-rose-500/30 border border-rose-400/70 text-rose-100'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    By Day ({avoidAudit.days}D)
+                  </button>
+                </div>
+                <span className="text-[10px] font-mono text-slate-400">
+                  Tap any {avoidSubView === 'MARKET' ? 'market' : 'day'} to inspect every avoided Open &amp; Close
+                </span>
+              </div>
+
+              {avoidSubView === 'MARKET' ? (
+                <div className="space-y-2">
+                  {avoidAudit.markets.map((m) => {
+                    const isOpen = expandedAvoidMarket === m.key;
+                    return (
+                      <div key={m.key} className="glass-panel rounded-2xl border border-slate-800 overflow-hidden bg-slate-950/75">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedAvoidMarket(isOpen ? null : m.key)}
+                          className="w-full px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-slate-900/70 transition"
+                        >
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs sm:text-sm font-black text-white">{m.displayName}</span>
+                            <span className="text-[10px] font-mono text-slate-400">({m.openTotal} draws)</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap font-mono text-[10px]">
+                            <span className={`px-2 py-0.5 rounded-lg border font-black ${
+                              m.openPct >= 80
+                                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                                : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                            }`}>
+                              O: {m.openPass}P/{m.openFail}F ({m.openPct}%)
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-lg border font-black ${
+                              m.closePct >= 80
+                                ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                                : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                            }`}>
+                              C: {m.closePass}P/{m.closeFail}F ({m.closePct}%)
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-lg border font-black ${
+                              m.bothPct >= 64
+                                ? 'bg-purple-500/20 border-purple-400/50 text-purple-200'
+                                : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                            }`}>
+                              Both: {m.bothPct}%
+                            </span>
+                            {isOpen ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                          </div>
+                        </button>
+
+                        {isOpen && (
+                          <div className="border-t border-slate-800/90 px-3 py-2.5 bg-slate-950/90 overflow-x-auto">
+                            <div className="flex items-center justify-between mb-2 text-[10px]">
+                              <span className="font-mono text-slate-400">
+                                Last {m.draws.length} draws • Green ✓ = avoided digit stayed away
+                              </span>
+                              {onSelectMarket && (
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectMarket(m.key)}
+                                  className="inline-flex items-center gap-0.5 text-emerald-300 hover:text-emerald-200 font-black"
+                                >
+                                  Open Chart <ArrowUpRight className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                            <table className="w-full text-left font-mono text-[11px]">
+                              <thead className="text-[9.5px] uppercase text-slate-500 border-b border-slate-800">
+                                <tr>
+                                  <th className="py-1.5 pr-2">Date</th>
+                                  <th className="py-1.5 px-2 text-center">Actual</th>
+                                  <th className="py-1.5 px-2">Avoid Open (2)</th>
+                                  <th className="py-1.5 px-2">Avoid Close (2)</th>
+                                  <th className="py-1.5 pl-2 text-right">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-800/60">
+                                {m.draws.map((dr) => (
+                                  <tr key={`${m.key}_${dr.iso}`}>
+                                    <td className="py-1.5 pr-2 text-slate-300 whitespace-nowrap">{dr.label}</td>
+                                    <td className="py-1.5 px-2 text-center">
+                                      <span className={`font-black ${dr.isRed ? 'text-rose-300' : 'text-white'}`}>{dr.actualJodi}</span>
+                                    </td>
+                                    <td className="py-1.5 px-2 whitespace-nowrap">
+                                      <span className={`px-1.5 py-0.5 rounded font-black ${
+                                        dr.avoidOpenPass ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+                                      }`}>
+                                        {dr.avoidOpen} {dr.avoidOpenPass ? '✓' : `✕ (${dr.actualO})`}
+                                      </span>
+                                    </td>
+                                    <td className="py-1.5 px-2 whitespace-nowrap">
+                                      <span className={`px-1.5 py-0.5 rounded font-black ${
+                                        dr.avoidClosePass ? 'bg-sky-500/15 text-sky-300' : 'bg-rose-500/20 text-rose-300'
+                                      }`}>
+                                        {dr.avoidClose} {dr.avoidClosePass ? '✓' : `✕ (${dr.actualC})`}
+                                      </span>
+                                    </td>
+                                    <td className="py-1.5 pl-2 text-right whitespace-nowrap">
+                                      <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-black ${
+                                        dr.avoidBothPass
+                                          ? 'bg-emerald-500/25 text-emerald-200'
+                                          : dr.avoidOpenPass || dr.avoidClosePass
+                                          ? 'bg-amber-500/20 text-amber-200'
+                                          : 'bg-rose-500/25 text-rose-200'
+                                      }`}>
+                                        {dr.avoidBothPass
+                                          ? '✓ BOTH SAFE'
+                                          : dr.avoidOpenPass
+                                          ? 'O ✓ / C ✕'
+                                          : dr.avoidClosePass
+                                          ? 'O ✕ / C ✓'
+                                          : '✕ BOTH HIT'}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {historyDays.map((d) => {
+                    const isOpen = expandedAvoidDayIso === d.iso;
+                    const oPct = d.avoidOpenTotal > 0 ? Math.round((100 * d.avoidOpenPass) / d.avoidOpenTotal) : 0;
+                    const cPct = d.avoidCloseTotal > 0 ? Math.round((100 * d.avoidClosePass) / d.avoidCloseTotal) : 0;
+                    return (
+                      <div key={`avoid_${d.iso}`} className="glass-panel rounded-2xl border border-slate-800 overflow-hidden bg-slate-950/75">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedAvoidDayIso(isOpen ? null : d.iso)}
+                          className="w-full px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-slate-900/70 transition"
+                        >
+                          <div className="flex items-center gap-2 flex-wrap font-mono text-xs">
+                            <span className="font-black text-white min-w-[82px]">{d.label}</span>
+                            <span className="text-[10px] text-slate-400">{d.total} mkts</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap font-mono text-[10px]">
+                            <span className={`px-2 py-0.5 rounded-lg border font-black ${
+                              oPct >= 80
+                                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                                : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                            }`}>
+                              Avoid O: {d.avoidOpenPass}/{d.avoidOpenTotal} ({oPct}%)
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-lg border font-black ${
+                              cPct >= 80
+                                ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                                : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                            }`}>
+                              Avoid C: {d.avoidClosePass}/{d.avoidCloseTotal} ({cPct}%)
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg bg-purple-500/15 border border-purple-400/40 text-purple-200 font-black">
+                              Both: {d.avoidBothPass}/{d.avoidBothTotal}
+                            </span>
+                            {isOpen ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                          </div>
+                        </button>
+
+                        {isOpen && (
+                          <div className="border-t border-slate-800/90 px-3 py-2.5 bg-slate-950/90 overflow-x-auto">
+                            <table className="w-full text-left font-mono text-[11px]">
+                              <thead className="text-[9.5px] uppercase text-slate-500 border-b border-slate-800">
+                                <tr>
+                                  <th className="py-1.5 pr-2">Market</th>
+                                  <th className="py-1.5 px-2 text-center">Actual</th>
+                                  <th className="py-1.5 px-2">Avoid Open</th>
+                                  <th className="py-1.5 px-2">Avoid Close</th>
+                                  <th className="py-1.5 pl-2 text-right">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-800/60">
+                                {d.ranked.map((item) => (
+                                  <tr key={`ad_${d.iso}_${item.key}`}>
+                                    <td className="py-1.5 pr-2 font-poppins font-bold text-white whitespace-nowrap">
+                                      <button
+                                        type="button"
+                                        onClick={() => onSelectMarket && onSelectMarket(item.key)}
+                                        className="hover:text-emerald-300 transition text-left"
+                                      >
+                                        {item.displayName}
+                                      </button>
+                                    </td>
+                                    <td className="py-1.5 px-2 text-center">
+                                      <span className={`font-black ${item.isRed ? 'text-rose-300' : 'text-white'}`}>{item.actualJodi}</span>
+                                    </td>
+                                    <td className="py-1.5 px-2 whitespace-nowrap">
+                                      <span className={`px-1.5 py-0.5 rounded font-black ${
+                                        item.avoidOpenPass ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+                                      }`}>
+                                        {item.avoidOpen} {item.avoidOpenPass ? '✓' : '✕'}
+                                      </span>
+                                    </td>
+                                    <td className="py-1.5 px-2 whitespace-nowrap">
+                                      <span className={`px-1.5 py-0.5 rounded font-black ${
+                                        item.avoidClosePass ? 'bg-sky-500/15 text-sky-300' : 'bg-rose-500/20 text-rose-300'
+                                      }`}>
+                                        {item.avoidClose} {item.avoidClosePass ? '✓' : '✕'}
+                                      </span>
+                                    </td>
+                                    <td className="py-1.5 pl-2 text-right whitespace-nowrap">
+                                      <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-black ${
+                                        item.avoidBothPass
+                                          ? 'bg-emerald-500/25 text-emerald-200'
+                                          : item.avoidOpenPass || item.avoidClosePass
+                                          ? 'bg-amber-500/20 text-amber-200'
+                                          : 'bg-rose-500/25 text-rose-200'
+                                      }`}>
+                                        {item.avoidBothPass
+                                          ? '✓ BOTH SAFE'
+                                          : item.avoidOpenPass
+                                          ? 'O ✓ / C ✕'
+                                          : item.avoidClosePass
+                                          ? 'O ✕ / C ✓'
+                                          : '✕ BOTH HIT'}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      ) : isHistoryView ? (
         /* SEPARATE #1 BEST MARKET & DAILY RANKING HISTORY (LAST 30 DAYS) */
         <div className="space-y-3">
           {isHistoryLoading ? (
-            <div className="glass-panel rounded-2xl p-8 text-center border border-purple-500/35 space-y-2">
-              <RefreshCw className="w-7 h-7 text-purple-400 animate-spin mx-auto" />
+            <div className="glass-panel rounded-2xl p-6 text-center border border-purple-500/35 space-y-2.5">
+              <RefreshCw className="w-6 h-6 text-purple-400 animate-spin mx-auto" />
               <p className="text-sm font-bold text-slate-200">
-                Building 30-day #1 Best Market &amp; Daily Ranking History...
+                Building 30-day History &amp; Daily Ranking ({historyProgress.done}/{historyProgress.total}
+                {historyProgress.currentName ? ` • ${historyProgress.currentName}` : ''})...
               </p>
+              {historyProgress.total > 0 && (
+                <div className="max-w-xs mx-auto h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-purple-500 to-sky-400 transition-all duration-150"
+                    style={{ width: `${Math.min(100, Math.round((100 * historyProgress.done) / historyProgress.total))}%` }}
+                  />
+                </div>
+              )}
             </div>
           ) : historyDays.length === 0 ? (
             <div className="glass-panel rounded-2xl p-8 text-center border border-slate-800 space-y-2">
@@ -884,6 +1565,7 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                                 <th className="py-1.5 px-2">Market</th>
                                 <th className="py-1.5 px-2">ML Signal</th>
                                 <th className="py-1.5 px-2">Open / Close</th>
+                                <th className="py-1.5 px-2">Avoid O / C</th>
                                 <th className="py-1.5 px-2 text-center">Actual</th>
                                 <th className="py-1.5 pl-2 text-right">Result</th>
                               </tr>
@@ -916,6 +1598,15 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                                     <span className={item.oEval.pass ? 'text-emerald-300 font-black' : ''}>O:{item.topOpens}</span>{' '}
                                     <span className="text-slate-600">|</span>{' '}
                                     <span className={item.cEval.pass ? 'text-blue-300 font-black' : ''}>C:{item.topCloses}</span>
+                                  </td>
+                                  <td className="py-1.5 px-2 whitespace-nowrap text-[10px]">
+                                    <span className={item.avoidOpenPass ? 'text-emerald-300 font-bold' : 'text-rose-400 font-black'}>
+                                      O:{item.avoidOpen} {item.avoidOpenPass ? '✓' : '✕'}
+                                    </span>{' '}
+                                    <span className="text-slate-600">|</span>{' '}
+                                    <span className={item.avoidClosePass ? 'text-sky-300 font-bold' : 'text-rose-400 font-black'}>
+                                      C:{item.avoidClose} {item.avoidClosePass ? '✓' : '✕'}
+                                    </span>
                                   </td>
                                   <td className="py-1.5 px-2 text-center">
                                     <span className={`font-black ${item.isRed ? 'text-rose-300' : 'text-white'}`}>{item.actualJodi}</span>
@@ -992,6 +1683,11 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                   {completedStats.skipTotal > 0 && (
                     <span className="px-2 py-0.5 rounded-lg bg-rose-950/45 border border-rose-500/35 text-rose-200 font-bold">
                       SKIP: {completedStats.skipPass}/{completedStats.skipTotal} ({completedStats.skipAvoided} avoided ✓)
+                    </span>
+                  )}
+                  {completedStats.avoidOpenTotal > 0 && (
+                    <span className="px-2 py-0.5 rounded-lg bg-purple-950/45 border border-purple-500/40 text-purple-200 font-bold">
+                      Avoid O: {completedStats.avoidOpenPass}/{completedStats.avoidOpenTotal} • C: {completedStats.avoidClosePass}/{completedStats.avoidCloseTotal}
                     </span>
                   )}
                 </div>
@@ -1109,6 +1805,23 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                           </span>
                         </div>
                       </div>
+                      {m.avoidOpenPass !== null && (
+                        <div className="mt-2 pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+                          <span className="text-[9px] uppercase font-black text-slate-400">Avoid Audit:</span>
+                          <div className="flex items-center gap-2">
+                            <span className={`px-1.5 py-0.5 rounded font-black ${
+                              m.avoidOpenPass ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+                            }`}>
+                              O: {m.avoidOpen} {m.avoidOpenPass ? '✓ PASS' : '✕ FAIL'}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded font-black ${
+                              m.avoidClosePass ? 'bg-sky-500/15 text-sky-300' : 'bg-rose-500/20 text-rose-300'
+                            }`}>
+                              C: {m.avoidClose} {m.avoidClosePass ? '✓ PASS' : '✕ FAIL'}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </button>
                   );
                 })}

@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Best Markets & JodiPredictor v2.5.2: #1 Best Market Today spotlight + separate 30-Day History & Daily Ranking tab, backtest-proven Avoid O/C digits (83.9% Open miss), calibrated Red Risk alert (>=20.5%), and 3F Streak watch',
+    notes: 'Best Markets v2.5.3: Unified Avoid O/C (30D) Pass/Fail Audit (By Market & By Day + History & Today Results) plus 0ms persistent cache & 1-market-per-frame ultra-smooth scanning',
     builtAt: new Date().toISOString()
   };
 
