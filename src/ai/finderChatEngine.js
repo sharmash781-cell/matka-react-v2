@@ -16,6 +16,21 @@
  */
 import { queryChart, analyzeCellOrigin } from './queryEngine';
 import { isRedPair } from '../context/ChartContext';
+import {
+  cutDigit,
+  classifyPana,
+  getPanaFamily,
+  generateMotorPanas,
+  generateCyclePattis,
+  computeIntervals,
+  findBetweenEntries,
+  findRepeatedEntries,
+  BUILTIN_MATKA_RULES,
+  loadCustomRules,
+  saveCustomRule
+} from './matkaRulesEngine';
+
+export { classifyPana, getPanaFamily };
 
 export const DAY_NAMES = ['Mo', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 const TWIN_SET = new Set(['00', '11', '22', '33', '44', '55', '66', '77', '88', '99']);
@@ -31,69 +46,6 @@ const DAY_NAME_REGEX_MAP = [
 ];
 
 const STEP_COLORS = ['#06b6d4', '#f59e0b', '#10b981', '#ec4899', '#a855f7'];
-const cutDigit = (d) => (d + 5) % 10;
-const matkaRank = (d) => (d === 0 ? 10 : d);
-
-export const classifyPana = (panaStr = '') => {
-  const s = String(panaStr || '').trim();
-  if (!/^\d{3}$/.test(s)) return null;
-  const d1 = parseInt(s[0], 10);
-  const d2 = parseInt(s[1], 10);
-  const d3 = parseInt(s[2], 10);
-  const sorted = [d1, d2, d3].sort((a, b) => matkaRank(a) - matkaRank(b));
-  const canonical = sorted.join('');
-  const ank = (d1 + d2 + d3) % 10;
-  let kind = 'SP';
-  let fullName = 'Single Panna (SP)';
-  if (d1 === d2 && d2 === d3) {
-    kind = 'TP';
-    fullName = 'Triple Panna (TP)';
-  } else if (d1 === d2 || d2 === d3 || d1 === d3) {
-    kind = 'DP';
-    fullName = 'Double Panna (DP)';
-  }
-  const uniqueCount = new Set([d1, d2, d3]).size;
-  return { raw: s, canonical, d1, d2, d3, ank, kind, fullName, uniqueCount };
-};
-
-const MATKA_GLOSSARY = [
-  {
-    re: /\b(single\s*pana|sp\b)\b/i,
-    text: 'Single Panna (SP): All 3 digits are unique (e.g. 123, 148, 250). Total 120 SPs exist (12 per Ank). Sum of all 3 digits mod 10 = Ank!'
-  },
-  {
-    re: /\b(double\s*pana|dp\b)\b/i,
-    text: 'Double Panna (DP): Exactly 2 digits repeat (e.g. 112, 244, 339, 500). Total 90 DPs exist (9 per Ank).'
-  },
-  {
-    re: /\b(triple\s*pana|tp\b)\b/i,
-    text: 'Triple Panna (TP): All 3 digits are identical (000, 111, 222, 333, 444, 555, 666, 777, 888, 999). Total 10 TPs exist (1 per Ank).'
-  },
-  {
-    re: /\b(half\s*sangam)\b/i,
-    text: 'Half Sangam: Combining Open Panna + Close Ank (Type A) OR Open Ank + Close Panna (Type B) in the same draw.'
-  },
-  {
-    re: /\b(full\s*sangam|sangam)\b/i,
-    text: 'Full Sangam: Matching BOTH the exact Open Panna AND exact Close Panna together (e.g. 148-37-250).'
-  },
-  {
-    re: /\b(ank|single\s*ank|open\s*digit|close\s*digit)\b/i,
-    text: 'Ank (Single Digit 0-9): Derived by summing a 3-digit Panna and taking the last digit (e.g. 1+4+8 = 13 -> Ank 3). Open Ank + Close Ank = 2-digit Jodi!'
-  },
-  {
-    re: /\b(jodi|bracket)\b/i,
-    text: 'Jodi (Bracket): 2-digit number (00-99) formed by Open Ank + Close Ank (e.g. Open 5 + Close 4 = Jodi 54, Plus Total = 9, Diff = 9).'
-  },
-  {
-    re: /\b(cut|opposite|oppo)\b/i,
-    text: 'Cut (Opposite Digit): Adding 5 mod 10 — pairs are 0<->5, 1<->6, 2<->7, 3<->8, 4<->9. Every Jodi has up to 8 Family members (direct, cuts, reverses).'
-  },
-  {
-    re: /\b(pana|panel)\b/i,
-    text: 'Panna (Panel): A 3-digit combination sorted in canonical Matka order (1<2<3<4<5<6<7<8<9<0). There are 220 total Pannas: 120 SP + 90 DP + 10 TP!'
-  }
-];
 
 export const getJodiFamilyList = (jodiStr) => {
   if (!jodiStr || !/^\d{2}$/.test(jodiStr)) return [];
@@ -216,7 +168,7 @@ const normalizeTenglish = (text = '') => {
     [/\b(opne|opn|opeen)\b/g, 'open'],
     [/\b(clsoe|clse|cloes|clos)\b/g, 'close'],
     [/\b(fmaily|fami|famly|faml|faimly|kutumbam)\b/g, 'family'],
-    [/\b(totla|toal|tottal|totel|mottam|motham|kudika)\b/g, 'total'],
+    [/\b(totla|toal|tottal|totel|mottam|motham|kudika|berij|bereej)\b/g, 'total'],
     [/\b(pakkna|pakana|pakkane|pakkaney|pakkalo|pakka)\b/g, 'pakkana'],
     [/\b(kidha|kindh|kindhey|kindane|kinda|krinda|krindha)\b/g, 'kindha'],
     [/\b(painey|meedha|medha|meeda|uppar|upar)\b/g, 'paina'],
@@ -230,8 +182,10 @@ const normalizeTenglish = (text = '') => {
     [/\b(unaya|unai|unnai|undha|undhaa|unda|undaa|vachinda|vachindha|ochinda|ochindha|paddada|padinda|paddaya)\b/g, 'unnaya'],
     [/\b(choodu|chudhu|chupiy|chupettu|chupinchu|chupinchey|choopinchu)\b/g, 'chudu'],
     [/\b(palti|falti|ulta|ultha|tirigi|tiragesi|rev)\b/g, 'reverse'],
-    [/\b(theeda|teda|diffrence|differnce)\b/g, 'diff'],
-    [/\b(adhe|ade|okate|okatey|samanam|malli|repet|repeated)\b/g, 'same'],
+    [/\b(theeda|teda|diffrence|differnce|farak|faruk)\b/g, 'diff'],
+    [/\b(madhyalo|madhya|madhyana|beech\s*mein|bich\s*me)\b/g, 'between'],
+    [/\b(adhe|ade|okate|okatey|samanam|malli)\b/g, 'same'],
+    [/\b(repet|repated|reapeted)\b/g, 'repeated'],
     [/\b(erupu|redd)\b/g, 'red'],
     [/\b(crss|diag|diagonal|moola)\b/g, 'cross'],
     [/\b(andhulo|dhanlo|danlo|dhantlo|dantlo)\b/g, 'andulo'],
@@ -412,7 +366,23 @@ const parseConditionClause = (clauseRaw = '') => {
   const wantsClosePana = /\b(close\s*pana|close\s*panel)\b/i.test(s);
   const targetPart = wantsOpenPana ? 'openPana' : wantsClosePana ? 'closePana' : 'jodi';
 
-  // 1. 3-digit Pana
+  // 1. 3-digit Panna Family ("120 family", "148 pana family") OR exact 3-digit Panna
+  const p3Fam =
+    s.match(/\b(\d{3})\s*(?:pana\s*)?family\b/i) ||
+    s.match(/\b(?:pana\s*)?family\s*(\d{3})\b/i);
+  if (p3Fam && !/\b(?:row|r#?)\s*\d{3}\b/i.test(s)) {
+    const famList = getPanaFamily(p3Fam[1]);
+    return {
+      type: 'panaFamily',
+      pana: p3Fam[1],
+      set: new Set(famList),
+      part: wantsOpenPana ? 'openPana' : wantsClosePana ? 'closePana' : 'any',
+      targetPart: wantsClosePana ? 'closePana' : 'openPana',
+      dayCol,
+      label: `${dayPrefix}${p3Fam[1]} Pana Family`
+    };
+  }
+
   const p3 = s.match(/\b(\d{3})\b/);
   if (p3 && !/\b(?:row|r#?)\s*\d{3}\b/i.test(s)) {
     return {
@@ -640,6 +610,10 @@ const matchesCondition = (cell, cond, prevCell = null) => {
       if (cond.part === 'openPana') return cell.op === cond.pana;
       if (cond.part === 'closePana') return cell.cp === cond.pana;
       return cell.op === cond.pana || cell.cp === cond.pana;
+    case 'panaFamily':
+      if (cond.part === 'openPana') return cond.set.has(cell.op);
+      if (cond.part === 'closePana') return cond.set.has(cell.cp);
+      return cond.set.has(cell.op) || cond.set.has(cell.cp);
     case 'panaType': {
       const opType = classifyPana(cell.op)?.kind;
       const cpType = classifyPana(cell.cp)?.kind;
@@ -1021,6 +995,284 @@ export const processFinderChat = ({
   }
 
   // ------------------------------------------------------------------
+  // 2a-2. CUSTOM RULES ENGINE ("add rule: myrule = definition", "list rules")
+  // ------------------------------------------------------------------
+  const addRuleM = raw.match(/^(?:add\s*rule|save\s*rule)\s*[:\-]?\s*([a-zA-Z0-9_ ]+?)\s*(?:=|means|is|:)\s*(.+)$/i);
+  if (addRuleM) {
+    const saved = saveCustomRule(addRuleM[1], addRuleM[2]);
+    return {
+      reply: `Rule saved bro! "${addRuleM[1].trim()}" = "${addRuleM[2].trim()}" (Total custom rules: ${saved.length}). Anytime "list rules" ante chupista!`,
+      followUps: ['List rules', 'What is berij?', 'What is farak?']
+    };
+  }
+  if (/^(list\s*rules|rules|all\s*rules|my\s*rules)$/i.test(norm)) {
+    const custom = loadCustomRules();
+    const lines = [
+      `Built-in Matka Rules (${BUILTIN_MATKA_RULES.length}): ${BUILTIN_MATKA_RULES.map((r) => r.name).join(', ')}`,
+      custom.length
+        ? `User Rules (${custom.length}):\n${custom.map((r) => `• ${r.name}: ${r.definition}`).join('\n')}`
+        : 'Custom Rules: None yet. Add one with: "add rule: myrule = description"'
+    ];
+    return { reply: lines.join('\n'), followUps: ['What is farak?', 'Motor 1234', 'Cycle patti 12'] };
+  }
+
+  // ------------------------------------------------------------------
+  // 2a-3. MOTOR PATTI & CYCLE PATTI GENERATORS ("motor 1234", "cycle patti 12")
+  // ------------------------------------------------------------------
+  const motorM = raw.match(/\bmotor\s*(?:patti|pana)?\s*[:\-]?\s*([\d,\s-]{3,15})\b/i);
+  if (motorM) {
+    const res = generateMotorPanas(motorM[1]);
+    if (res.digits.length < 3) {
+      return { reply: 'Bro, Motor Patti ki 3 to 7 unique digits ivvu (e.g. "motor 1234" or "motor 12345")!' };
+    }
+    return {
+      reply: [
+        `Motor Patti for digits [${res.digits.join(', ')}]:`,
+        `• Single Panas (${res.sp.length}): ${res.sp.join(', ')}`,
+        `• Double Panas (${res.dp.length}): ${res.dp.slice(0, 16).join(', ')}${res.dp.length > 16 ? '...' : ''}`
+      ].join('\n'),
+      followUps: ['Cycle patti 12', '120 pana family chudu', 'TP pana chudu']
+    };
+  }
+
+  const cycleM = raw.match(/\bcycle\s*(?:patti|pana)?\s*[:\-]?\s*(\d{2})\b/i);
+  if (cycleM) {
+    const list = generateCyclePattis(cycleM[1]);
+    const panaKey = ctx.panaKey || targetChartKey;
+    const pGrid = charts?.[panaKey]?.data || [];
+    const pSet = new Set(list);
+    let hits = 0;
+    for (const row of pGrid) {
+      if (!Array.isArray(row)) continue;
+      for (const cell of row) {
+        if (pSet.has((cell?.openPana || '').trim()) || pSet.has((cell?.closePana || '').trim())) hits++;
+      }
+    }
+    return {
+      reply: [
+        `Cycle Patti for pair ${cycleM[1]} (10 Canonical Pannas):`,
+        `• ${list.join(', ')}`,
+        `• Historical hits in ${panaKey}: ${hits} cell(s)`
+      ].join('\n'),
+      followUps: ['Motor 1234', 'What is cycle patti?']
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // 2a-4. BETWEEN TWO ENTRIES ("between 08 and 54", "08 ki 54 madhyalo em undi?", "what appeared between 16 and 03")
+  // ------------------------------------------------------------------
+  const betweenM =
+    norm.match(/\bbetween\s+([a-z0-9 ]+?)\s+(?:and|to|&)\s+([a-z0-9 ]+?)(?:\s*(?:chudu|em|undi|unnai|unnaya|\?|$))/i) ||
+    norm.match(/^([a-z0-9 ]+?)\s+(?:ki|and|to)\s+([a-z0-9 ]+?)\s+between\b/i);
+  if (betweenM) {
+    const condA = parseConditionClause(betweenM[1]);
+    const condB = parseConditionClause(betweenM[2]);
+    if (condA && condB) {
+      const found = findBetweenEntries({
+        grid,
+        cols,
+        getCellInfo,
+        matchA: (n) => matchesCondition(n, condA),
+        matchB: (n) => matchesCondition(n, condB),
+        maxSpan: 4
+      });
+      if (found.length === 0) {
+        return {
+          reply: `${targetChartKey} lo "${condA.label}" and "${condB.label}" madhyalo (within 4 cells horizontal/vertical) direct matches dorakaledu bro.`,
+          switchChartKey: targetChartKey
+        };
+      }
+      const chains = found.map((f) => [
+        { ...f.a, stepIdx: 0, targetPart: 'jodi' },
+        ...f.mid.map((m) => ({ ...m, stepIdx: 1, dirTag: f.axis === 'vertical' ? 'down' : 'next', targetPart: 'jodi' })),
+        { ...f.b, stepIdx: 2, dirTag: f.axis === 'vertical' ? 'down' : 'next', targetPart: 'jodi' }
+      ]);
+      const { annotations, matches, latestTextLines } = buildVisualsFromChains(chains, dates);
+      const midVals = found.slice(-6).reverse().map((f) => `${formatCellLoc(f.a.r, f.a.c, dates)}: [${f.a.val}] -> (${f.mid.map((m) => m.val).join(', ')}) -> [${f.b.val}]`);
+      return {
+        reply: [
+          `${targetChartKey} lo "${condA.label}" & "${condB.label}" madhyalo ${found.length} occurrence(s) dorikai bro! Circle + connect chesa:`,
+          ...midVals.slice(0, 4)
+        ].join('\n'),
+        switchChartKey: targetChartKey,
+        botAnnotations: annotations,
+        annotationMode: 'replace',
+        matches,
+        jumpToRow: found[found.length - 1].a.r,
+        nextSession: { chartKey: targetChartKey, recipe: { steps: [{ cond: { type: 'day_only', label: `Between ${condA.label} & ${condB.label}` } }] }, chains },
+        followUps: ['Remove all', 'Compare upper and lower']
+      };
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 2a-5. INTERVAL / GAP HISTORY ("check interval", "54 interval", "interval enti?")
+  // ------------------------------------------------------------------
+  if (/\b(interval|intervals|gap\s*history|how\s*often)\b/i.test(norm)) {
+    const cond = parseConditionClause(norm.replace(/\b(interval|intervals|check|the|gap\s*history|enti|how\s*often)\b/gi, ' '));
+    let targetCells = [];
+    let label = '';
+    if (cond) {
+      const scanKey = ctx.explicitPanaWanted || cond.type === 'pana3' || cond.type === 'panaFamily' ? (ctx.panaKey || targetChartKey) : targetChartKey;
+      const g = charts?.[scanKey]?.data || grid;
+      const cc = charts?.[scanKey]?.cols || cols;
+      const chs = evaluateRecipe(g, cc, { steps: [{ cond }] });
+      targetCells = chs.map((ch) => ch[0]);
+      label = `${scanKey} "${cond.label}"`;
+    } else if (hasSession) {
+      targetCells = session.chains.map((ch) => ch[ch.length - 1]);
+      label = `${session.chartKey} "${describeRecipe(session.recipe)}"`;
+    }
+    if (targetCells.length > 0) {
+      const stats = computeIntervals(targetCells, grid.length, cols);
+      return {
+        reply: [
+          `Interval Analysis for ${label} (${stats.count} occurrences):`,
+          stats.count >= 2
+            ? `• Min Gap: ${stats.minGap} days | Max Gap: ${stats.maxGap} days | Avg Interval: ${stats.avgGap} days`
+            : '• Only 1 occurrence found (need >=2 for interval average).',
+          ...(stats.recentGaps.length ? [`• Recent Gaps (days): ${stats.recentGaps.join(', ')}`] : []),
+          `• Days since last appearance: ${stats.daysSinceLast} trading day(s)`
+        ].join('\n'),
+        nextSession: session,
+        followUps: ['Next day em vachindi?', 'Compare upper and lower', 'Remove all']
+      };
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 2a-6. COMPARE UPPER AND LOWER ENTRIES ("compare upper and lower", "paina kindha compare chey")
+  // ------------------------------------------------------------------
+  if (/\b(compare\s*(?:upper|above|paina)|upper\s*and\s*lower|paina\s*kindha\s*compare)\b/i.test(norm)) {
+    let refNode = null;
+    const g = (hasSession ? charts?.[session.chartKey]?.data : grid) || grid;
+    const dts = (hasSession ? charts?.[session.chartKey]?.dates : dates) || dates;
+    const cc = (hasSession ? charts?.[session.chartKey]?.cols : cols) || cols;
+
+    if (hasSession) {
+      const lastChain = session.chains[session.chains.length - 1];
+      refNode = lastChain[lastChain.length - 1];
+    } else {
+      for (let r = g.length - 2; r >= 1 && !refNode; r--) {
+        for (let c = cc - 1; c >= 0; c--) {
+          const cand = getCellInfo(g, cc, r, c);
+          if (cand) { refNode = cand; break; }
+        }
+      }
+    }
+    if (refNode) {
+      const up = getCellInfo(g, cc, refNode.r - 1, refNode.c);
+      const down = getCellInfo(g, cc, refNode.r + 1, refNode.c);
+      const chain = [up, refNode, down].filter(Boolean).map((n, idx) => ({ ...n, stepIdx: idx, dirTag: 'down', targetPart: 'jodi' }));
+      const { annotations, matches } = buildVisualsFromChains([chain], dts);
+      const shared = [];
+      if (up && down) {
+        if (up.total === down.total) shared.push(`Same Berij/Total (${up.total})`);
+        if (up.diff === down.diff) shared.push(`Same Farak/Diff (${up.diff})`);
+        if (up.o === down.o) shared.push(`Same Open (${up.o})`);
+        if (up.cl === down.cl) shared.push(`Same Close (${up.cl})`);
+        if (cutDigit(up.o) === down.o) shared.push(`Cut Open (${up.o}<->${down.o})`);
+      }
+      return {
+        reply: [
+          `Upper vs Lower Comparison around ${formatCellLoc(refNode.r, refNode.c, dts)} (${refNode.val}):`,
+          `• Upper (R#${refNode.r}): ${up ? `${up.val} (Berij ${up.total}, Farak ${up.diff}${up.op ? `, OP ${up.op}` : ''})` : 'N/A'}`,
+          `• Center (R#${refNode.r + 1}): ${refNode.val} (Berij ${refNode.total}, Farak ${refNode.diff}${refNode.op ? `, OP ${refNode.op}` : ''})`,
+          `• Lower (R#${refNode.r + 2}): ${down ? `${down.val} (Berij ${down.total}, Farak ${down.diff}${down.op ? `, OP ${down.op}` : ''})` : 'N/A'}`,
+          ...(shared.length ? [`• Shared Link: ${shared.join(' | ')}`] : [])
+        ].join('\n'),
+        botAnnotations: annotations,
+        annotationMode: 'replace',
+        matches,
+        jumpToRow: refNode.r,
+        followUps: ['Check one up', 'Check one down', 'Remove all']
+      };
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 2a-7. REPEATED FIGURE / REPEATED PANNA DETECTION ("repeated pana", "repeat jodi", "repeated figure")
+  // ------------------------------------------------------------------
+  if (
+    /\b(repeat|repeated|consecutive|back\s*to\s*back)\s*(?:pana|jodi|figure|number|entry|entries)\b/i.test(norm) ||
+    /\b(?:pana|jodi|figure)\s*(?:repeat|repeated)\b/i.test(norm)
+  ) {
+    const isPanaRep = /\bpana\b/i.test(norm);
+    const scanKey = isPanaRep ? (ctx.panaKey || targetChartKey) : targetChartKey;
+    const sObj = charts?.[scanKey];
+    const sGrid = sObj?.data || grid;
+    const sDates = Array.isArray(sObj?.dates) ? sObj.dates : dates;
+    const sCols = sObj?.cols || cols;
+    const reps = findRepeatedEntries({ grid: sGrid, cols: sCols, getCellInfo, mode: isPanaRep ? 'pana' : 'jodi' });
+    if (reps.length === 0) {
+      return { reply: `${scanKey} lo consecutive repeated ${isPanaRep ? 'Panas' : 'Jodis'} dorakaledu bro.`, switchChartKey: scanKey };
+    }
+    const chains = reps.map((x) => [
+      { ...x.first, stepIdx: 0, targetPart: isPanaRep ? 'openPana' : 'jodi' },
+      { ...x.second, stepIdx: 1, targetPart: isPanaRep ? 'openPana' : 'jodi' }
+    ]);
+    const { annotations, matches, latestTextLines } = buildVisualsFromChains(chains, sDates);
+    return {
+      reply: [
+        `${scanKey} lo consecutive repeated ${isPanaRep ? 'Panas' : 'Jodis'} total ${reps.length} pair(s) unnai bro! Circle + connect chesa:`,
+        `Latest: ${latestTextLines.join(' | ')}`
+      ].join('\n'),
+      switchChartKey: scanKey,
+      botAnnotations: annotations,
+      annotationMode: 'replace',
+      matches,
+      jumpToRow: reps[reps.length - 1].second.r,
+      nextSession: { chartKey: scanKey, recipe: { steps: [{ cond: { type: 'day_only', label: `Repeated ${isPanaRep ? 'Pana' : 'Jodi'}` } }] }, chains },
+      followUps: ['Interval enti?', 'Next day em vachindi?', 'Remove all']
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // 2a-8. CHECK ONE UP / ONE DOWN / GO N STEPS UP OR DOWN ("check one up", "go 2 steps down")
+  // ------------------------------------------------------------------
+  const stepShiftM = norm.match(/\b(?:check|go|move|shift|look)?\s*(\d)\s*(?:step|steps|row|rows|week|weeks)?\s*(up|down|above|below|paina|kindha)\b/i);
+  if (stepShiftM && hasSession && !/\b(total|open|close|diff)\b/i.test(norm)) {
+    const stepsN = Math.max(1, Math.min(10, parseInt(stepShiftM[1], 10)));
+    const isUp = /\b(up|above|paina)\b/i.test(stepShiftM[2]);
+    const rel = isUp ? 'above' : 'below';
+    const shiftGap = stepsN - 1;
+    const sObj = charts?.[session.chartKey];
+    const sGrid = sObj?.data || grid;
+    const sDates = Array.isArray(sObj?.dates) ? sObj.dates : dates;
+    const sCols = sObj?.cols || cols;
+    const shifted = [];
+    const openC = {}, closeC = {}, totC = {};
+    for (const ch of session.chains) {
+      const last = ch[ch.length - 1];
+      const cands = getNeighborCandidates(sGrid, sCols, last, rel, shiftGap);
+      if (cands.length > 0) {
+        shifted.push([...ch, { ...cands[0], stepIdx: ch.length, dirTag: cands[0].dirTag, targetPart: 'jodi' }]);
+        openC[cands[0].o] = (openC[cands[0].o] || 0) + 1;
+        closeC[cands[0].cl] = (closeC[cands[0].cl] || 0) + 1;
+        totC[cands[0].total] = (totC[cands[0].total] || 0) + 1;
+      }
+    }
+    if (shifted.length > 0) {
+      const topK = (obj) => Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k} (${v}x)`).join(', ');
+      const { annotations, matches, latestTextLines } = buildVisualsFromChains(shifted, sDates);
+      return {
+        reply: [
+          `Checked ${stepsN} step(s) ${isUp ? 'UP (Paina ↑)' : 'DOWN (Kindha ↓)'} from active matches (${shifted.length} found):`,
+          `• Top Open: ${topK(openC)} | Top Close: ${topK(closeC)} | Top Berij: ${topK(totC)}`,
+          `• Latest: ${latestTextLines.join(' | ')}`
+        ].join('\n'),
+        switchChartKey: session.chartKey,
+        botAnnotations: annotations,
+        annotationMode: 'replace',
+        matches,
+        jumpToRow: shifted[shifted.length - 1][shifted[shifted.length - 1].length - 1].r,
+        nextSession: { ...session, chains: shifted },
+        followUps: ['Compare upper and lower', 'Interval enti?', 'Remove all']
+      };
+    }
+  }
+
+  // ------------------------------------------------------------------
   // 2b. MATKA DOMAIN KNOWLEDGE, NUMBER STRUCTURE EXPLAINER & PRONOUN FOLLOW-UPS
   //     e.g. "explain 123" -> "what is its second digit?", "explain 54", "DP ante enti?", "what is triple pana?"
   // ------------------------------------------------------------------
@@ -1099,13 +1351,25 @@ export const processFinderChat = ({
     }
   }
 
-  // Terminology Q&A ("what is single pana?", "DP ante enti?", "what is half sangam?", "cut ante enti?")
+  // Terminology & Structured Rule Q&A ("what is berij?", "farak ante enti?", "what is motor?", "DP ante enti?")
   if (/\b(what\s*is|ante\s*enti|meaning\s*of|define|explain)\b/i.test(norm) && !/\b\d{2,3}\b/.test(norm)) {
-    for (const item of MATKA_GLOSSARY) {
-      if (item.re.test(norm)) {
+    const customRules = loadCustomRules();
+    for (const cr of customRules) {
+      if (norm.includes(cr.name.toLowerCase())) {
+        return { reply: `Custom Rule "${cr.name}": ${cr.definition}`, followUps: ['List rules'] };
+      }
+    }
+    for (const rule of BUILTIN_MATKA_RULES) {
+      if (rule.aliases.test(raw) || rule.aliases.test(norm)) {
         return {
-          reply: `${item.text}\n(Note: Historical chart analysis is for educational & pattern reference only — past draws cannot guarantee future random outcomes.)`,
-          followUps: ['Explain 123', 'TP pana chudu', 'DP pana chudu']
+          reply: [
+            `${rule.name}:`,
+            `• Definition: ${rule.definition}`,
+            `• Formula: ${rule.formula}`,
+            `• Example: ${rule.example}`,
+            `(Educational chart reference only — historical data cannot guarantee future random outcomes.)`
+          ].join('\n'),
+          followUps: ['Explain 123', 'Motor 1234', 'Cycle patti 12', 'List rules']
         };
       }
     }
@@ -1799,7 +2063,7 @@ export const processFinderChat = ({
   const singleCond = parseConditionClause(norm);
   if (singleCond && !/\b(sequence|master|to\s+open|to\s+close)\b/i.test(norm)) {
     const scanKey =
-      ctx.explicitPanaWanted || singleCond.type === 'pana3' || singleCond.type === 'panaType'
+      ctx.explicitPanaWanted || singleCond.type === 'pana3' || singleCond.type === 'panaType' || singleCond.type === 'panaFamily'
         ? (ctx.panaKey || targetChartKey)
         : targetChartKey;
     const scanObj = charts?.[scanKey];
@@ -1949,6 +2213,10 @@ export const executeStructuredPlan = ({
     if (type === 'red') return { type: 'red', targetPart, dayCol, label: 'Red Jodi' };
     if (type === 'pana3' && /^\d{3}$/.test(String(c.pana || ''))) {
       return { type: 'pana3', pana: String(c.pana), part: targetPart === 'jodi' ? 'any' : targetPart, targetPart: 'openPana', dayCol, label: `Pana ${c.pana}` };
+    }
+    if (type === 'panaFamily' && /^\d{3}$/.test(String(c.pana || ''))) {
+      const fam = getPanaFamily(String(c.pana));
+      return { type: 'panaFamily', pana: String(c.pana), set: new Set(fam), part: targetPart === 'jodi' ? 'any' : targetPart, targetPart: 'openPana', dayCol, label: `${c.pana} Pana Family` };
     }
     if (type === 'panaType' && ['SP', 'DP', 'TP'].includes(String(c.kind || '').toUpperCase())) {
       const k = String(c.kind).toUpperCase();

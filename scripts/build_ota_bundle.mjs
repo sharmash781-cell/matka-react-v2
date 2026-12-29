@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Smart Find Hybrid AI v2.6.1: Full Matka Domain Intelligence (SP/DP/TP Pana Classification & Chart Scanning, "explain 123" -> "what is its second digit?" Pronoun Memory, Terminology Q&A) + Multi-Turn Tenglish NLP v4 + Optional Live Gemini/Groq/OpenAI Brain + Voice Mic',
+    notes: 'Smart Find Complete Domain & Rule Engine v2.6.2: Berij/Farak, 8-Panna Family Scan, Motor & Cycle Patti Generators, Interval Analyzer, Between A&B, Compare Upper/Lower, Repeated Jodi/Pana Detection, Check N Steps Up/Down, Custom Rules + Self-Learning Glossary + Multilingual Telugu/Hindi/Tenglish NLU + Hybrid LLM Brain',
     builtAt: new Date().toISOString()
   };
 
