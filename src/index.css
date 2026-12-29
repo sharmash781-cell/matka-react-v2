@@ -3,12 +3,18 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+
   body {
     background-color: #050b14;
     font-family: 'Poppins', sans-serif;
     color: #f8fafc;
     -webkit-tap-highlight-color: transparent;
-    overflow-x: hidden;
+    overflow-x: clip;
+    max-width: 100%;
   }
 
   /* GPU-composited ambient backdrop (replaces laggy background-attachment: fixed on Android) */

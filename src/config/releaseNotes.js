@@ -5,29 +5,25 @@
 //  3) Navbar version badge -> lets anyone reopen the changelog anytime
 
 export const CURRENT_RELEASE = {
-  version: '2.7.0',
+  version: '2.7.1',
   date: '30 Dec 2026',
-  title: 'Saved Patterns, Chart Share, Live Sync & Turbo Startup',
+  title: 'Super Clean Mobile AI & Find UI + Fit-to-Screen Charts',
   changes: [
     {
-      tag: 'NEW',
-      text: 'Saved Patterns Library (⭐ Save) — bookmark your favorite Find formulas in 1 tap and re-run them on any market instantly.'
+      tag: 'UI',
+      text: 'Brand-new Super Clean Mobile AI Studio — sleek dark theme, single-row header, 3 clean tabs (Patterns, Analyze, Visual / Draw), swipe pattern cards & collapsible Filter drawer.'
+    },
+    {
+      tag: 'FIX',
+      text: 'Fixed Find Mobile Header Overflow — moved Split / Big Chart / Big Chat cleanly onto its own symmetric row below the market bar so the chart fits 100% edge-to-edge with zero right-side cutoff!'
+    },
+    {
+      tag: 'FIX',
+      text: 'AI Visual Chart 100% Fit-to-Screen — both 5-day and 7-day Pana & Jodi charts now fit edge-to-edge on phones with ZERO horizontal scroll and crisp DPBoss alignment.'
     },
     {
       tag: 'PRO',
-      text: 'Today Trigger Scanner (🔔 Scan Today) — scans all your saved patterns across every market for latest 2-week matches with 1-tap jump!'
-    },
-    {
-      tag: 'DRAW',
-      text: '1-Tap Share Marked Chart (📸 Share) — exports a crisp HD PNG of your marked DPBoss chart (circles, dashed lines & hand drawings) straight to WhatsApp/Telegram!'
-    },
-    {
-      tag: 'AI',
-      text: 'Live Sync Health Tracker (🟢 Live pill in top bar) — see every market\'s Open/Close status today at a glance with 1-tap live sync.'
-    },
-    {
-      tag: 'UI',
-      text: 'Turbo Code-Splitting — lazy-loaded tabs & split vendor/preset chunks for faster startup and smoother mobile performance.'
+      text: '1-Tap Expand Full Chart button in AI Studio + Zero-Lag Lazy-Loaded Classic 5-Scanners with 0ms LRU caches.'
     }
   ]
 };

@@ -182,7 +182,7 @@ const MainContent = React.memo(() => {
           </div>
         )}
         {(visitedTabs.ai || isAI) && (
-          <div className={isAI ? 'block p-2 sm:p-4' : 'hidden'}>
+          <div className={isAI ? 'block' : 'hidden'}>
             <MemoAILearningEngine />
           </div>
         )}
@@ -192,7 +192,7 @@ const MainContent = React.memo(() => {
           </div>
         )}
         {(visitedTabs.finder || isFinder) && (
-          <div className={isFinder ? 'block p-2 sm:p-4' : 'hidden'}>
+          <div className={isFinder ? 'block' : 'hidden'}>
             <MemoChartFinder />
           </div>
         )}

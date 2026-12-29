@@ -1074,104 +1074,103 @@ export const ChartFinder = () => {
   ]);
 
   return (
-    <div className="max-w-7xl mx-auto space-y-2 px-0.5 sm:px-3 pt-1 pb-0 text-slate-100 font-poppins">
-      {/* TOP BAR: Market Selector + 1-Tap JODI/PANA + BIG View Mode Switcher (Split / Big Chart / Big Chat) */}
-      <div className="bg-slate-950/95 border border-sky-500/40 rounded-2xl p-2.5 sm:p-3.5 shadow-2xl space-y-2.5">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          {/* Left: Market Dropdown + JODI/PANA Toggle */}
-          <div className="flex items-center gap-2 flex-wrap flex-1 min-w-[210px]">
-            <select
-              aria-label="Active Chart"
-              value={selectedChart}
-              onChange={(e) => switchChart(e.target.value)}
-              className="bg-slate-900 border-2 border-sky-500/70 hover:border-sky-400 text-amber-200 text-sm sm:text-base font-black font-mono px-3 py-1.5 rounded-xl outline-none focus:ring-2 focus:ring-sky-500 cursor-pointer max-w-[240px] sm:max-w-[300px] truncate"
-            >
-              {chartKeys.map((chartKey) => (
-                <option key={chartKey} value={chartKey} className="bg-slate-950 text-white font-bold">
-                  {chartKey} ({charts[chartKey]?.data?.length || 0}w)
-                </option>
-              ))}
-            </select>
+    <div className="w-full max-w-7xl mx-auto space-y-1.5 sm:space-y-2 px-0 sm:px-3 pt-1 pb-0 text-slate-100 font-poppins overflow-x-clip">
+      {/* TOP BAR: Clean 2-Row Mobile-First Header (ZERO horizontal overflow!) */}
+      <div className="mx-0.5 sm:mx-0 bg-slate-950/95 border border-sky-500/40 rounded-2xl p-2 sm:p-3 shadow-2xl space-y-2">
+        {/* ROW 1: Market Selector + JODI/PANA + Compact Saved & AI Brain buttons */}
+        <div className="flex items-center gap-1.5 w-full min-w-0">
+          <select
+            aria-label="Active Chart"
+            value={selectedChart}
+            onChange={(e) => switchChart(e.target.value)}
+            className="flex-1 min-w-0 bg-slate-900 border border-sky-500/70 hover:border-sky-400 text-amber-200 text-xs sm:text-base font-black font-mono px-2 sm:px-3 py-1.5 rounded-xl outline-none focus:ring-2 focus:ring-sky-500 cursor-pointer truncate"
+          >
+            {chartKeys.map((chartKey) => (
+              <option key={chartKey} value={chartKey} className="bg-slate-950 text-white font-bold">
+                {chartKey} ({charts[chartKey]?.data?.length || 0}w)
+              </option>
+            ))}
+          </select>
 
-            {pairedJodiKey && pairedPanaKey && (
-              <div className="inline-flex items-center bg-slate-900 p-0.5 rounded-xl border border-slate-700 shrink-0">
-                <button
-                  onClick={() => switchChart(pairedJodiKey)}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                    !isPanaChart ? 'bg-sky-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  JODI
-                </button>
-                <button
-                  onClick={() => switchChart(pairedPanaKey)}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                    isPanaChart ? 'bg-purple-500 text-white shadow' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  PANA
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Right: Saved Patterns + AI Brain + 3-Mode Layout Switcher (Split / Big Chart / Big Chat) */}
-          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-            <button
-              onClick={() => setShowSavedDrawer((v) => !v)}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black border transition cursor-pointer ${
-                showSavedDrawer
-                  ? 'bg-amber-400 text-slate-950 border-amber-300 shadow'
-                  : 'bg-slate-900 border-slate-700 text-amber-300 hover:border-amber-400/70'
-              }`}
-              title="Saved Patterns & Today Trigger Scanner"
-            >
-              <Star className="w-3.5 h-3.5" />
-              <span>Saved ({savedPatterns.length})</span>
-            </button>
-
-            <button
-              onClick={() => {
-                setLlmDraft(llmConfig);
-                setShowLlmModal(true);
-              }}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black border transition cursor-pointer ${
-                llmConfig.enabled && llmConfig.apiKey
-                  ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200 shadow'
-                  : 'bg-slate-900 border-slate-700 text-amber-300 hover:border-amber-400/70'
-              }`}
-              title="Connect optional Free Gemini / Groq / OpenAI key for LLM Brain"
-            >
-              <Brain className="w-3.5 h-3.5" />
-              <span>{llmConfig.enabled && llmConfig.apiKey ? `${llmConfig.provider.toUpperCase()} AI` : 'AI Brain'}</span>
-            </button>
-
-            <div className="inline-flex items-center bg-slate-900 p-1 rounded-xl border border-slate-700 shrink-0 gap-0.5">
-              {[
-                { id: 'split', label: 'Split', Icon: Columns },
-                { id: 'chart', label: 'Big Chart', Icon: Table },
-                { id: 'chat', label: 'Big Chat', Icon: MessageSquare }
-              ].map(({ id, label, Icon }) => (
-                <button
-                  key={id}
-                  onClick={() => setViewMode(id)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                    viewMode === id
-                      ? 'bg-gradient-to-r from-sky-400 to-cyan-400 text-slate-950 shadow'
-                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{label}</span>
-                </button>
-              ))}
+          {pairedJodiKey && pairedPanaKey && (
+            <div className="inline-flex items-center bg-slate-900 p-0.5 rounded-xl border border-slate-700 shrink-0">
+              <button
+                onClick={() => switchChart(pairedJodiKey)}
+                className={`px-2 py-1 rounded-lg text-[10px] sm:text-xs font-black transition cursor-pointer ${
+                  !isPanaChart ? 'bg-sky-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                JODI
+              </button>
+              <button
+                onClick={() => switchChart(pairedPanaKey)}
+                className={`px-2 py-1 rounded-lg text-[10px] sm:text-xs font-black transition cursor-pointer ${
+                  isPanaChart ? 'bg-purple-500 text-white shadow' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                PANA
+              </button>
             </div>
-          </div>
+          )}
+
+          <button
+            onClick={() => setShowSavedDrawer((v) => !v)}
+            className={`flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black border transition cursor-pointer shrink-0 ${
+              showSavedDrawer
+                ? 'bg-amber-400 text-slate-950 border-amber-300 shadow'
+                : 'bg-slate-900 border-slate-700 text-amber-300 hover:border-amber-400/70'
+            }`}
+            title="Saved Patterns & Today Trigger Scanner"
+          >
+            <Star className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Saved</span>
+            <span>({savedPatterns.length})</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setLlmDraft(llmConfig);
+              setShowLlmModal(true);
+            }}
+            className={`flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black border transition cursor-pointer shrink-0 ${
+              llmConfig.enabled && llmConfig.apiKey
+                ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200 shadow'
+                : 'bg-slate-900 border-slate-700 text-amber-300 hover:border-amber-400/70'
+            }`}
+            title="Connect optional Free Gemini / Groq / OpenAI key for LLM Brain"
+          >
+            <Brain className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">
+              {llmConfig.enabled && llmConfig.apiKey ? `${llmConfig.provider.toUpperCase()} AI` : 'AI Brain'}
+            </span>
+          </button>
         </div>
 
-        {/* BIG UNIFIED ASK / SEARCH INPUT BAR + VOICE MIC */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          <div className="relative flex-1">
+        {/* ROW 2: Symmetric 3-Mode View Switcher (Split / Big Chart / Big Chat) — Cleanly placed below Row 1! */}
+        <div className="grid grid-cols-3 w-full sm:w-auto sm:inline-grid bg-slate-900 p-1 rounded-xl border border-slate-700 gap-1">
+          {[
+            { id: 'split', label: 'Split', Icon: Columns },
+            { id: 'chart', label: 'Big Chart', Icon: Table },
+            { id: 'chat', label: 'Big Chat', Icon: MessageSquare }
+          ].map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              onClick={() => setViewMode(id)}
+              className={`flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-black transition cursor-pointer ${
+                viewMode === id
+                  ? 'bg-gradient-to-r from-sky-400 to-cyan-400 text-slate-950 shadow'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{label}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* ROW 3: BIG UNIFIED ASK / SEARCH INPUT BAR + VOICE MIC */}
+        <div className="flex items-center gap-1.5 sm:gap-2 w-full min-w-0">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-sky-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -1511,10 +1510,10 @@ export const ChartFinder = () => {
 
       {/* BIG LOCKED DPBOSS CHART + ZERO-LAG DRAWING STUDIO (Hidden only in Full Chat mode) */}
       {viewMode !== 'chat' && (
-        <div className="bg-slate-950 sm:p-2 p-0.5 rounded-none sm:rounded-2xl -mx-0.5 sm:mx-0 shadow-2xl space-y-1.5 border-y sm:border border-slate-800 relative">
+        <div className="w-full bg-slate-950 sm:p-2 p-0 rounded-none sm:rounded-2xl shadow-2xl space-y-1.5 border-y sm:border border-slate-800 relative overflow-x-clip">
           {/* DRAW, ERASE, UNDO/REDO, ZOOM & SCAN DRAWN TOOLBAR */}
-          <div className="flex items-center justify-between gap-1.5 px-1.5 py-1.5 bg-slate-900/95 border border-slate-800 rounded-xl flex-wrap">
-            <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center justify-between gap-1 px-1.5 py-1.5 bg-slate-900/95 border border-slate-800 rounded-xl mx-0.5 sm:mx-0 flex-wrap">
+            <div className="flex items-center gap-1 flex-wrap min-w-0">
               <div className="flex items-center gap-0.5 bg-slate-950 p-0.5 rounded-xl border border-slate-800">
                 {[
                   { id: 'inspect', label: 'Inspect', Icon: MousePointer },
@@ -1527,7 +1526,7 @@ export const ChartFinder = () => {
                   <button
                     key={id}
                     onClick={() => setDrawTool(id)}
-                    className={`flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                    className={`flex items-center gap-1 text-xs font-bold px-2 sm:px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
                       drawTool === id
                         ? id === 'erase'
                           ? 'bg-rose-600 text-white shadow'
