@@ -784,6 +784,107 @@ export const PanaPredictor = ({ onOpenTesting } = {}) => {
             </div>
           )}
 
+          {/* LIVE SITUATION ANALYZER (Appears automatically when Live Open is recorded; pre-open card above stays unchanged!) */}
+          {predictionResult.liveCloseAnalysis && (
+            <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-emerald-400/50 bg-gradient-to-br from-emerald-950/35 via-slate-950/90 to-cyan-950/35 shadow-xl space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-emerald-300" />
+                  <div>
+                    <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-emerald-200">
+                      Live Situation Analyzer • Locked Open {predictionResult.liveCloseAnalysis.lockedOpen.openPana} ({predictionResult.liveCloseAnalysis.lockedOpen.openSingle} • {predictionResult.liveCloseAnalysis.lockedOpen.openType})
+                    </h3>
+                    <p className="text-[10px] text-slate-400">
+                      Pre-open predictions stay preserved above — this panel adapts Close using live Open coupling, Twin/Red DP suppression &amp; same-day guards.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                  <span className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-black">
+                    SP {predictionResult.liveCloseAnalysis.typeOutlook.SP}%
+                  </span>
+                  <span className="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200 font-black">
+                    DP {predictionResult.liveCloseAnalysis.typeOutlook.DP}%
+                  </span>
+                  <span className="px-2 py-1 rounded-lg bg-rose-500/15 border border-rose-400/40 text-rose-200 font-black">
+                    TP {predictionResult.liveCloseAnalysis.typeOutlook.TP}%
+                  </span>
+                </div>
+              </div>
+
+              {predictionResult.liveCloseAnalysis.activeSignals?.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                  {predictionResult.liveCloseAnalysis.activeSignals.map((sig) => (
+                    <span
+                      key={sig}
+                      className="px-2 py-0.5 rounded-md bg-slate-900/90 border border-cyan-500/35 text-cyan-200 font-bold"
+                    >
+                      {sig}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {/* Live Top 3 Close Singles */}
+                <div className="bg-slate-950/75 border border-slate-800 rounded-2xl p-3 space-y-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300 block">Live Top 3 Close Singles</span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {predictionResult.liveCloseAnalysis.topCloseSingles.map((cs) => (
+                      <div key={cs.digit} className="bg-slate-900 border border-slate-700/80 rounded-xl p-2 text-center font-mono">
+                        <span className="text-xl font-black text-white block leading-none">{cs.digit}</span>
+                        <span className="text-[10px] text-emerald-300 font-bold block mt-1">{cs.prob}%</span>
+                        <span className={`text-[9px] block ${cs.deltaPct >= 0 ? 'text-cyan-300' : 'text-rose-300'}`}>
+                          {cs.deltaPct >= 0 ? `+${cs.deltaPct}` : cs.deltaPct}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Live Top 6 Close Panas */}
+                <div className="bg-slate-950/75 border border-slate-800 rounded-2xl p-3 space-y-2 md:col-span-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-300 block">Live Top 6 Close Panas (Situation Adjusted)</span>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {predictionResult.liveCloseAnalysis.topClosePanas.map((cp) => (
+                      <div key={cp.pana} className="bg-slate-900 border border-slate-700/80 rounded-xl px-2.5 py-2 font-mono flex items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-base font-black text-amber-200">{cp.pana}</span>
+                            <span className={`text-[9px] font-black px-1 py-0.5 rounded border ${getTypeBadgeClass(cp.type)}`}>
+                              {cp.type}
+                            </span>
+                          </div>
+                          <span className={`text-[10px] font-bold ${cp.isRed ? 'red-pair-text' : 'text-slate-400'}`}>
+                            Jodi {cp.jodi} • Close {cp.single}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-black text-emerald-300">{cp.matchPct}%</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Locked Full Sangam */}
+              <div className="flex flex-wrap gap-1.5 pt-1 border-t border-emerald-500/20">
+                <span className="text-[10px] font-black uppercase text-pink-300 self-center mr-1">Live Full Sangam:</span>
+                {predictionResult.liveCloseAnalysis.topFullSangam.map((fs) => (
+                  <span
+                    key={`${fs.openPana}-${fs.closePana}`}
+                    className="px-2.5 py-1 rounded-lg bg-slate-950/85 border border-pink-500/35 font-mono text-[11px] font-bold text-slate-100"
+                  >
+                    <span className="text-emerald-300">{fs.openPana}</span>
+                    <span className="text-slate-500">-</span>
+                    <span className={fs.isRed ? 'red-pair-text' : 'text-white'}>{fs.jodi}</span>
+                    <span className="text-slate-500">-</span>
+                    <span className="text-blue-300">{fs.closePana}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* CONDITION CHART, PLUS/MINUS TOTAL & SP/DP/TP TYPE ODDS */}
           {(predictionResult.topConditionPairs?.length > 0 || predictionResult.typeForecast) && (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

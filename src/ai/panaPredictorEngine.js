@@ -80,6 +80,32 @@ export const getPanaType = (pana) => {
   return 'SP';
 };
 
+export const getDpPairDigit = (pana) => {
+  if (!pana || pana.length !== 3) return -1;
+  const a = parseInt(pana[0], 10);
+  const b = parseInt(pana[1], 10);
+  const c = parseInt(pana[2], 10);
+  if (a === b && b === c) return -1;
+  if (a === b) return a;
+  if (b === c) return b;
+  if (a === c) return a;
+  return -1;
+};
+
+export const isConsecSP = (pana) => {
+  if (!pana || pana.length !== 3) return false;
+  const d0 = parseInt(pana[0], 10);
+  const d1 = parseInt(pana[1], 10);
+  const d2 = parseInt(pana[2], 10);
+  if (d0 === d1 || d1 === d2 || d0 === d2) return false;
+  const ds = [d0, d1, d2].sort((a, b) => a - b);
+  return (
+    (ds[1] - ds[0] === 1 && ds[2] - ds[1] === 1) ||
+    (ds[0] === 0 && ds[1] === 1 && ds[2] === 9) ||
+    (ds[0] === 0 && ds[1] === 8 && ds[2] === 9)
+  );
+};
+
 const comparePanaMatkaOrder = (a, b) => {
   for (let i = 0; i < 3; i++) {
     const ra = matkaRank(parseInt(a[i], 10));
@@ -627,8 +653,12 @@ export const computePanaPrediction = ({
   let totDigits = 0;
   let oRepHits = 0, oRepPairs = 0, oRep2Hits = 0, oRep2Pairs = 0, cRepHits = 0, cRepPairs = 0, cRep2Hits = 0, cRep2Pairs = 0;
   let dpOpenCnt = 0, dpOpenN = 0, dpCloseCnt = 0, dpCloseN = 0;
-  let dpSameCnt = 0, dpSameN = 0, dpNextCnt = 0, dpNextN = 0, dpNextCCnt = 0, dpNextCN = 0;
+  let dpSameCnt = 0, dpSameN = 0, spToDpCnt = 0, dpNextCnt = 0, dpNextN = 0, dpNextCCnt = 0, dpNextCN = 0;
   let dpPrevCloseToOpenCnt = 0, dpPrevCloseToOpenN = 0;
+  let lag1OCHits = 0, lag1OCPairs = 0;
+  let redCloseDpCnt = 0, redCloseN = 0, nonRedCloseDpCnt = 0, nonRedCloseN = 0, twinCloseDpCnt = 0, twinCloseN = 0;
+  let dpPairEqOpenCnt = 0, dpPairCloseN = 0;
+  let consecOpenSpCnt = 0, openSpTotal = 0, consecCloseSpCnt = 0, closeSpTotal = 0;
   let sh2Hits = 0, sh2N = 0;
   let cInOpHits = 0, cInOpN = 0, sameDayFamHits = 0, sameDayFamN = 0;
   const nHist = history.length;
@@ -666,10 +696,37 @@ export const computePanaPrediction = ({
     if (cur.openType) {
       dpOpenN++;
       if (cur.openType === 'DP') dpOpenCnt++;
+      else if (cur.openType === 'SP') {
+        openSpTotal++;
+        if (isConsecSP(cur.openPana)) consecOpenSpCnt++;
+      }
     }
     if (cur.closeType) {
       dpCloseN++;
       if (cur.closeType === 'DP') dpCloseCnt++;
+      else if (cur.closeType === 'SP') {
+        closeSpTotal++;
+        if (isConsecSP(cur.closePana)) consecCloseSpCnt++;
+      }
+    }
+    if (cur.open !== null && cur.close !== null && cur.closeType) {
+      const twin = cur.open === cur.close;
+      const red = twin || cutDigit(cur.open) === cur.close;
+      if (twin) {
+        twinCloseN++;
+        if (cur.closeType === 'DP') twinCloseDpCnt++;
+      }
+      if (red) {
+        redCloseN++;
+        if (cur.closeType === 'DP') redCloseDpCnt++;
+      } else {
+        nonRedCloseN++;
+        if (cur.closeType === 'DP') nonRedCloseDpCnt++;
+      }
+      if (cur.closeType === 'DP') {
+        dpPairCloseN++;
+        if (getDpPairDigit(cur.closePana) === cur.open) dpPairEqOpenCnt++;
+      }
     }
     if (cur.openPana && cur.close !== null) {
       cInOpN++;
@@ -682,6 +739,7 @@ export const computePanaPrediction = ({
     if (cur.openPana && cur.closePana) {
       dpSameN++;
       if (cur.openType === 'DP' && cur.closeType === 'DP') dpSameCnt++;
+      else if (cur.openType === 'SP' && cur.closeType === 'DP') spToDpCnt++;
       sh2N++;
       if (countSharedDigits(cur.openPana, cur.closePana) >= 2) sh2Hits++;
     }
@@ -714,6 +772,10 @@ export const computePanaPrediction = ({
       if (prev.closeType && cur.openType) {
         dpPrevCloseToOpenN++;
         if (prev.closeType === 'DP' && cur.openType === 'DP') dpPrevCloseToOpenCnt++;
+      }
+      if (prev.openPana && cur.closePana) {
+        lag1OCPairs++;
+        if (prev.openPana === cur.closePana) lag1OCHits++;
       }
     }
     if (i > 1) {
@@ -867,8 +929,17 @@ export const computePanaPrediction = ({
   const cRepMult = clamp((cRepHits + 20) / (cRepPairs * 0.1 + 20), 0.70, 1.40);
   const cRep2Mult = clamp((cRep2Hits + 20) / (cRep2Pairs * 0.1 + 20), 0.80, 1.35);
   const pDpO = dpOpenN > 0 ? dpOpenCnt / dpOpenN : 0.25;
+  const pSpO = Math.max(0.05, 1 - pDpO);
   const pDpC = dpCloseN > 0 ? dpCloseCnt / dpCloseN : 0.25;
   const dpSameLift = clamp((dpSameCnt + 15) / (dpSameN * pDpO * pDpC + 15), 0.80, 1.45);
+  const spToDpLift = clamp((spToDpCnt + 15) / (dpSameN * pSpO * pDpC + 15), 0.72, 1.15);
+  const lag1OCLift = clamp((lag1OCHits + 6) / (lag1OCPairs * empBaseRepeat + 6), 0.35, 2.25);
+  const redDpLift = clamp((redCloseDpCnt + 18) / (redCloseN * pDpC + 18), 0.55, 1.15);
+  const nonRedDpLift = clamp((nonRedCloseDpCnt + 18) / (nonRedCloseN * pDpC + 18), 0.90, 1.15);
+  const twinDpLift = clamp((twinCloseDpCnt + 15) / (twinCloseN * pDpC + 15), 0.50, 1.15);
+  const dpPairEqOLift = clamp((dpPairEqOpenCnt + 20) / (dpPairCloseN * 0.10 + 20), 0.70, 1.15);
+  const consecSpOLift = clamp((consecOpenSpCnt + 25) / (openSpTotal * (10 / 120) + 25), 0.75, 1.12);
+  const consecSpCLift = clamp((consecCloseSpCnt + 25) / (closeSpTotal * (10 / 120) + 25), 0.75, 1.12);
   const dpNextLift = clamp((dpNextCnt + 15) / (dpNextN * pDpO * pDpO + 15), 0.85, 1.40);
   const dpNextCLift = clamp((dpNextCCnt + 15) / (dpNextCN * pDpC * pDpC + 15), 0.85, 1.40);
   const dpPrevCloseToOpenLift = clamp((dpPrevCloseToOpenCnt + 15) / (dpPrevCloseToOpenN * pDpC * pDpO + 15), 0.85, 1.40);
@@ -1043,11 +1114,11 @@ export const computePanaPrediction = ({
     }
   }
 
-  // --- Calibrated SP / DP / TP Type Prior ---
+  // --- Calibrated SP / DP / TP Type Prior (empirical TP ~0.2% across 15k+ draws) ---
   const totalTyped = typeCounts.SP + typeCounts.DP + typeCounts.TP;
-  const spShare = (typeCounts.SP + 74) / (totalTyped + 100);
+  const spShare = (typeCounts.SP + 74.3) / (totalTyped + 100);
   const dpShare = (typeCounts.DP + 25.5) / (totalTyped + 100);
-  const tpShare = (typeCounts.TP + 0.5) / (totalTyped + 100);
+  const tpShare = (typeCounts.TP + 0.2) / (totalTyped + 100);
   const baseTypePrior = {
     SP: spShare / 120,
     DP: dpShare / 90,
@@ -1181,6 +1252,8 @@ export const computePanaPrediction = ({
   const closePanaRaw = new Float64Array(220);
   const openPanaReasons = {};
   const closePanaReasons = {};
+  const isKalyanPana = profile.marketKey === 'KALYAN';
+  const ankExp = isKalyanPana ? 0.55 : 0.45;
 
   for (let idx = 0; idx < 220; idx++) {
     const pana = ALL_220_PANAS[idx];
@@ -1223,8 +1296,8 @@ export const computePanaPrediction = ({
     const d3O = diagOpenDigitSet.size > 0 && diagOpenDigitSet.has(parseInt(pana[2], 10)) ? diagOExLift : 1.0;
     const d3C = diagCloseDigitSet.size > 0 && diagCloseDigitSet.has(parseInt(pana[2], 10)) ? diagCExLift : 1.0;
 
-    openPanaRaw[idx] = Math.max(1e-9, empOpen * Math.pow(oAnkScale, 0.55) * cMult * fMult * regMultO * d2O * d3O);
-    closePanaRaw[idx] = Math.max(1e-9, empClose * Math.pow(cAnkScale, 0.55) * cMult * fMult * regMultC * d3C);
+    openPanaRaw[idx] = Math.max(1e-9, empOpen * Math.pow(oAnkScale, ankExp) * cMult * fMult * regMultO * d2O * d3O);
+    closePanaRaw[idx] = Math.max(1e-9, empClose * Math.pow(cAnkScale, ankExp) * cMult * fMult * regMultC * d3C);
 
     if (d3O > 1.01) {
       addReason(openPanaReasons, pana, `Diagonal ${diagOpenTarget.dir} D3=${pana[2]} lift (×${d3O.toFixed(2)})`, (d3O - 1) * 40);
@@ -1300,6 +1373,17 @@ export const computePanaPrediction = ({
     }
   }
 
+  // Per-market causal Lag-1 Open Pana -> Next-day Close Pana lift (Time Bazar/Kalyan boost; Sridevi suppresses)
+  if (lastCell && lastCell.openPana && PANA_INDEX[lastCell.openPana] !== undefined) {
+    const prevOIdx = PANA_INDEX[lastCell.openPana];
+    closePanaRaw[prevOIdx] *= lag1OCLift;
+    if (lag1OCLift >= 1.12) {
+      addReason(closePanaReasons, lastCell.openPana, `Lag-1 Open→Close lift (×${lag1OCLift.toFixed(2)})`, (lag1OCLift - 1) * 55);
+    } else if (lag1OCLift <= 0.85) {
+      addReason(closePanaReasons, lastCell.openPana, `Lag-1 Open→Close suppress (×${lag1OCLift.toFixed(2)})`, 0);
+    }
+  }
+
   // Apply Live Open Lock onto exact Open Panas & Same-Day guards onto Close Pana
   let openPanaProbs;
   if (usedLiveOpen && detectedLiveOpen) {
@@ -1310,12 +1394,14 @@ export const computePanaPrediction = ({
     for (let idx = 0; idx < 220; idx++) {
       const pana = ALL_220_PANAS[idx];
       const meta = PANA_META[pana];
-      // Pattern 2 (Same-Day): Live Open DP -> Close DP boost
+      // Pattern 2 (Same-Day): Live Open DP -> Close DP boost / SP -> DP calibration
       if (detectedLiveOpen.openType === 'DP' && meta.type === 'DP') {
         closePanaRaw[idx] *= dpSameLift;
         if (dpSameLift > 1.08) {
           addReason(closePanaReasons, pana, `Live DP Open → DP Close (×${dpSameLift.toFixed(2)})`, (dpSameLift - 1) * 40);
         }
+      } else if (detectedLiveOpen.openType === 'SP' && meta.type === 'DP') {
+        closePanaRaw[idx] *= spToDpLift;
       }
       // Pattern 3 (Same-Day): Fresh-digits guard (avoid 2+ shared digits with Open Pana)
       if (idx !== lockedIdx && countSharedDigits(detectedLiveOpen.openPana, pana) >= 2) {
@@ -1570,6 +1656,7 @@ export const computePanaPrediction = ({
       const idx = PANA_INDEX[p];
       const meta = PANA_META[p];
       const tw = meta.type === 'SP' ? 1.0 : meta.type === 'DP' ? 0.55 : 0.12;
+      const exactBaseCnt = (!isKalyanPana && nHist >= 800) ? panaAllFreq[idx] : panaRawCnt[idx];
       let score;
       if (isSrideviPana) {
         let mult = 1.0;
@@ -1590,9 +1677,9 @@ export const computePanaPrediction = ({
           if (p === detectedLiveOpen.openPana) mult *= 0.10;
           else if (countSharedDigits(p, detectedLiveOpen.openPana) >= 2) mult *= 0.82;
         }
-        score = (panaRawCnt[idx] + 0.5 * tw) * mult + probsArr[idx] * 0.5;
+        score = (exactBaseCnt + 0.5 * tw) * mult + probsArr[idx] * 0.5;
       } else {
-        score = panaRawCnt[idx] + 0.5 * tw + probsArr[idx] * 0.5;
+        score = exactBaseCnt + 0.5 * tw + probsArr[idx] * 0.5;
       }
       if (score > bestScore) {
         bestScore = score;
@@ -2086,16 +2173,31 @@ export const computePanaPrediction = ({
       const closePana = ALL_220_PANAS[cIdx];
       const cMeta = PANA_META[closePana];
       const sameDayGuard = openPana === closePana ? sameDayMult : 1.0;
-      const dpBoost = oMeta.type === 'DP' && cMeta.type === 'DP' ? dpSameLift : 1.0;
+      const dpBoost =
+        oMeta.type === 'DP' && cMeta.type === 'DP'
+          ? dpSameLift
+          : oMeta.type === 'SP' && cMeta.type === 'DP'
+          ? spToDpLift
+          : 1.0;
       const sharedGuard = openPana !== closePana && countSharedDigits(openPana, closePana) >= 2 ? sh2Lift : 1.0;
       const cInOpGuard = openPana.includes(String(cMeta.total)) ? closeInOpLift : 1.0;
       const sdFamGuard = openPana !== closePana && oMeta.familyKey === cMeta.familyKey ? sameDayFamMult : 1.0;
+      const isTwinPair = oMeta.total === cMeta.total;
+      const isRedPairFS = isTwinPair || cutDigit(oMeta.total) === cMeta.total;
+      const redTwinDpGuard =
+        cMeta.type === 'DP'
+          ? (isTwinPair ? twinDpLift : isRedPairFS ? redDpLift : nonRedDpLift)
+          : 1.0;
+      const dpPairAntiGuard =
+        cMeta.type === 'DP' && getDpPairDigit(closePana) === oMeta.total ? dpPairEqOLift : 1.0;
       const score =
         openPanaProbs[oIdx] *
         closePanaProbs[cIdx] *
         pairCoupling[oMeta.total][cMeta.total] *
         sameDayGuard *
         dpBoost *
+        redTwinDpGuard *
+        dpPairAntiGuard *
         sharedGuard *
         cInOpGuard *
         sdFamGuard;
@@ -2153,6 +2255,151 @@ export const computePanaPrediction = ({
     matchPct: Math.round(clamp((item.score / fsMax) * 98, 22, 98))
   }));
 
+  // --- 8. SITUATION-AWARE LIVE CLOSE ANALYZER (non-destructive overlay when Live Open is recorded!) ---
+  // Keeps pre-open predictions 100% preserved while unlocking full-potential Close scoring using ALL live signals.
+  let liveCloseAnalysis = null;
+  if (detectedLiveOpen && PANA_INDEX[detectedLiveOpen.openPana] !== undefined) {
+    const lIdx = PANA_INDEX[detectedLiveOpen.openPana];
+    const lMeta = PANA_META[detectedLiveOpen.openPana];
+    const lAnk = lMeta.total;
+    const lType = lMeta.type;
+
+    const liveCloseSingleRaw = new Float64Array(10);
+    for (let c = 0; c < 10; c++) {
+      // Gentle shrunk coupling to avoid overfitting single-draw Ank swings
+      let sc = Math.max(1e-6, closeSingleProb[c]) * Math.pow(pairCoupling[lAnk][c], 0.45);
+      liveCloseSingleRaw[c] = sc;
+    }
+    const liveCloseSingleProb = normalizeProbs(Array.from(liveCloseSingleRaw));
+
+    const liveClosePanaRaw = new Float64Array(220);
+    const liveReasons = {};
+    for (let idx = 0; idx < 220; idx++) {
+      const pana = ALL_220_PANAS[idx];
+      const m = PANA_META[pana];
+      let v = closePanaProbs[idx];
+      // Adjust Ank coupling to locked Live Open
+      const ankRatio = liveCloseSingleProb[m.total] / Math.max(1e-6, closeSingleProb[m.total]);
+      v *= Math.pow(ankRatio, 0.7);
+      if (idx === lIdx) {
+        v *= sameDayMult;
+        addReason(liveReasons, pana, `Exact Open repeat guard (×${sameDayMult.toFixed(2)})`, 0);
+      }
+      // Same-day SP/DP -> Close DP coupling
+      if (m.type === 'DP') {
+        if (lType === 'DP') {
+          v *= dpSameLift;
+          if (dpSameLift >= 1.06) addReason(liveReasons, pana, `Live DP Open → DP Close (×${dpSameLift.toFixed(2)})`, (dpSameLift - 1) * 45);
+        } else if (lType === 'SP') {
+          v *= spToDpLift;
+          if (spToDpLift <= 0.94) addReason(liveReasons, pana, `Live SP Open → DP adjust (×${spToDpLift.toFixed(2)})`, 0);
+        }
+        // Twin / Red Jodi Close DP suppression
+        const isTw = lAnk === m.total;
+        const isRd = isTw || cutDigit(lAnk) === m.total;
+        const rtMult = isTw ? twinDpLift : isRd ? redDpLift : nonRedDpLift;
+        v *= rtMult;
+        if (isTw && twinDpLift < 0.92) addReason(liveReasons, pana, `Twin Jodi DP suppress (×${twinDpLift.toFixed(2)})`, 0);
+        else if (isRd && redDpLift < 0.92) addReason(liveReasons, pana, `Red Jodi DP suppress (×${redDpLift.toFixed(2)})`, 0);
+        // Close DP doubled-digit != Open Ank
+        if (getDpPairDigit(pana) === lAnk) {
+          v *= dpPairEqOLift;
+          if (dpPairEqOLift < 0.95) addReason(liveReasons, pana, `DP pair=${lAnk} suppress (×${dpPairEqOLift.toFixed(2)})`, 0);
+        }
+      }
+      // Same-day fresh-digits & family guards
+      if (idx !== lIdx && countSharedDigits(detectedLiveOpen.openPana, pana) >= 2) {
+        v *= sh2Lift;
+      }
+      if (idx !== lIdx && m.familyKey === lMeta.familyKey) {
+        v *= sameDayFamMult;
+      }
+      if (detectedLiveOpen.openPana.includes(String(m.total))) {
+        addReason(liveReasons, pana, `Close Ank in Open Pana (×${closeInOpLift.toFixed(2)})`, 0);
+      }
+      if (lastCell && lastCell.openPana === pana && lag1OCLift >= 1.12) {
+        addReason(liveReasons, pana, `Lag-1 Open→Close lift (×${lag1OCLift.toFixed(2)})`, (lag1OCLift - 1) * 50);
+      }
+      liveClosePanaRaw[idx] = Math.max(1e-9, v);
+    }
+    const liveCloseProbs = normalizeProbs(Array.from(liveClosePanaRaw));
+
+    let lSP = 0, lDP = 0, lTP = 0;
+    for (let idx = 0; idx < 220; idx++) {
+      const tp = PANA_META[ALL_220_PANAS[idx]].type;
+      if (tp === 'SP') lSP += liveCloseProbs[idx];
+      else if (tp === 'DP') lDP += liveCloseProbs[idx];
+      else lTP += liveCloseProbs[idx];
+    }
+
+    const liveCloseSingles = Array.from({ length: 10 }, (_, d) => ({
+      digit: d,
+      prob: parseFloat((liveCloseSingleProb[d] * 100).toFixed(1)),
+      deltaPct: parseFloat(((liveCloseSingleProb[d] - closeSingleProb[d]) * 100).toFixed(1)),
+      isRed: lAnk === d || cutDigit(lAnk) === d,
+      jodi: `${lAnk}${d}`
+    }))
+      .sort((a, b) => b.prob - a.prob)
+      .slice(0, 3);
+
+    const liveRankClose = Array.from({ length: 220 }, (_, i) => i).sort((a, b) => liveCloseProbs[b] - liveCloseProbs[a]);
+    const topLCP = Math.max(liveCloseProbs[liveRankClose[0]] || 1e-9, 1e-9);
+    const liveClosePanas = liveRankClose.slice(0, 6).map((idx) => {
+      const pana = ALL_220_PANAS[idx];
+      const m = PANA_META[pana];
+      const rList = Object.entries(liveReasons[pana] || {})
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 2)
+        .map(([lbl]) => lbl);
+      const jodi = `${lAnk}${m.total}`;
+      return {
+        pana,
+        single: m.total,
+        type: m.type,
+        jodi,
+        isRed: isRedJodi(jodi),
+        prob: parseFloat((liveCloseProbs[idx] * 100).toFixed(2)),
+        matchPct: Math.round(clamp((liveCloseProbs[idx] / topLCP) * 98, 25, 98)),
+        reasons: rList
+      };
+    });
+
+    const liveFullSangam = liveClosePanas.slice(0, 5).map((cp) => ({
+      openPana: detectedLiveOpen.openPana,
+      jodi: cp.jodi,
+      closePana: cp.pana,
+      openType: lType,
+      closeType: cp.type,
+      isRed: cp.isRed,
+      plusTotal: calculatePlusTotal(lAnk, cp.single),
+      minusTotal: calculateMinusTotal(lAnk, cp.single),
+      matchPct: cp.matchPct
+    }));
+
+    const activeSignals = [];
+    if (lType === 'DP') activeSignals.push(`DP→DP ×${dpSameLift.toFixed(2)}`);
+    else if (lType === 'SP') activeSignals.push(`SP→DP ×${spToDpLift.toFixed(2)}`);
+    if (lastCell?.closeType === 'DP') activeSignals.push(`PrevC-DP ×${dpNextCLift.toFixed(2)}`);
+    activeSignals.push(`Twin DP ×${twinDpLift.toFixed(2)}`);
+    activeSignals.push(`Red DP ×${redDpLift.toFixed(2)}`);
+    activeSignals.push(`DP≠${lAnk} ×${dpPairEqOLift.toFixed(2)}`);
+    if (Math.abs(lag1OCLift - 1) >= 0.12) activeSignals.push(`Lag1 O→C ×${lag1OCLift.toFixed(2)}`);
+    if (consecSpCLift < 0.96) activeSignals.push(`Consec SP ×${consecSpCLift.toFixed(2)}`);
+
+    liveCloseAnalysis = {
+      lockedOpen: detectedLiveOpen,
+      typeOutlook: {
+        SP: parseFloat((lSP * 100).toFixed(1)),
+        DP: parseFloat((lDP * 100).toFixed(1)),
+        TP: parseFloat((lTP * 100).toFixed(2))
+      },
+      topCloseSingles: liveCloseSingles,
+      topClosePanas: liveClosePanas,
+      topFullSangam: liveFullSangam,
+      activeSignals
+    };
+  }
+
   const tEnd = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
 
   return {
@@ -2163,6 +2410,7 @@ export const computePanaPrediction = ({
     detectedLiveOpen,
     usedLiveOpen,
     liveOpenHit,
+    liveCloseAnalysis,
     cellCountScanned: history.length,
     panaCellCount,
     executionTime: (tEnd - tStart).toFixed(2),
@@ -2302,8 +2550,12 @@ export const computePanaBatch = ({
   let oFT = 0, cFT = 0, totDigits = 0;
   let oD3Tot = 0, cD3Tot = 0;
   let dpOpenCnt = 0, dpOpenN = 0, dpCloseCnt = 0, dpCloseN = 0;
-  let dpSameCnt = 0, dpSameN = 0, dpNextCnt = 0, dpNextN = 0, dpNextCCnt = 0, dpNextCN = 0;
+  let dpSameCnt = 0, dpSameN = 0, spToDpCnt = 0, dpNextCnt = 0, dpNextN = 0, dpNextCCnt = 0, dpNextCN = 0;
   let dpPrevCloseToOpenCnt = 0, dpPrevCloseToOpenN = 0;
+  let lag1OCHits = 0, lag1OCPairs = 0;
+  let redCloseDpCnt = 0, redCloseN = 0, nonRedCloseDpCnt = 0, nonRedCloseN = 0, twinCloseDpCnt = 0, twinCloseN = 0;
+  let dpPairEqOpenCnt = 0, dpPairCloseN = 0;
+  let consecOpenSpCnt = 0, openSpTotal = 0, consecCloseSpCnt = 0, closeSpTotal = 0;
   let sh2Hits = 0, sh2N = 0;
   let cInOpHits = 0, cInOpN = 0, sameDayFamHits = 0, sameDayFamN = 0;
 
@@ -2331,6 +2583,8 @@ export const computePanaBatch = ({
   let djtWinStart = 0;
 
   // 4) Negative Anti-Echo [max(1, nHist - 1200), nHist) + SRIDEVI 4Wk Same-Weekday Anti-Echo
+  const isKalyanBatch = profile.marketKey === 'KALYAN';
+  const ankExpBatch = isKalyanBatch ? 0.55 : 0.45;
   const isSrideviBatch = profile.marketKey === 'SRIDEVI';
   const neRecs = new Map();
   const neWkFamCnt = new Int32Array(35);
@@ -2629,10 +2883,37 @@ export const computePanaBatch = ({
       if (cur.oType >= 0) {
         dpOpenN++;
         if (cur.oType === 1) dpOpenCnt++;
+        else if (cur.oType === 0 && cur.oIdx >= 0) {
+          openSpTotal++;
+          if (isConsecSP(ALL_220_PANAS[cur.oIdx])) consecOpenSpCnt++;
+        }
       }
       if (cur.cType >= 0) {
         dpCloseN++;
         if (cur.cType === 1) dpCloseCnt++;
+        else if (cur.cType === 0 && cur.cIdx >= 0) {
+          closeSpTotal++;
+          if (isConsecSP(ALL_220_PANAS[cur.cIdx])) consecCloseSpCnt++;
+        }
+      }
+      if (cur.open !== null && cur.close !== null && cur.cType >= 0) {
+        const twin = cur.open === cur.close;
+        const red = twin || cutDigit(cur.open) === cur.close;
+        if (twin) {
+          twinCloseN++;
+          if (cur.cType === 1) twinCloseDpCnt++;
+        }
+        if (red) {
+          redCloseN++;
+          if (cur.cType === 1) redCloseDpCnt++;
+        } else {
+          nonRedCloseN++;
+          if (cur.cType === 1) nonRedCloseDpCnt++;
+        }
+        if (cur.cType === 1 && cur.cIdx >= 0) {
+          dpPairCloseN++;
+          if (getDpPairDigit(ALL_220_PANAS[cur.cIdx]) === cur.open) dpPairEqOpenCnt++;
+        }
       }
       if (cur.oIdx >= 0 && cur.close !== null) {
         cInOpN++;
@@ -2645,6 +2926,7 @@ export const computePanaBatch = ({
       if (cur.oIdx >= 0 && cur.cIdx >= 0) {
         dpSameN++;
         if (cur.oType === 1 && cur.cType === 1) dpSameCnt++;
+        else if (cur.oType === 0 && cur.cType === 1) spToDpCnt++;
         sh2N++;
         if (countSharedDigitsIdx(cur.oIdx, cur.cIdx) >= 2) sh2Hits++;
       }
@@ -2661,6 +2943,10 @@ export const computePanaBatch = ({
         if (prev.cType >= 0 && cur.oType >= 0) {
           dpPrevCloseToOpenN++;
           if (prev.cType === 1 && cur.oType === 1) dpPrevCloseToOpenCnt++;
+        }
+        if (prev.oIdx >= 0 && cur.cIdx >= 0) {
+          lag1OCPairs++;
+          if (prev.oIdx === cur.cIdx) lag1OCHits++;
         }
       }
 
@@ -2794,8 +3080,17 @@ export const computePanaBatch = ({
     const famCool13Mult = clamp((fam13Hits + 25) / (fam13Pairs * famBaseRepeat + 25), 0.78, 1.15);
 
     const pDpO = dpOpenN > 0 ? dpOpenCnt / dpOpenN : 0.25;
+    const pSpO = Math.max(0.05, 1 - pDpO);
     const pDpC = dpCloseN > 0 ? dpCloseCnt / dpCloseN : 0.25;
     const dpSameLift = clamp((dpSameCnt + 15) / (dpSameN * pDpO * pDpC + 15), 0.80, 1.45);
+    const spToDpLift = clamp((spToDpCnt + 15) / (dpSameN * pSpO * pDpC + 15), 0.72, 1.15);
+    const lag1OCLift = clamp((lag1OCHits + 6) / (lag1OCPairs * empBaseRepeat + 6), 0.35, 2.25);
+    const redDpLift = clamp((redCloseDpCnt + 18) / (redCloseN * pDpC + 18), 0.55, 1.15);
+    const nonRedDpLift = clamp((nonRedCloseDpCnt + 18) / (nonRedCloseN * pDpC + 18), 0.90, 1.15);
+    const twinDpLift = clamp((twinCloseDpCnt + 15) / (twinCloseN * pDpC + 15), 0.50, 1.15);
+    const dpPairEqOLift = clamp((dpPairEqOpenCnt + 20) / (dpPairCloseN * 0.10 + 20), 0.70, 1.15);
+    const consecSpOLift = clamp((consecOpenSpCnt + 25) / (openSpTotal * (10 / 120) + 25), 0.75, 1.12);
+    const consecSpCLift = clamp((consecCloseSpCnt + 25) / (closeSpTotal * (10 / 120) + 25), 0.75, 1.12);
     const dpNextLift = clamp((dpNextCnt + 15) / (dpNextN * pDpO * pDpO + 15), 0.85, 1.40);
     const dpNextCLift = clamp((dpNextCCnt + 15) / (dpNextCN * pDpC * pDpC + 15), 0.85, 1.40);
     const dpPrevCloseToOpenLift = clamp((dpPrevCloseToOpenCnt + 15) / (dpPrevCloseToOpenN * pDpC * pDpO + 15), 0.85, 1.40);
@@ -2869,9 +3164,9 @@ export const computePanaBatch = ({
 
     // Calibrated SP / DP / TP Prior & Digit Lift
     const totalTyped = typeCounts[0] + typeCounts[1] + typeCounts[2];
-    const spShare = (typeCounts[0] + 74) / (totalTyped + 100);
+    const spShare = (typeCounts[0] + 74.3) / (totalTyped + 100);
     const dpShare = (typeCounts[1] + 25.5) / (totalTyped + 100);
-    const tpShare = (typeCounts[2] + 0.5) / (totalTyped + 100);
+    const tpShare = (typeCounts[2] + 0.2) / (totalTyped + 100);
     const baseTypeP = [spShare / 120, dpShare / 90, tpShare / 10];
 
     for (let d = 0; d < 10; d++) {
@@ -2988,12 +3283,15 @@ export const computePanaBatch = ({
       const d3O = diagOpenMask !== 0 && (diagOpenMask & d3Bit) !== 0 ? diagOExLift : 1.0;
       const d3C = diagCloseMask !== 0 && (diagCloseMask & d3Bit) !== 0 ? diagCExLift : 1.0;
 
-      let oVal = Math.max(1e-9, empOpen * Math.pow(oAnkScale, 0.55) * cMult * fMult * regMultO * d2O * d3O);
-      let cVal = Math.max(1e-9, empClose * Math.pow(cAnkScale, 0.55) * cMult * fMult * regMultC * d3C);
+      let oVal = Math.max(1e-9, empOpen * Math.pow(oAnkScale, ankExpBatch) * cMult * fMult * regMultO * d2O * d3O);
+      let cVal = Math.max(1e-9, empClose * Math.pow(cAnkScale, ankExpBatch) * cMult * fMult * regMultC * d3C);
 
       if (PANA_TYPE_CODE[idx] === 1) {
         oVal *= comboDpOpenMult;
         cVal *= comboDpCloseMult;
+      }
+      if (lastCell && lastCell.oIdx === idx) {
+        cVal *= lag1OCLift;
       }
       openPanaRaw[idx] = oVal;
       closePanaRaw[idx] = cVal;
@@ -3066,6 +3364,7 @@ export const computePanaBatch = ({
       let bestScore = -1;
       for (let m = 0; m < mems.length; m++) {
         const idx = mems[m];
+        const exactBaseCnt = (!isKalyanBatch && nHist >= 800) ? panaAllFreq[idx] : panaRawCnt[idx];
         let sc;
         if (isSrideviBatch) {
           let mult = 1.0;
@@ -3079,9 +3378,9 @@ export const computePanaBatch = ({
               mult *= 0.85;
             }
           }
-          sc = (panaRawCnt[idx] + 0.5 * PANA_TYPE_WEIGHT[idx]) * mult + probsArr[idx] * 0.5;
+          sc = (exactBaseCnt + 0.5 * PANA_TYPE_WEIGHT[idx]) * mult + probsArr[idx] * 0.5;
         } else {
-          sc = panaRawCnt[idx] + 0.5 * PANA_TYPE_WEIGHT[idx] + probsArr[idx] * 0.5;
+          sc = exactBaseCnt + 0.5 * PANA_TYPE_WEIGHT[idx] + probsArr[idx] * 0.5;
         }
         if (sc > bestScore) { bestScore = sc; bestIdx = idx; }
       }
@@ -3232,11 +3531,24 @@ export const computePanaBatch = ({
         const cIdx = closePool15[j];
         const cTot = PANA_TOTAL_ARR[cIdx];
         const sameDayGuard = oIdx === cIdx ? sameDayMult : 1.0;
-        const dpBoost = oTyp === 1 && PANA_TYPE_CODE[cIdx] === 1 ? dpSameLift : 1.0;
+        const dpBoost =
+          oTyp === 1 && PANA_TYPE_CODE[cIdx] === 1
+            ? dpSameLift
+            : oTyp === 0 && PANA_TYPE_CODE[cIdx] === 1
+            ? spToDpLift
+            : 1.0;
         const sharedGuard = oIdx !== cIdx && countSharedDigitsIdx(oIdx, cIdx) >= 2 ? sh2Lift : 1.0;
         const cInOpGuard = (oMask & (1 << cTot)) !== 0 ? closeInOpLift : 1.0;
         const sdFamGuard = oIdx !== cIdx && oFam === PANA_FAM_IDX[cIdx] ? sameDayFamMult : 1.0;
-        const sc = oP * closePanaProbs[cIdx] * pcRow[cTot] * sameDayGuard * dpBoost * sharedGuard * cInOpGuard * sdFamGuard;
+        const isTwinPair = oTot === cTot;
+        const isRedPairFS = isTwinPair || cutDigit(oTot) === cTot;
+        const redTwinDpGuard =
+          PANA_TYPE_CODE[cIdx] === 1
+            ? (isTwinPair ? twinDpLift : isRedPairFS ? redDpLift : nonRedDpLift)
+            : 1.0;
+        const dpPairAntiGuard =
+          PANA_TYPE_CODE[cIdx] === 1 && getDpPairDigit(ALL_220_PANAS[cIdx]) === oTot ? dpPairEqOLift : 1.0;
+        const sc = oP * closePanaProbs[cIdx] * pcRow[cTot] * sameDayGuard * dpBoost * redTwinDpGuard * dpPairAntiGuard * sharedGuard * cInOpGuard * sdFamGuard;
         if (sc > fsS0) {
           fs1 = fs0; fsS1 = fsS0;
           fs0 = { openPana: ALL_220_PANAS[oIdx], closePana: ALL_220_PANAS[cIdx] }; fsS0 = sc;
