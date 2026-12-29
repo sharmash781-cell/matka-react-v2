@@ -17,6 +17,11 @@
 import { queryChart, analyzeCellOrigin } from './queryEngine';
 import { isRedPair } from '../context/ChartContext';
 import {
+  normalizeMultilingualText,
+  loadUserGlossarySafe,
+  saveUserGlossarySafe
+} from './core/languageEngine.js';
+import {
   cutDigit,
   classifyPana,
   getPanaFamily,
@@ -74,158 +79,16 @@ export const formatCellLoc = (r, c, dates = null) => {
   return rawDate ? `${base} (${rawDate})` : base;
 };
 
-const USER_GLOSSARY_KEY = 'jwala_user_glossary_v1';
+export const loadUserGlossary = loadUserGlossarySafe;
 
-export const loadUserGlossary = () => {
-  try {
-    const raw = localStorage.getItem(USER_GLOSSARY_KEY);
-    const obj = raw ? JSON.parse(raw) : {};
-    return obj && typeof obj === 'object' ? obj : {};
-  } catch (_) {
-    return {};
-  }
-};
-
-export const saveUserGlossaryEntry = (term, meaning) => {
-  const k = (term || '').toLowerCase().trim();
-  const v = (meaning || '').toLowerCase().trim();
-  if (!k || !v) return loadUserGlossary();
-  const cur = loadUserGlossary();
-  cur[k] = v;
-  try {
-    localStorage.setItem(USER_GLOSSARY_KEY, JSON.stringify(cur));
-  } catch (_) {}
-  return cur;
-};
+export const saveUserGlossaryEntry = saveUserGlossarySafe;
 
 /**
- * Rich Multilingual Normalizer (Telugu Unicode + Tenglish + Hindi/Hinglish + English + Mobile Typos + User Glossary)
+ * Rich Multilingual Normalizer — delegates to shared `core/languageEngine.js`
+ * (Telugu Unicode + Tenglish + Hindi/Hinglish + English + Mobile Typos + Phonetic Fuzzy + User Glossary)
  */
-const normalizeTenglish = (text = '') => {
-  let s = (text || '').toLowerCase().trim();
-
-  // Apply user-taught custom glossary entries first (Self-Learning Domain Glossary!)
-  const userGloss = loadUserGlossary();
-  for (const [term, meaning] of Object.entries(userGloss)) {
-    if (!term || !meaning) continue;
-    try {
-      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      s = s.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), meaning);
-    } catch (_) {}
-  }
-
-  // Telugu Unicode digits & common Telugu Matka words -> canonical Tenglish/English
-  const teluguDigits = ['౦', '౧', '౨', '౩', '౪', '౫', '౬', '౭', '౮', '౯'];
-  teluguDigits.forEach((td, idx) => {
-    s = s.replaceAll(td, String(idx));
-  });
-  const teluguScriptMap = [
-    ['కింద', ' kindha '],
-    ['క్రింద', ' kindha '],
-    ['పైన', ' paina '],
-    ['పక్కన', ' pakkana '],
-    ['తరువాత', ' taruvatha '],
-    ['తర్వాత', ' taruvatha '],
-    ['ముందు', ' mundu '],
-    ['పానా', ' pana '],
-    ['పన్నా', ' pana '],
-    ['జోడీ', ' jodi '],
-    ['జంట', ' twin '],
-    ['అంకె', ' digit '],
-    ['ఎన్ని', ' count '],
-    ['ఎక్కడ', ' ekkada '],
-    ['వచ్చింది', ' vachindi '],
-    ['ఏమి', ' em '],
-    ['ఏ', ' em '],
-    ['మొత్తం', ' total '],
-    ['తీసేయ్', ' remove '],
-    ['దీని', ' dani '],
-    ['ఈ', ' ee ']
-  ];
-  for (const [te, rep] of teluguScriptMap) {
-    if (s.includes(te)) s = s.replaceAll(te, rep);
-  }
-
-  // Hindi / Hinglish Matka equivalents -> canonical tokens
-  const hindiMap = [
-    [/\b(niche|neeche|neche)\b/g, 'kindha'],
-    [/\b(upar|oopar)\b/g, 'paina'],
-    [/\b(bagal|baju|baaju)\b/g, 'pakkana'],
-    [/\b(pehle|pahle)\b/g, 'mundu'],
-    [/\b(baad|bad\s*mein|agla|agle)\b/g, 'taruvatha'],
-    [/\b(kya\s*aaya|kya\s*aya|kaun\s*aaya)\b/g, 'em vachindi'],
-    [/\b(kitni\s*baar|kitne\s*baar|kitna)\b/g, 'count'],
-    [/\b(kahan|kaha)\b/g, 'ekkada'],
-    [/\b(anke|ankh|ank)\b/g, 'digit'],
-    [/\b(paanalo|panalo)\b/g, 'pana lo'],
-    [/\b(padithe|padindhi|padindi|paddadi)\b/g, 'unnaya']
-  ];
-  for (const [re, rep] of hindiMap) {
-    s = s.replace(re, rep);
-  }
-
-  // Common fast-typing mobile typos -> canonical tokens
-  const typoMap = [
-    [/\b(cahart|cahrt|chrt)\b/g, 'chart'],
-    [/\b(opne|opn|opeen)\b/g, 'open'],
-    [/\b(clsoe|clse|cloes|clos)\b/g, 'close'],
-    [/\b(fmaily|fami|famly|faml|faimly|kutumbam)\b/g, 'family'],
-    [/\b(totla|toal|tottal|totel|mottam|motham|kudika|berij|bereej)\b/g, 'total'],
-    [/\b(pakkna|pakana|pakkane|pakkaney|pakkalo|pakka)\b/g, 'pakkana'],
-    [/\b(kidha|kindh|kindhey|kindane|kinda|krinda|krindha)\b/g, 'kindha'],
-    [/\b(painey|meedha|medha|meeda|uppar|upar)\b/g, 'paina'],
-    [/\b(mundhu|mundhey|mundhe|venaka|venuka)\b/g, 'mundu'],
-    [/\b(tarvata|tarwata|tharuwatha|tharvata|tharuvatha|taruvata)\b/g, 'taruvatha'],
-    [/\b(remvoe|rmove|reomve|remov|teesey|tesey|tisey|theesey|tiseyy|hatao)\b/g, 'remove'],
-    [/\b(cricle|cirle|circl|gundu|round)\b/g, 'circle'],
-    [/\b(twim|twinn|twinz|janta)\b/g, 'twin'],
-    [/\b(panna|patta|paana|penal|panal)\b/g, 'pana'],
-    [/\b(ekada|ekkda|ekkadaina|ekadaina)\b/g, 'ekkada'],
-    [/\b(unaya|unai|unnai|undha|undhaa|unda|undaa|vachinda|vachindha|ochinda|ochindha|paddada|padinda|paddaya)\b/g, 'unnaya'],
-    [/\b(choodu|chudhu|chupiy|chupettu|chupinchu|chupinchey|choopinchu)\b/g, 'chudu'],
-    [/\b(palti|falti|ulta|ultha|tirigi|tiragesi|rev)\b/g, 'reverse'],
-    [/\b(theeda|teda|diffrence|differnce|farak|faruk)\b/g, 'diff'],
-    [/\b(madhyalo|madhya|madhyana|beech\s*mein|bich\s*me)\b/g, 'between'],
-    [/\b(adhe|ade|okate|okatey|samanam|malli)\b/g, 'same'],
-    [/\b(repet|repated|reapeted)\b/g, 'repeated'],
-    [/\b(erupu|redd)\b/g, 'red'],
-    [/\b(crss|diag|diagonal|moola)\b/g, 'cross'],
-    [/\b(andhulo|dhanlo|danlo|dhantlo|dantlo)\b/g, 'andulo'],
-    [/\b(ekuva|ekkuva|more|most|highest|frequent)\b/g, 'most'],
-    [/\b(takkuva|takuva|less|least|rare|cold)\b/g, 'least'],
-    [/\b(sari|sarlu|times|count|enni)\b/g, 'count'],
-    [/\b(anni\s*charts|all\s*charts|anni\s*games|all\s*games|all\s*markets)\b/g, 'all charts']
-  ];
-  for (const [re, rep] of typoMap) {
-    s = s.replace(re, rep);
-  }
-
-  // Spoken single-digit words (Telugu + English) when paired with Matka terms
-  const wordDigits = [
-    ['zero|sunna', '0'],
-    ['one|okati|oka', '1'],
-    ['two|rendu', '2'],
-    ['three|moodu|mudu', '3'],
-    ['four|nalugu|naalugu', '4'],
-    ['five|aidu|ayidu', '5'],
-    ['six|aaru|aru', '6'],
-    ['seven|edu|yedu', '7'],
-    ['eight|enimidi|yenimidi', '8'],
-    ['nine|tommidi|thommidi', '9']
-  ];
-  for (const [pat, dig] of wordDigits) {
-    s = s.replace(new RegExp(`\\b(?:${pat})\\b(?=\\s*(?:total|open|close|diff|gap|up|down|day|week))`, 'g'), dig);
-    s = s.replace(new RegExp(`(?<=\\b(?:total|open|close|diff|gap)\\s*)(?:${pat})\\b`, 'g'), dig);
-  }
-
-  // Merge spaced 2-digit numbers like "5 4" when followed by Matka terms
-  s = s.replace(
-    /\b(\d)\s+(\d)\b(?=\s*(?:lo|ki|ni|ko|open|close|pana|jodi|circle|mark|family|cut|reverse|ekkada|unnaya|scan|connect|line|pakkana|kindha|paina|next|remove|chudu))/g,
-    '$1$2'
-  );
-
-  return s.replace(/\s+/g, ' ').trim();
-};
+const normalizeTenglish = (text = '') =>
+  normalizeMultilingualText(text, { userGlossary: loadUserGlossary(), enableFuzzy: true });
 
 const getCellInfo = (grid, cols, r, c) => {
   if (r < 0 || r >= grid.length || c < 0 || c >= cols) return null;

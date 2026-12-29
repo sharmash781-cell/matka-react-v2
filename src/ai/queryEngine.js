@@ -12,6 +12,7 @@
  * - Telugu Language & Transliterated Telugu (Telgish/Manglish) Preprocessor Engine.
  */
 import { isRedPair, isHoliday, calculateTotal, calculateDiffTotal, calculateCN, calculateCloseCond } from '../context/ChartContext';
+import { normalizeMultilingualText } from './core/languageEngine.js';
 
 const DAY_MAP = {
   mon: 0, monday: 0, mo: 0,
@@ -39,35 +40,16 @@ const PAIR_COLORS = [
   { bg: '#3b82f6', border: '#1d4ed8', dot: '🔹' }
 ];
 
-// Telugu & Transliterated Telugu Preprocessor Engine
+// Unified Multilingual Preprocessor Engine (delegates to shared `core/languageEngine.js`)
 const preprocessTeluguQuery = (str) => {
   if (!str) return '';
-  let q = str.toLowerCase();
-
-  const teluguDigits = ['౦', '౧', '౨', '౩', '౪', '౫', '౬', '౭', '౮', '౯'];
-  teluguDigits.forEach((td, idx) => {
-    q = q.replaceAll(td, idx.toString());
-  });
-
-  q = q.replace(/\b(సోమవారం|somavaramu|somavaram|sombharam|sombharamu|somvar)\b/gi, 'mon');
-  q = q.replace(/\b(మంగళవారం|mangalavaramu|mangalavaram|mangalvar|mangal)\b/gi, 'tue');
-  q = q.replace(/\b(బుధవారం|budhavaramu|budhavaram|budhvar|budha|budh)\b/gi, 'wed');
-  q = q.replace(/\b(గురువారం|guruvaramu|guruvaram|gurvar|guru)\b/gi, 'thu');
-  q = q.replace(/\b(శుక్రవారం|sukravaramu|sukravaram|shukravaram|sukra)\b/gi, 'fri');
-  q = q.replace(/\b(శనివారం|sanivaramu|sanivaram|shanivaram|sani)\b/gi, 'sat');
-  q = q.replace(/\b(ఆదివారం|adivaramu|adivaram|aadivaram|aadi)\b/gi, 'sun');
-
-  q = q.replace(/\b(దగ్గర|daggara|pakkana|చేరువ|cheruva)\b/gi, 'near');
-  q = q.replace(/\b(తరువాత|taruvatha|tarvata|tharuwatha|tarwata)\b/gi, 'after');
-  q = q.replace(/\b(ముందు|mundu|munde|ముందే)\b/gi, 'before');
-  q = q.replace(/\b(వారం|varam|vaaram|వారము|వరుస|varusa)\b/gi, 'week');
-  q = q.replace(/\b(మొత్తం|mottam|mothamy|motham|కూడిక|kudika)\b/gi, 'total');
-  q = q.replace(/\b(తిరిగి|tirigi|ultha|ulta|తిరగేసి|tiragesi|తిరగి)\b/gi, 'reverse');
-  q = q.replace(/\b(అదే|ade|సమానం|samanam|okate|ఒకే)\b/gi, 'same');
-  q = q.replace(/\b(కట్|cut|వ్యతిరేకం|vyatirekam)\b/gi, 'opposite');
-  q = q.replace(/\b(రెడ్ జంట|red janta|ఎరుపు|erupu|red pair)\b/gi, 'red pair');
-  q = q.replace(/\b(జంట|janta|జోడీ|jodi)\b/gi, 'jodi');
-
+  let q = normalizeMultilingualText(str, { enableFuzzy: false });
+  // Map shared spatial tokens to queryEngine's legacy keywords
+  q = q.replace(/\bpakkana\b/g, 'near');
+  q = q.replace(/\btaruvatha\b/g, 'after');
+  q = q.replace(/\bmundu\b/g, 'before');
+  q = q.replace(/\bcut\b/g, 'opposite');
+  q = q.replace(/\btwin\b/g, 'jodi');
   return q;
 };
 

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { useChart, isRedPair, calculateCN, calculateCloseCond, calculateTotal, calculateDiffTotal, sortChartsByMarketTime } from '../context/ChartContext';
+import { useChart, isRedPair, calculateCN, calculateCloseCond, calculateTotal, calculateDiffTotal, sortChartsByMarketTime, stripPanaKeySuffix, getChartStorageKey } from '../context/ChartContext';
 import { findSequenceMatches, MATCH_COLORS, parseSequenceInput } from '../ai/sequenceEngine';
+import { SuperAIPatternStudio } from './SuperAIPatternStudio';
 import { Brain, Sparkles, Search, ChevronUp, ChevronDown, ArrowDown, Filter, Layers, Settings2, Eye, EyeOff, MapPin, Play, Square, X, RefreshCw, BarChart2, Zap } from 'lucide-react';
 
 const COL_HEADERS = ['Mo', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
@@ -46,7 +47,37 @@ export const AILearningEngine = () => {
 
   const chartKeys = useMemo(() => sortChartsByMarketTime(Object.keys(charts)), [charts]);
 
-  const [selectedChart, setSelectedChart] = useState(activeChartName || chartKeys[0] || 'MAIN BAZAR');
+  const isPanaKey = useCallback((key) => {
+    if (!key) return false;
+    return charts[key]?.chartType === 'pana' || /\(PANA\)|\bPANA\b|\bPANEL\b/i.test(key);
+  }, [charts]);
+
+  const [selectedChart, setSelectedChart] = useState(activeChartName || chartKeys[0] || 'MAIN BAZAR (PANA)');
+  const [aiChartMode, setAiChartMode] = useState(() =>
+    (activeChartName && /\(PANA\)/i.test(activeChartName)) ? 'pana' : (charts['MAIN BAZAR (PANA)'] ? 'pana' : 'jodi')
+  );
+  const [aiWorkspaceMode, setAiWorkspaceMode] = useState('studio'); // 'studio' (Super AI) | 'classic' (5 Classic Scanners)
+
+  const filteredChartKeys = useMemo(() => {
+    const list = chartKeys.filter((k) => (aiChartMode === 'pana' ? isPanaKey(k) : !isPanaKey(k)));
+    return list.length > 0 ? list : chartKeys;
+  }, [chartKeys, aiChartMode, isPanaKey]);
+
+  const handleSwitchChartMode = useCallback((nextMode) => {
+    setAiChartMode(nextMode);
+    const base = stripPanaKeySuffix(selectedChart);
+    const preferred = getChartStorageKey(base, nextMode);
+    if (charts[preferred]) {
+      setSelectedChart(preferred);
+      setActiveChartName(preferred);
+      return;
+    }
+    const firstMatch = chartKeys.find((k) => (nextMode === 'pana' ? isPanaKey(k) : !isPanaKey(k)));
+    if (firstMatch) {
+      setSelectedChart(firstMatch);
+      setActiveChartName(firstMatch);
+    }
+  }, [selectedChart, charts, chartKeys, isPanaKey, setActiveChartName]);
 
   // FORWARD SEQUENCE SEARCH INPUT
   const [sequenceInput, setSequenceInput] = useState('');
@@ -226,8 +257,9 @@ export const AILearningEngine = () => {
   useEffect(() => {
     if (activeChartName && charts[activeChartName]) {
       setSelectedChart(activeChartName);
+      setAiChartMode(isPanaKey(activeChartName) ? 'pana' : 'jodi');
     }
-  }, [activeChartName, charts]);
+  }, [activeChartName, charts, isPanaKey]);
 
   // RUN UNIVERSAL SEQUENCE SCANNING ENGINE
   const sequenceResults = useMemo(() => {
@@ -1339,53 +1371,109 @@ export const AILearningEngine = () => {
       
       <div className="max-w-3xl mx-auto px-1 sm:px-3 space-y-2 pt-2">
         
-        {/* 1. TOP HEADER PANEL WITH CONTROLS */}
+        {/* 1. TOP HEADER PANEL WITH JODI / PANA SELECTOR & STUDIO / CLASSIC SWITCH */}
         <div className="bg-slate-950 text-slate-100 border border-slate-800 rounded-2xl p-3 shadow-xl space-y-2">
           <div className="flex items-center justify-between flex-wrap gap-2">
             
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <Brain className="w-5 h-5 text-purple-400 animate-pulse" />
-                <select
-                  value={selectedChart}
-                  onChange={(e) => {
-                    setSelectedChart(e.target.value);
-                    setActiveChartName(e.target.value);
-                  }}
-                  className="bg-slate-900 text-amber-400 text-base sm:text-xl font-black uppercase tracking-wide rounded-xl px-2.5 py-1 outline-none border border-slate-700 cursor-pointer"
+            <div className="flex items-center gap-2 flex-wrap">
+              <Brain className="w-5 h-5 text-purple-400 animate-pulse shrink-0" />
+
+              {/* EXPLICIT JODI vs PANA SELECTOR */}
+              <div className="flex items-center bg-slate-900 border border-slate-700 rounded-xl p-0.5 text-[11px] font-black">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchChartMode('pana')}
+                  className={`px-2.5 py-1 rounded-lg transition ${
+                    aiChartMode === 'pana'
+                      ? 'bg-amber-500 text-slate-950 shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
                 >
-                  {chartKeys.length === 0 ? (
-                    <option value="NO CHARTS">NO CHARTS SAVED</option>
-                  ) : (
-                    chartKeys.map((name) => (
-                      <option key={name} value={name}>{name}</option>
-                    ))
-                  )}
-                </select>
+                  PANA
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchChartMode('jodi')}
+                  className={`px-2.5 py-1 rounded-lg transition ${
+                    aiChartMode === 'jodi'
+                      ? 'bg-sky-500 text-slate-950 shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  JODI
+                </button>
               </div>
+
+              <select
+                value={filteredChartKeys.includes(selectedChart) ? selectedChart : (filteredChartKeys[0] || '')}
+                onChange={(e) => {
+                  setSelectedChart(e.target.value);
+                  setActiveChartName(e.target.value);
+                }}
+                className="bg-slate-900 text-amber-400 text-sm sm:text-base font-black uppercase tracking-wide rounded-xl px-2.5 py-1 outline-none border border-slate-700 cursor-pointer"
+              >
+                {filteredChartKeys.length === 0 ? (
+                  <option value="NO CHARTS">NO CHARTS SAVED</option>
+                ) : (
+                  filteredChartKeys.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))
+                )}
+              </select>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                onClick={() => setShowStats(v => !v)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black shadow transition-all active:scale-95 border ${
-                  showStats ? 'bg-emerald-950 border-emerald-500 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
-                }`}
-              >
-                {showStats ? <Eye className="w-3.5 h-3.5 text-emerald-400" /> : <EyeOff className="w-3.5 h-3.5 text-slate-500" />}
-                <span>Stats</span>
-              </button>
+            <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+              {/* WORKSPACE SWITCH: SUPER AI STUDIO vs CLASSIC SCANNERS */}
+              <div className="flex items-center bg-slate-900 border border-slate-700 rounded-xl p-0.5 text-[10px] font-black">
+                <button
+                  type="button"
+                  onClick={() => setAiWorkspaceMode('studio')}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg transition ${
+                    aiWorkspaceMode === 'studio'
+                      ? 'bg-gradient-to-r from-indigo-500 to-cyan-500 text-slate-950 shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="w-3 h-3" /> Super AI Studio
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAiWorkspaceMode('classic')}
+                  className={`px-2.5 py-1 rounded-lg transition ${
+                    aiWorkspaceMode === 'classic'
+                      ? 'bg-purple-600 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Classic (5)
+                </button>
+              </div>
 
-              <button
-                onClick={() => scrollToRowIndex(lastFilledRowIndex)}
-                className="flex items-center gap-1 bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1.5 rounded-xl text-xs font-black shadow transition-all active:scale-95"
-              >
-                <ArrowDown className="w-3.5 h-3.5" /> Bottom
-              </button>
+              {aiWorkspaceMode === 'classic' && (
+                <>
+                  <button
+                    onClick={() => setShowStats(v => !v)}
+                    className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black shadow transition-all active:scale-95 border ${
+                      showStats ? 'bg-emerald-950 border-emerald-500 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {showStats ? <Eye className="w-3.5 h-3.5 text-emerald-400" /> : <EyeOff className="w-3.5 h-3.5 text-slate-500" />}
+                    <span>Stats</span>
+                  </button>
+
+                  <button
+                    onClick={() => scrollToRowIndex(lastFilledRowIndex)}
+                    className="flex items-center gap-1 bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1.5 rounded-xl text-xs font-black shadow transition-all active:scale-95"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" /> Bottom
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
-          {/* CLEAN 5-TOOL SELECTOR BAR (ONLY ONE SCANNER OPEN AT A TIME) */}
+          {/* CLEAN 5-TOOL SELECTOR BAR (CLASSIC MODE) */}
+          {aiWorkspaceMode === 'classic' && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 pt-2 border-t border-slate-800/80">
             {[
               { id: 'sequence', label: 'Sequence Finder', Icon: Search, activeCls: 'bg-cyan-500/20 border-cyan-400 text-cyan-200 shadow-cyan-500/20', iconCls: 'text-cyan-400' },
@@ -1412,7 +1500,21 @@ export const AILearningEngine = () => {
               );
             })}
           </div>
+          )}
         </div>
+
+        {/* SUPER AI PATTERN STUDIO WORKSPACE */}
+        {aiWorkspaceMode === 'studio' && activeChartObj && (
+          <SuperAIPatternStudio
+            chartName={selectedChart}
+            chartObj={activeChartObj}
+            allCharts={charts}
+          />
+        )}
+
+        {/* CLASSIC 5-SCANNER WORKSPACE */}
+        {aiWorkspaceMode === 'classic' && (
+        <>
 
         {/* CUSTOM DIGIT-SUM TO JODI TOTAL PATTERN SCANNER PANEL */}
         {showCustomSumScanner && (
@@ -2798,6 +2900,8 @@ export const AILearningEngine = () => {
             </div>
           </div>
         </div>
+        </>
+        )}
 
       </div>
     </div>
