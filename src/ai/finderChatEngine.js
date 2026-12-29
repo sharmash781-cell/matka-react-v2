@@ -27,7 +27,9 @@ import {
   findRepeatedEntries,
   BUILTIN_MATKA_RULES,
   loadCustomRules,
-  saveCustomRule
+  saveCustomRule,
+  parseArithmeticEquation,
+  evaluateArithmeticEquation
 } from './matkaRulesEngine';
 
 export { classifyPana, getPanaFamily };
@@ -1055,6 +1057,82 @@ export const processFinderChat = ({
         `• Historical hits in ${panaKey}: ${hits} cell(s)`
       ].join('\n'),
       followUps: ['Motor 1234', 'What is cycle patti?']
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // 2a-3b. 2-CELL & 3-CELL ARITHMETIC EQUATIONS
+  //        e.g. "tuesday open plus friday close becomes 8",
+  //             "tuesday open friday close kalipithey 8 ayyindha",
+  //             "mon open + tue close = wed open", "tue open minus fri close = 3"
+  // ------------------------------------------------------------------
+  const arithEq = parseArithmeticEquation(raw) || parseArithmeticEquation(norm);
+  if (arithEq) {
+    const hits = evaluateArithmeticEquation({ grid, cols, eq: arithEq, getCellInfo });
+    const limitedHits = limit ? hits.slice(-limit) : hits;
+
+    if (limitedHits.length === 0) {
+      return {
+        reply: `${targetChartKey} lo "${arithEq.label}" ekkada match kaledu bro (0 weeks).${!arithEq.rhs.allowCut && arithEq.rhs.kind !== 'inspect' ? ' Cut kuda include cheyali ante "or cut" add chesi adugu!' : ''}`,
+        switchChartKey: targetChartKey,
+        botAnnotations: [],
+        annotationMode: 'replace',
+        followUps: [`${raw} or cut`, 'Remove all']
+      };
+    }
+
+    if (arithEq.rhs.kind === 'inspect') {
+      const recent = limitedHits.slice(-6).reverse();
+      const freq = {};
+      limitedHits.forEach((h) => { freq[h.computed] = (freq[h.computed] || 0) + 1; });
+      const topSums = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} (${v}x)`).join(', ');
+      const chains = recent.map((h) => h.nodes.map((n, idx) => ({ ...n, stepIdx: idx, dirTag: 'next', targetPart: 'jodi' })));
+      const { annotations, matches } = buildVisualsFromChains(chains, dates);
+      const recentLines = recent.map((h) => `• R#${h.weekRow + 1}: ${h.nodes.map((n) => `${DAY_NAMES[n.c]} ${n.val}`).join(` ${arithEq.op} `)} -> ${h.proof}`);
+      return {
+        reply: [
+          `${targetChartKey} lo "${arithEq.label}" (${limitedHits.length} weeks analyzed):`,
+          `• Most Frequent Results: ${topSums}`,
+          ...recentLines
+        ].join('\n'),
+        switchChartKey: targetChartKey,
+        botAnnotations: annotations,
+        annotationMode: 'replace',
+        matches,
+        jumpToRow: recent[0].weekRow,
+        nextSession: { chartKey: targetChartKey, recipe: { steps: [{ cond: { type: 'day_only', label: arithEq.label } }] }, chains },
+        followUps: [`${arithEq.label} = 8`, 'Remove all']
+      };
+    }
+
+    const chains = limitedHits.map((h) =>
+      h.nodes.map((n, idx) => ({ ...n, stepIdx: idx, dirTag: 'next', targetPart: 'jodi' }))
+    );
+    const { annotations, matches } = buildVisualsFromChains(chains, dates);
+    const proofLines = limitedHits
+      .slice(-5)
+      .reverse()
+      .map((h) => {
+        const dtStr = dates[h.weekRow] ? ` (${String(dates[h.weekRow]).split('\n')[0].trim()})` : '';
+        return `• R#${h.weekRow + 1}${dtStr}: ${h.nodes.map((n) => `${DAY_NAMES[n.c]} ${n.val}`).join(` ${arithEq.op} `)} [${h.proof}]`;
+      });
+
+    return {
+      reply: [
+        `${targetChartKey} lo "${arithEq.label}" -> total ${limitedHits.length} week(s) lo pass ayyindi bro! Circle + line connect chesa:`,
+        ...proofLines
+      ].join('\n'),
+      switchChartKey: targetChartKey,
+      botAnnotations: annotations,
+      annotationMode: 'replace',
+      matches,
+      jumpToRow: limitedHits[limitedHits.length - 1].weekRow,
+      nextSession: {
+        chartKey: targetChartKey,
+        recipe: { steps: [{ cond: { type: 'day_only', label: arithEq.label } }] },
+        chains
+      },
+      followUps: ['Next day em vachindi?', 'Check one down', 'Interval enti?', 'Remove all']
     };
   }
 
@@ -2273,6 +2351,28 @@ export const executeStructuredPlan = ({
       nextSession: filtered.length ? { ...session, chains: filtered } : null,
       followUps: followUps.length ? followUps : ['Next day em vachindi?', 'Remove all']
     };
+  }
+
+  if (action === 'arithmetic_eq' && plan.equationText) {
+    const eq = parseArithmeticEquation(plan.equationText);
+    if (eq) {
+      const hits = evaluateArithmeticEquation({ grid, cols, eq, getCellInfo });
+      const chains = hits.map((h) => h.nodes.map((n, idx) => ({ ...n, stepIdx: idx, dirTag: 'next', targetPart: 'jodi' })));
+      const { annotations, matches } = buildVisualsFromChains(chains, dates);
+      const proofLines = hits.slice(-4).reverse().map((h) => `• R#${h.weekRow + 1}: ${h.nodes.map((n) => `${DAY_NAMES[n.c]} ${n.val}`).join(` ${eq.op} `)} [${h.proof}]`);
+      return {
+        reply: hits.length
+          ? [`${plan.reply ? `${plan.reply}\n` : ''}${targetChartKey} lo "${eq.label}" -> ${hits.length} week(s) match ayyayi!`, ...proofLines].join('\n')
+          : `${targetChartKey} lo "${eq.label}" ki 0 matches unnai bro.`,
+        switchChartKey: targetChartKey,
+        botAnnotations: annotations,
+        annotationMode: 'replace',
+        matches,
+        jumpToRow: hits.length ? hits[hits.length - 1].weekRow : undefined,
+        nextSession: hits.length ? { chartKey: targetChartKey, recipe: { steps: [{ cond: { type: 'day_only', label: eq.label } }] }, chains } : null,
+        followUps: followUps.length ? followUps : ['Next day em vachindi?', 'Interval enti?', 'Remove all']
+      };
+    }
   }
 
   if (action === 'search_chain' && Array.isArray(plan.steps) && plan.steps.length > 0) {

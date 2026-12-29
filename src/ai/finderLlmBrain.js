@@ -85,8 +85,9 @@ IMPORTANT RULES:
 3. Maintain multi-turn context using the conversation history and active session recipe provided.
 4. Output ONLY valid JSON matching this exact schema:
 {
-  "action": "search_chain" | "extend_next" | "remove_selective" | "remove_lines" | "recolor" | "clear" | "undo" | "redo" | "chat_only",
+  "action": "search_chain" | "arithmetic_eq" | "extend_next" | "remove_selective" | "remove_lines" | "recolor" | "clear" | "undo" | "redo" | "chat_only",
   "reply": "Short friendly Tenglish+English confirmation or answer (English letters only, no markdown asterisks)",
+  "equationText": "canonical equation string ONLY for action=arithmetic_eq, e.g. 'tue open + fri close = 8' or 'mon open + thu close = next week mon open'",
   "market": "optional market name if user asked to switch market, else null",
   "usePana": false,
   "connectLines": false,
@@ -120,6 +121,7 @@ Examples:
 - "Eppudu 16 Kindha 03 unnaya" -> action:"search_chain", steps:[{cond:{type:"jodi",jodi:"16"}}, {rel:"below",gap:0,cond:{type:"jodi",jodi:"03"}}]
 - "make it green" -> action:"recolor", colorHex:"#10b981"
 - "53 remove chey" -> action:"remove_selective", removeCondition:{type:"jodi",jodi:"53"}
+- "tuesday open plus friday close becomes 8" / "tue open fri close kalipithey 8 ayyindha" -> action:"arithmetic_eq", equationText:"tue open + fri close = 8"
 - "next day em vachindi?" -> action:"extend_next", rel:"next_day", gap:0
 `;
 

@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Jwala v2.6.3: Live 21-Market Sync Update (29 Dec Results) + 8 Extra Upcoming Week Rows Below Chart End in Find View (Zero Bottom-Nav Overlap + Room for Future Drawings)',
+    notes: 'Smart Find Arithmetic Formula Engine v2.6.4: 2-Cell & 3-Cell Cross-Day/Cross-Week Math Equations in English & Telugu SOV ("tuesday open plus friday close becomes 8", "tuesday open friday close kalipithey 8 ayyindha", "tue open + fri close = sat open", "mon open - fri close = 3", optional "or cut")',
     builtAt: new Date().toISOString()
   };
 

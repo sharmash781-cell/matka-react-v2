@@ -344,3 +344,203 @@ export const saveCustomRule = (name, definition) => {
   } catch (_) {}
   return cur;
 };
+
+const ARITH_DAY_MAP = {
+  mon: 0, monday: 0, mo: 0, somavaram: 0, somvar: 0, sombharam: 0,
+  tue: 1, tues: 1, tuesday: 1, tu: 1, mangalavaram: 1, mangalvar: 1, mangal: 1,
+  wed: 2, wednesday: 2, we: 2, budhavaram: 2, budhvar: 2, budha: 2, budh: 2,
+  thu: 3, thur: 3, thurs: 3, thursday: 3, th: 3, guruvaram: 3, gurvar: 3, guru: 3,
+  fri: 4, friday: 4, fr: 4, sukravaram: 4, shukravaram: 4, sukra: 4,
+  sat: 5, saturday: 5, sa: 5, sanivaram: 5, shanivaram: 5, sani: 5,
+  sun: 6, sunday: 6, su: 6, adivaram: 6, aadivaram: 6, aadi: 6
+};
+
+const ARITH_DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const ARITH_PROP_LABELS = { open: 'Open', close: 'Close', total: 'Total', diff: 'Diff' };
+
+const getPropVal = (cellInfo, prop) => {
+  if (!cellInfo) return null;
+  if (prop === 'open') return cellInfo.o;
+  if (prop === 'close') return cellInfo.cl;
+  if (prop === 'total') return cellInfo.total;
+  if (prop === 'diff') return cellInfo.diff;
+  return null;
+};
+
+/**
+ * Parses SVO (English) and SOV (Telugu) 2-cell & 3-cell Matka Arithmetic Equations:
+ * - "tuesday open plus friday close becomes 8"
+ * - "tuesday open friday close kalipithey 8 ayyindha"
+ * - "mon close + thu open = 5 or cut"
+ * - "tue open minus fri close = 3"
+ * - "tue open + fri close = sat open"
+ * - "mon open + fri close = next week mon open"
+ */
+export const parseArithmeticEquation = (rawText = '') => {
+  let s = String(rawText || '').toLowerCase().trim();
+  if (!s) return null;
+
+  // Normalize arithmetic typos & Telugu/Hindi/English operators
+  s = s
+    .replace(/\b(plsu|pluss|plus|add|added|adding|kalipithey|kalipithe|kalipite|kalipi|jod|jodne)\b/g, ' + ')
+    .replace(/\b(minsu|minus|sub|subtract|theesthe|teesthe|tisthe)\b/g, ' - ')
+    .replace(/\b(becomes|become|becme|equals|equal|ayyindha|ayyinda|ayinda|ayindha|avuthunda|avtunda|avutunda|avudhi|avtundi|osthe|vasthe|vachindha|vachinda|padindha|padinda)\b/g, ' = ')
+    .replace(/\b(opne|opn)\b/g, 'open')
+    .replace(/\b(clsoe|clse)\b/g, 'close')
+    .replace(/\b(berij|mottam|motham|totla|toal)\b/g, 'total')
+    .replace(/\b(farak|faruk|difference)\b/g, 'diff')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Must contain an arithmetic operator (+ or -)
+  const hasPlus = s.includes('+');
+  const hasMinus = /(?:^|\s)-(?:\s|$)/.test(s);
+  if (!hasPlus && !hasMinus) return null;
+
+  const op = hasMinus && !hasPlus ? '-' : '+';
+
+  // Extract all (optional week-offset) + Day + Prop terms in order
+  const dayNamesPat = Object.keys(ARITH_DAY_MAP).join('|');
+  const termRe = new RegExp(
+    `(?:\\b(next\\s*week|kindha\\s*week|kindha|down\\s*week|below|prev\\s*week|previous\\s*week|paina\\s*week|paina|above|up\\s*week)\\s+)?\\b(${dayNamesPat})\\b\\s*(?:lo|ki|ni)?\\s*\\b(open|close|total|diff)\\b`,
+    'gi'
+  );
+
+  const terms = [];
+  let m;
+  while ((m = termRe.exec(s)) !== null) {
+    const offsetRaw = (m[1] || '').toLowerCase();
+    let rowOffset = 0;
+    if (/(next|kindha|down|below)/.test(offsetRaw)) rowOffset = 1;
+    else if (/(prev|paina|above|up)/.test(offsetRaw)) rowOffset = -1;
+    const dayCol = ARITH_DAY_MAP[m[2].toLowerCase()];
+    const prop = m[3].toLowerCase();
+    terms.push({
+      dayCol,
+      prop,
+      rowOffset,
+      start: m.index,
+      end: m.index + m[0].length,
+      label: `${rowOffset === 1 ? 'NextWk ' : rowOffset === -1 ? 'PrevWk ' : ''}${ARITH_DAY_LABELS[dayCol]} ${ARITH_PROP_LABELS[prop]}`
+    });
+  }
+
+  if (terms.length < 2) return null;
+
+  const t1 = terms[0];
+  const t2 = terms[1];
+  const allowCut = /\b(or\s*cut|cut|oppo|opposite)\b/i.test(s);
+
+  // Case 1: 3-cell equation (Term1 +/- Term2 = Term3)
+  if (terms.length >= 3) {
+    const t3 = terms[2];
+    return {
+      t1,
+      t2,
+      op,
+      rhs: { kind: 'term', term: t3, allowCut },
+      label: `${t1.label} ${op} ${t2.label} = ${t3.label}${allowCut ? ' (or Cut)' : ''}`
+    };
+  }
+
+  // Case 2: 2-cell equation with target digit (Term1 +/- Term2 = Digit)
+  // Look strictly AFTER the end of Term 2 for the target single digit 0..9
+  const afterT2 = s.slice(t2.end);
+  const digitM = afterT2.match(/(?:=|is|total|digit|\+|\s)\s*(\d)\b/);
+  if (digitM) {
+    const targetDigit = parseInt(digitM[1], 10);
+    return {
+      t1,
+      t2,
+      op,
+      rhs: { kind: 'digit', digit: targetDigit, allowCut },
+      label: `${t1.label} ${op} ${t2.label} = ${targetDigit}${allowCut ? `/${cutDigit(targetDigit)}` : ''}`
+    };
+  }
+
+  // Case 3: Open-ended sum query ("tue open + fri close entha?" -> report recent values!)
+  if (/\b(entha|em|what|check|show|chudu|\?)\b/i.test(afterT2)) {
+    return {
+      t1,
+      t2,
+      op,
+      rhs: { kind: 'inspect' },
+      label: `${t1.label} ${op} ${t2.label}`
+    };
+  }
+
+  return null;
+};
+
+/**
+ * Evaluates a parsed 2-cell or 3-cell arithmetic equation across every week of the chart.
+ */
+export const evaluateArithmeticEquation = ({ grid, cols, eq, getCellInfo }) => {
+  if (!eq || !grid?.length) return [];
+  const hits = [];
+
+  for (let r = 0; r < grid.length; r++) {
+    const r1 = r + (eq.t1.rowOffset || 0);
+    const r2 = r + (eq.t2.rowOffset || 0);
+    if (eq.t1.dayCol >= cols || eq.t2.dayCol >= cols) continue;
+
+    const c1 = getCellInfo(grid, cols, r1, eq.t1.dayCol);
+    const c2 = getCellInfo(grid, cols, r2, eq.t2.dayCol);
+    if (!c1 || !c2) continue;
+
+    const v1 = getPropVal(c1, eq.t1.prop);
+    const v2 = getPropVal(c2, eq.t2.prop);
+    if (v1 === null || v2 === null) continue;
+
+    const computed = eq.op === '-' ? (v1 - v2 + 10) % 10 : (v1 + v2) % 10;
+
+    if (eq.rhs.kind === 'digit') {
+      const ok =
+        computed === eq.rhs.digit ||
+        (eq.rhs.allowCut && computed === cutDigit(eq.rhs.digit));
+      if (ok) {
+        hits.push({
+          weekRow: r,
+          nodes: [c1, c2],
+          v1,
+          v2,
+          computed,
+          proof: `${v1}${eq.op}${v2}=${computed}`
+        });
+      }
+    } else if (eq.rhs.kind === 'term') {
+      const t3 = eq.rhs.term;
+      if (t3.dayCol >= cols) continue;
+      const r3 = r + (t3.rowOffset || 0);
+      const c3 = getCellInfo(grid, cols, r3, t3.dayCol);
+      if (!c3) continue;
+      const v3 = getPropVal(c3, t3.prop);
+      const ok =
+        v3 === computed ||
+        (eq.rhs.allowCut && v3 === cutDigit(computed));
+      if (ok) {
+        hits.push({
+          weekRow: r,
+          nodes: [c1, c2, c3],
+          v1,
+          v2,
+          v3,
+          computed,
+          proof: `${v1}${eq.op}${v2}=${computed}${v3 !== computed ? `(cut ${v3})` : ''}`
+        });
+      }
+    } else if (eq.rhs.kind === 'inspect') {
+      hits.push({
+        weekRow: r,
+        nodes: [c1, c2],
+        v1,
+        v2,
+        computed,
+        proof: `${v1}${eq.op}${v2}=${computed}`
+      });
+    }
+  }
+
+  return hits;
+};
+
