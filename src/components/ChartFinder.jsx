@@ -15,9 +15,17 @@ import {
 } from '../ai/finderLlmBrain';
 import { ChartDrawOverlay, extractCellsFromDrawings } from './ChartDrawOverlay';
 import {
+  loadSavedPatterns,
+  savePatternItem,
+  deletePatternItem,
+  scanSavedPatternsRecent
+} from '../utils/savedPatternsStore';
+import { exportMarkedChartPng } from '../utils/exportMarkedChart';
+import {
   Search, Sparkles, ArrowRight, X, MessageSquare, Send, PenTool, Circle,
   Minus, ArrowUpRight, Eraser, Undo2, Redo2, Trash2, Lock, MousePointer,
-  ArrowDownToLine, ScanSearch, Maximize2, Columns, Table, Mic, MicOff, Brain, Loader2
+  ArrowDownToLine, ScanSearch, Maximize2, Columns, Table, Mic, MicOff, Brain,
+  Loader2, Star, Bell, Camera
 } from 'lucide-react';
 
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
@@ -473,6 +481,12 @@ export const ChartFinder = () => {
 
   // Stateful Multi-Turn Chat Session Memory + Messages + AI Brain & Voice State
   const [chatSession, setChatSession] = useState(null);
+  const [lastUserCommand, setLastUserCommand] = useState('');
+  const [savedPatterns, setSavedPatterns] = useState(() => loadSavedPatterns());
+  const [showSavedDrawer, setShowSavedDrawer] = useState(false);
+  const [todayTriggers, setTodayTriggers] = useState(null);
+  const [justSavedToast, setJustSavedToast] = useState(false);
+  const [exportStatus, setExportStatus] = useState('');
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [llmConfig, setLlmConfig] = useState(() => loadLlmConfig());
   const [showLlmModal, setShowLlmModal] = useState(false);
@@ -802,11 +816,18 @@ export const ChartFinder = () => {
     }
   }, [grid, calculateCandidateChances, scrollToRowIndex]);
 
-  const handleRunCommand = useCallback(async (overrideMsg) => {
+  const handleRunCommand = useCallback(async (overrideMsg, overrideChartKey = null) => {
     const text = (overrideMsg !== undefined ? overrideMsg : commandInput).trim();
     if (!text || isAiThinking) return;
 
     if (overrideMsg === undefined) setCommandInput('');
+    setLastUserCommand(text);
+
+    const effectiveChartKey = overrideChartKey && charts[overrideChartKey] ? overrideChartKey : selectedChart;
+    if (overrideChartKey && charts[overrideChartKey] && overrideChartKey !== selectedChart) {
+      setSelectedChart(overrideChartKey);
+      if (setActiveChartName) setActiveChartName(overrideChartKey);
+    }
 
     const drawnCells = extractCellsFromDrawings({
       userDrawings,
@@ -825,9 +846,9 @@ export const ChartFinder = () => {
       result = await processHybridFinderChat({
         message: text,
         charts,
-        activeChartKey: selectedChart,
+        activeChartKey: effectiveChartKey,
         drawnCells,
-        session: chatSession,
+        session: overrideChartKey ? null : chatSession,
         recentMessages: chatMessages
       });
     } finally {
@@ -1002,6 +1023,56 @@ export const ChartFinder = () => {
 
   const totalMarkedCount = botAnnotations.filter((a) => a.type === 'circle').length + userDrawings.length;
 
+  const handleSaveCurrentPattern = useCallback(() => {
+    const queryToSave = lastUserCommand || describeRecipe(chatSession?.recipe) || '';
+    if (!queryToSave) return;
+    const label = describeRecipe(chatSession?.recipe) || queryToSave;
+    const next = savePatternItem({ name: label, query: queryToSave });
+    setSavedPatterns(next);
+    setJustSavedToast(true);
+    setTimeout(() => setJustSavedToast(false), 1800);
+  }, [lastUserCommand, chatSession]);
+
+  const handleScanTodayTriggers = useCallback(() => {
+    const found = scanSavedPatternsRecent({ patterns: savedPatterns, charts, recentWeeks: 2 });
+    setTodayTriggers(found);
+  }, [savedPatterns, charts]);
+
+  const handleExportChartImage = useCallback(async () => {
+    if (!displayGrid.length) return;
+    setExportStatus('Saving...');
+    try {
+      const containerTop = containerRef.current?.scrollTop || 0;
+      const visibleFirstRow = Math.max(0, Math.floor(containerTop / Math.max(1, rowHeight)));
+      const visibleCount = Math.min(16, Math.max(10, Math.ceil((containerRef.current?.clientHeight || 620) / Math.max(1, rowHeight))));
+      const res = await exportMarkedChartPng({
+        title: displayTitle,
+        activePatternLabel: describeRecipe(chatSession?.recipe) || lastUserCommand || '',
+        displayGrid,
+        displayDates,
+        startRow: visibleFirstRow,
+        visibleCount,
+        colsInput,
+        isPanaChart,
+        hasDateCol,
+        botCircleMap,
+        botAnnotations,
+        userDrawings,
+        domHeaderOffsetPx: headerOffsetPx,
+        domRowHeight: rowHeight,
+        domDataStartPct: dataStartPct
+      });
+      setExportStatus(res.ok ? (res.mode === 'share' ? 'Shared!' : 'Saved PNG!') : 'Failed');
+    } catch (_) {
+      setExportStatus('Failed');
+    }
+    setTimeout(() => setExportStatus(''), 2200);
+  }, [
+    displayGrid, displayDates, displayTitle, chatSession, lastUserCommand, rowHeight,
+    colsInput, isPanaChart, hasDateCol, botCircleMap, botAnnotations, userDrawings,
+    headerOffsetPx, dataStartPct
+  ]);
+
   return (
     <div className="max-w-7xl mx-auto space-y-2 px-0.5 sm:px-3 pt-1 pb-0 text-slate-100 font-poppins">
       {/* TOP BAR: Market Selector + 1-Tap JODI/PANA + BIG View Mode Switcher (Split / Big Chart / Big Chat) */}
@@ -1044,8 +1115,21 @@ export const ChartFinder = () => {
             )}
           </div>
 
-          {/* Right: AI Brain Config + 3-Mode Layout Switcher (Split / Big Chart / Big Chat) */}
+          {/* Right: Saved Patterns + AI Brain + 3-Mode Layout Switcher (Split / Big Chart / Big Chat) */}
           <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+            <button
+              onClick={() => setShowSavedDrawer((v) => !v)}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black border transition cursor-pointer ${
+                showSavedDrawer
+                  ? 'bg-amber-400 text-slate-950 border-amber-300 shadow'
+                  : 'bg-slate-900 border-slate-700 text-amber-300 hover:border-amber-400/70'
+              }`}
+              title="Saved Patterns & Today Trigger Scanner"
+            >
+              <Star className="w-3.5 h-3.5" />
+              <span>Saved ({savedPatterns.length})</span>
+            </button>
+
             <button
               onClick={() => {
                 setLlmDraft(llmConfig);
@@ -1133,7 +1217,96 @@ export const ChartFinder = () => {
           </button>
         </div>
 
-        {/* LIVE ACTIVE CONVERSATION MEMORY BAR (shows what step the bot remembers!) */}
+        {/* SAVED PATTERNS + "TRIGGERED THIS WEEK (ALL MARKETS)" DRAWER */}
+        {showSavedDrawer && (
+          <div className="bg-slate-900/95 border border-amber-500/45 rounded-2xl p-2.5 space-y-2 shadow-xl">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 text-xs font-black text-amber-300 font-mono">
+                <Star className="w-3.5 h-3.5 fill-amber-300" />
+                <span>MY SAVED PATTERNS ({savedPatterns.length})</span>
+              </div>
+              <button
+                onClick={handleScanTodayTriggers}
+                className="flex items-center gap-1.5 text-[11px] font-black bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 px-3 py-1 rounded-xl shadow active:scale-95 transition cursor-pointer"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span>Scan Today (All Markets)</span>
+              </button>
+            </div>
+
+            {savedPatterns.length > 0 ? (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {savedPatterns.map((pat) => (
+                  <div
+                    key={pat.id}
+                    className="inline-flex items-center gap-1 bg-slate-950 border border-slate-700 hover:border-amber-400/70 rounded-xl pl-2.5 pr-1 py-1 text-xs font-mono"
+                  >
+                    <button
+                      onClick={() => {
+                        setShowSavedDrawer(false);
+                        handleRunCommand(pat.query);
+                      }}
+                      className="text-amber-200 hover:text-white font-bold cursor-pointer"
+                      title={`Run: ${pat.query}`}
+                    >
+                      {pat.name}
+                    </button>
+                    <button
+                      onClick={() => setSavedPatterns(deletePatternItem(pat.id))}
+                      className="text-slate-500 hover:text-rose-400 p-0.5 rounded cursor-pointer"
+                      title="Delete saved pattern"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-xs text-slate-400 font-mono">
+                No saved patterns yet — run any formula and tap ⭐ Save on the Active bar!
+              </div>
+            )}
+
+            {/* Today / This-Week Trigger Scan Results Across All Markets */}
+            {todayTriggers !== null && (
+              <div className="bg-slate-950 border border-emerald-500/35 rounded-xl p-2 space-y-1.5 max-h-40 overflow-y-auto">
+                <div className="flex items-center justify-between text-[10px] font-mono font-black text-emerald-300">
+                  <span>🔔 RECENT TRIGGERS (LATEST 2 WEEKS ACROSS ALL MARKETS): {todayTriggers.length}</span>
+                  <button onClick={() => setTodayTriggers(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                </div>
+                {todayTriggers.length === 0 ? (
+                  <div className="text-[11px] text-slate-400 font-mono">
+                    None of your saved patterns triggered in the latest 2 weeks right now.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {todayTriggers.slice(0, 14).map((tr) => (
+                      <button
+                        key={tr.id}
+                        onClick={() => {
+                          setShowSavedDrawer(false);
+                          if (viewMode === 'chat') setViewMode('split');
+                          handleRunCommand(tr.query, tr.chartKey);
+                        }}
+                        className={`text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg border cursor-pointer transition flex items-center gap-1.5 ${
+                          tr.isCurrentWeek
+                            ? 'bg-emerald-950/90 border-emerald-400/70 text-emerald-200 hover:bg-emerald-900'
+                            : 'bg-slate-900 border-slate-700 text-sky-200 hover:border-sky-400'
+                        }`}
+                      >
+                        <span className="font-black text-amber-300">{tr.chartKey}</span>
+                        <span>• {tr.patternName}</span>
+                        <span className="text-[10px] text-slate-300">(R#{tr.rowNum}: {tr.vals})</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* LIVE ACTIVE CONVERSATION MEMORY BAR (shows what step the bot remembers + 1-Tap Save!) */}
         {chatSession && chatSession.chains?.length > 0 && (
           <div className="flex items-center justify-between gap-2 bg-cyan-950/50 border border-cyan-500/40 rounded-xl px-3 py-1.5 text-xs font-mono">
             <div className="truncate text-cyan-200">
@@ -1141,12 +1314,22 @@ export const ChartFinder = () => {
               <span className="font-bold text-white">{describeRecipe(chatSession.recipe) || chatSession.chartKey}</span>{' '}
               <span className="text-cyan-300">({chatSession.chains.length})</span>
             </div>
-            <button
-              onClick={() => handleRunCommand('remove all')}
-              className="text-[11px] font-black text-rose-300 hover:text-rose-200 bg-rose-950/70 border border-rose-700/60 px-2 py-0.5 rounded-lg shrink-0 cursor-pointer"
-            >
-              Remove ✕
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={handleSaveCurrentPattern}
+                className="inline-flex items-center gap-1 text-[11px] font-black text-amber-200 hover:text-slate-950 bg-amber-500/20 hover:bg-amber-400 border border-amber-400/60 px-2 py-0.5 rounded-lg cursor-pointer transition"
+                title="Save this pattern to My Patterns"
+              >
+                <Star className="w-3 h-3" />
+                <span>{justSavedToast ? 'Saved ✓' : 'Save'}</span>
+              </button>
+              <button
+                onClick={() => handleRunCommand('remove all')}
+                className="text-[11px] font-black text-rose-300 hover:text-rose-200 bg-rose-950/70 border border-rose-700/60 px-2 py-0.5 rounded-lg cursor-pointer"
+              >
+                Remove ✕
+              </button>
+            </div>
           </div>
         )}
 
@@ -1411,6 +1594,15 @@ export const ChartFinder = () => {
                   </button>
                 ))}
               </div>
+
+              <button
+                onClick={handleExportChartImage}
+                className="flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 text-emerald-200 border border-emerald-600/70 cursor-pointer"
+                title="Save or Share marked chart image (WhatsApp / Telegram)"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{exportStatus || 'Share'}</span>
+              </button>
 
               <button
                 onClick={() => grid.length > 0 && scrollToRowIndex(grid.length - 1)}

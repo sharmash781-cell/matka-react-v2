@@ -14,7 +14,7 @@ const TAB_LABELS = {
   'chart-finder': 'Find'
 };
 
-export const Navbar = ({ onOpenDeviceAdmin, onOpenWhatsNew }) => {
+export const Navbar = ({ onOpenDeviceAdmin, onOpenWhatsNew, onOpenLiveSync }) => {
   const { setShowAdminModal, activeChartName, activeChart } = useChart();
   const { activeTab, setActiveTab, goBack, canGoBack } = useActiveTab();
   const logoTapsRef = useRef([]);
@@ -67,6 +67,17 @@ export const Navbar = ({ onOpenDeviceAdmin, onOpenWhatsNew }) => {
             >
               <Sparkles className="w-2.5 h-2.5 text-amber-300" />
               <span>v{JWALA_APP_VERSION}</span>
+            </button>
+          )}
+          {onOpenLiveSync && (
+            <button
+              type="button"
+              onClick={onOpenLiveSync}
+              className="inline-flex items-center gap-1 text-[10px] font-mono font-black px-2 py-0.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-400/45 cursor-pointer active:scale-95 transition"
+              title="Check Today's Live Open/Close Sync Status"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span>Live</span>
             </button>
           )}
         </div>

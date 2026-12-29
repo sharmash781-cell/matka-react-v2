@@ -1,16 +1,12 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { ChartProvider, useActiveTab } from './context/ChartContext';
 import { Navbar } from './components/Navbar';
-import { ChartEditor } from './components/ChartEditor';
-import { ChartStore } from './components/ChartStore';
-import { AILearningEngine } from './components/AILearningEngine';
-import { PredictorEngine } from './components/PredictorEngine';
-import { ChartFinder } from './components/ChartFinder';
 import { AdminModal } from './components/AdminModal';
 import { JwalaDeviceAdminModal } from './components/JwalaDeviceAdminModal';
 import { JwalaBlockedScreen } from './components/JwalaBlockedScreen';
 import { JwalaLaunchIntro } from './components/JwalaLaunchIntro';
 import { JwalaMpinScreen } from './components/JwalaMpinScreen';
+import { LiveSyncModal } from './components/LiveSyncModal';
 import {
   getOrCreateDeviceId,
   getCachedBlockedState,
@@ -25,12 +21,29 @@ import { JWALA_APP_VERSION } from './config/supabaseConfig';
 import { CURRENT_RELEASE } from './config/releaseNotes';
 import { Table, Archive, Brain, Zap, Search, AlertTriangle, RefreshCw, Download, X, Sparkles, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
 
-// Memoized heavy tab screens so tab switching triggers zero unnecessary re-renders
-const MemoChartEditor = React.memo(ChartEditor);
-const MemoChartStore = React.memo(ChartStore);
-const MemoAILearningEngine = React.memo(AILearningEngine);
-const MemoPredictorEngine = React.memo(PredictorEngine);
-const MemoChartFinder = React.memo(ChartFinder);
+// Code-split heavy tab screens with React.lazy + memo for super-fast mobile startup!
+const MemoChartEditor = React.memo(
+  React.lazy(() => import('./components/ChartEditor').then((m) => ({ default: m.ChartEditor })))
+);
+const MemoChartStore = React.memo(
+  React.lazy(() => import('./components/ChartStore').then((m) => ({ default: m.ChartStore })))
+);
+const MemoAILearningEngine = React.memo(
+  React.lazy(() => import('./components/AILearningEngine').then((m) => ({ default: m.AILearningEngine })))
+);
+const MemoPredictorEngine = React.memo(
+  React.lazy(() => import('./components/PredictorEngine').then((m) => ({ default: m.PredictorEngine })))
+);
+const MemoChartFinder = React.memo(
+  React.lazy(() => import('./components/ChartFinder').then((m) => ({ default: m.ChartFinder })))
+);
+
+const TabLoadingFallback = () => (
+  <div className="flex flex-col items-center justify-center py-20 gap-3 text-sky-300 font-mono text-xs">
+    <RefreshCw className="w-6 h-6 animate-spin text-sky-400" />
+    <span>Loading Jwala Studio...</span>
+  </div>
+);
 
 function normalizeTabId(tab) {
   if (!tab || tab === 'editor') return 'editor';
@@ -157,31 +170,33 @@ const MainContent = React.memo(() => {
 
   return (
     <main className="pb-24 min-h-[85vh]">
-      {(visitedTabs.editor || isEditor) && (
-        <div className={isEditor ? 'block' : 'hidden'}>
-          <MemoChartEditor />
-        </div>
-      )}
-      {(visitedTabs.store || isStore) && (
-        <div className={isStore ? 'block p-2 sm:p-4' : 'hidden'}>
-          <MemoChartStore />
-        </div>
-      )}
-      {(visitedTabs.ai || isAI) && (
-        <div className={isAI ? 'block p-2 sm:p-4' : 'hidden'}>
-          <MemoAILearningEngine />
-        </div>
-      )}
-      {(visitedTabs.predict || isPredict) && (
-        <div className={isPredict ? 'block p-2 sm:p-4' : 'hidden'}>
-          <MemoPredictorEngine isActive={isPredict} />
-        </div>
-      )}
-      {(visitedTabs.finder || isFinder) && (
-        <div className={isFinder ? 'block p-2 sm:p-4' : 'hidden'}>
-          <MemoChartFinder />
-        </div>
-      )}
+      <Suspense fallback={<TabLoadingFallback />}>
+        {(visitedTabs.editor || isEditor) && (
+          <div className={isEditor ? 'block' : 'hidden'}>
+            <MemoChartEditor />
+          </div>
+        )}
+        {(visitedTabs.store || isStore) && (
+          <div className={isStore ? 'block p-2 sm:p-4' : 'hidden'}>
+            <MemoChartStore />
+          </div>
+        )}
+        {(visitedTabs.ai || isAI) && (
+          <div className={isAI ? 'block p-2 sm:p-4' : 'hidden'}>
+            <MemoAILearningEngine />
+          </div>
+        )}
+        {(visitedTabs.predict || isPredict) && (
+          <div className={isPredict ? 'block p-2 sm:p-4' : 'hidden'}>
+            <MemoPredictorEngine isActive={isPredict} />
+          </div>
+        )}
+        {(visitedTabs.finder || isFinder) && (
+          <div className={isFinder ? 'block p-2 sm:p-4' : 'hidden'}>
+            <MemoChartFinder />
+          </div>
+        )}
+      </Suspense>
     </main>
   );
 });
@@ -425,6 +440,7 @@ export function App() {
   const [updateInfo, setUpdateInfo] = useState(null);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [whatsNewJustUpdated, setWhatsNewJustUpdated] = useState(false);
+  const [showLiveSync, setShowLiveSync] = useState(false);
 
   // Auto-open "What's New" popup ONCE after unlocking on a newly updated version
   useEffect(() => {
@@ -538,11 +554,13 @@ export function App() {
                   setWhatsNewJustUpdated(false);
                   setShowWhatsNew(true);
                 }}
+                onOpenLiveSync={() => setShowLiveSync(true)}
               />
               <UpdateBanner updateInfo={updateInfo} onDismiss={() => setUpdateInfo(null)} />
               <MainContent />
               <BottomNav />
               <AdminModal />
+              <LiveSyncModal isOpen={showLiveSync} onClose={() => setShowLiveSync(false)} />
               <WhatsNewModal
                 isOpen={showWhatsNew}
                 justUpdated={whatsNewJustUpdated}
