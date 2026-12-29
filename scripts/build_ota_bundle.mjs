@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Smart Find Studio v2.5.7: Big Bold DPBoss Chart Format (with Date + Golden Headers + Tall Viewport), Big 14px-15px Chat View, Split / Big Chart / Big Chat Modes, and Auto-Aligned Draw/Erase Overlay',
+    notes: 'Smart Find Studio v2.5.8: Exact Fit-to-Screen DPBoss Pana/Jodi Chart (All Days Fit Mobile Width, Zero Horizontal Scroll) + Full-Height Mobile Viewport Filling Bottom Space for Extra Rows',
     builtAt: new Date().toISOString()
   };
 

@@ -94,25 +94,25 @@ const FinderChartTable = React.memo(({
     return null;
   }, [activeFamilies]);
 
-  // Big, super-readable font sizes for both Mobile & Desktop
+  // Match exact ChartEditor DPBoss fit-to-screen sizes (M = exact ChartEditor match, S = more rows, L = larger)
   const jodiFontClass = isPanaChart
     ? density === 'large'
-      ? 'text-[19px] sm:text-[27px]'
+      ? 'text-[15.5px] sm:text-[26px]'
       : density === 'compact'
-      ? 'text-[14px] sm:text-[20px]'
-      : 'text-[16px] sm:text-[24px]'
+      ? 'text-[12px] sm:text-[19px]'
+      : '' // uses exact .pana-jodi-input CSS (13.5px mobile / 22px desktop)
     : density === 'large'
-    ? 'text-[24px] sm:text-[32px]'
+    ? 'text-[22px] sm:text-[30px]'
     : density === 'compact'
-    ? 'text-[18px] sm:text-[23px]'
-    : 'text-[21px] sm:text-[28px]';
+    ? 'text-[16px] sm:text-[22px]'
+    : 'text-[19px] sm:text-[26px]';
 
   const panaFontClass =
     density === 'large'
-      ? 'text-[12px] sm:text-[15px]'
+      ? 'text-[10.5px] sm:text-[14.5px]'
       : density === 'compact'
-      ? 'text-[9.5px] sm:text-[12px]'
-      : 'text-[10.5px] sm:text-[13.5px]';
+      ? 'text-[8.5px] sm:text-[11.5px]'
+      : ''; // uses exact .pana-side-digits CSS (9.5px mobile / 13px desktop)
 
   const totalColSpan = colsInput + 1 + (hasDateCol ? 1 : 0);
 
@@ -130,20 +130,20 @@ const FinderChartTable = React.memo(({
         </span>
       </div>
 
-      <table className={isPanaChart ? 'pana-chart-table w-full' : 'w-full table-fixed white-chart-table border-collapse'}>
+      <table className={isPanaChart ? 'pana-chart-table' : 'w-full table-fixed white-chart-table border-collapse'}>
         <thead ref={theadRef} className="sticky top-0 z-20 shadow-md">
           <tr className={`bg-[#fbbf24] text-slate-950 border-b-2 ${isPanaChart ? 'border-[#475569]' : 'border-slate-900'}`}>
             <th
               className={
                 isPanaChart
-                  ? 'pana-col-num bg-[#f59e0b] text-slate-950 text-[10px] sm:text-xs font-black'
-                  : 'w-9 sm:w-12 py-2 text-center font-black text-slate-950 text-xs sm:text-sm border border-slate-900 bg-[#f59e0b]'
+                  ? 'pana-col-num bg-[#f59e0b] text-slate-950 text-[9px] sm:text-xs font-black'
+                  : 'w-9 sm:w-12 py-1.5 text-center font-black text-slate-950 text-[10px] sm:text-sm border border-slate-900 bg-[#f59e0b]'
               }
             >
               #
             </th>
             {hasDateCol && (
-              <th className="pana-col-date bg-[#fbbf24] text-slate-950 text-[10px] sm:text-xs font-black">
+              <th className="pana-col-date bg-[#fbbf24] text-slate-950 text-[9px] sm:text-xs font-black">
                 Date
               </th>
             )}
@@ -153,8 +153,8 @@ const FinderChartTable = React.memo(({
                 ref={cIdx === 0 ? firstDayThRef : undefined}
                 className={
                   isPanaChart
-                    ? 'pana-day-th bg-[#fbbf24] text-slate-950 text-xs sm:text-base font-black py-2'
-                    : 'py-2 text-center font-black text-slate-950 text-sm sm:text-base border border-slate-900 bg-[#fbbf24]'
+                    ? 'pana-day-th bg-[#fbbf24] text-slate-950'
+                    : 'py-1.5 text-center font-black text-slate-950 text-xs sm:text-base border border-slate-900 bg-[#fbbf24]'
                 }
               >
                 {COL_HEADERS[cIdx] || `C${cIdx + 1}`}
@@ -306,34 +306,40 @@ const FinderChartTable = React.memo(({
                         <div
                           style={{
                             borderColor: circleColor,
-                            boxShadow: `0 0 8px ${circleColor}aa`
+                            boxShadow: `0 0 6px ${circleColor}aa`
                           }}
-                          className={`pointer-events-none absolute z-20 border-[3px] ${
+                          className={`pointer-events-none absolute z-20 border-2 sm:border-[3px] ${
                             botCircle.targetPart === 'openPana' && isPanaChart
-                              ? 'inset-y-0.5 left-0.5 w-[31%] rounded-lg bg-red-500/12'
+                              ? 'inset-y-0.5 left-0 w-[30%] rounded-md bg-red-500/12'
                               : botCircle.targetPart === 'closePana' && isPanaChart
-                              ? 'inset-y-0.5 right-0.5 w-[31%] rounded-lg bg-purple-500/12'
-                              : 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 sm:w-12 sm:h-12 rounded-full'
+                              ? 'inset-y-0.5 right-0 w-[30%] rounded-md bg-purple-500/12'
+                              : 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 sm:w-11 sm:h-11 rounded-full'
                           }`}
                         />
                       )}
 
                       {matchItem && matchItem.isProjectionCell ? (
                         <div className="flex flex-col items-center justify-center p-0.5 leading-none">
-                          <span className="text-xs font-black font-mono tracking-tight text-pink-700 bg-pink-100 px-1.5 py-0.5 rounded border border-pink-500 shadow-sm">
+                          <span className="text-[10px] sm:text-xs font-black font-mono tracking-tight text-pink-700 bg-pink-100 px-1 py-0.5 rounded border border-pink-500 shadow-sm">
                             {matchItem.val}
                           </span>
                         </div>
                       ) : isPanaChart ? (
-                        <div className="flex items-center justify-between px-1 sm:px-2 h-full leading-none">
-                          <div className={`flex flex-col items-center justify-center font-extrabold italic leading-[1.12] w-[26%] ${panaFontClass} ${numColorClass}`}>
-                            {openPana ? openPana.split('').map((d, di) => <span key={di}>{d}</span>) : <span className="opacity-35">-</span>}
+                        <div className="pana-cell-inner">
+                          <div className="pana-side-col">
+                            <div className={`pana-side-digits ${panaFontClass} ${numColorClass}`}>
+                              {openPana ? openPana.split('').map((d, di) => <span key={di}>{d}</span>) : <span className="opacity-25">-</span>}
+                            </div>
                           </div>
-                          <span className={`${jodiFontClass} font-black italic tracking-tight ${numColorClass}`}>
-                            {val || ''}
-                          </span>
-                          <div className={`flex flex-col items-center justify-center font-extrabold italic leading-[1.12] w-[26%] ${panaFontClass} ${numColorClass}`}>
-                            {closePana ? closePana.split('').map((d, di) => <span key={di}>{d}</span>) : <span className="opacity-35">-</span>}
+                          <div className="pana-jodi-wrap">
+                            <span className={`pana-jodi-input ${jodiFontClass} ${numColorClass}`}>
+                              {val || ''}
+                            </span>
+                          </div>
+                          <div className="pana-side-col">
+                            <div className={`pana-side-digits ${panaFontClass} ${numColorClass}`}>
+                              {closePana ? closePana.split('').map((d, di) => <span key={di}>{d}</span>) : <span className="opacity-25">-</span>}
+                            </div>
                           </div>
                         </div>
                       ) : (
@@ -468,25 +474,18 @@ export const ChartFinder = () => {
   const hasDateCol = isPanaChart && dates.length > 0;
   const displayTitle = getChartDisplayName(selectedChart, activeChartObj);
 
-  // Generous row heights so numbers look BIG and crystal clear on both phone & desktop!
+  // Exact ChartEditor DPBoss row heights (fits 12-14 crisp rows on mobile, zero wasted space!)
   const rowHeight = useMemo(() => {
     if (isPanaChart) {
-      if (isMobile) return density === 'compact' ? 54 : density === 'large' ? 76 : 64;
-      return density === 'compact' ? 62 : density === 'large' ? 92 : 76;
+      if (isMobile) return density === 'compact' ? 46 : density === 'large' ? 62 : 52;
+      return density === 'compact' ? 60 : density === 'large' ? 88 : 74;
     }
-    if (isMobile) return density === 'compact' ? 40 : density === 'large' ? 56 : 48;
-    return density === 'compact' ? 42 : density === 'large' ? 62 : 52;
+    if (isMobile) return density === 'compact' ? 36 : density === 'large' ? 52 : 44;
+    return density === 'compact' ? 40 : density === 'large' ? 58 : 48;
   }, [isPanaChart, isMobile, density]);
 
-  // Ensure Pana chart never gets crushed horizontally on narrow phones
-  const chartMinWidthClass = useMemo(() => {
-    if (isPanaChart) {
-      if (colsInput >= 7) return 'min-w-[660px] sm:min-w-full';
-      if (colsInput >= 6) return 'min-w-[580px] sm:min-w-full';
-      return 'min-w-[500px] sm:min-w-full';
-    }
-    return colsInput >= 7 ? 'min-w-[380px] sm:min-w-full' : 'min-w-full';
-  }, [isPanaChart, colsInput]);
+  // Fit 100% to phone & desktop screen width (zero horizontal scrolling, identical to ChartEditor!)
+  const chartMinWidthClass = 'w-full';
 
   // Dynamically measure exact pixel offset from top of wrapper to Row 0, and exact % where Day 0 starts
   useEffect(() => {
@@ -867,7 +866,7 @@ export const ChartFinder = () => {
   const totalMarkedCount = botAnnotations.filter((a) => a.type === 'circle').length + userDrawings.length;
 
   return (
-    <div className="max-w-7xl mx-auto space-y-2.5 px-1 sm:px-3 pt-1.5 pb-6 text-slate-100 font-poppins">
+    <div className="max-w-7xl mx-auto space-y-2 px-0.5 sm:px-3 pt-1 pb-0 text-slate-100 font-poppins">
       {/* TOP BAR: Market Selector + 1-Tap JODI/PANA + BIG View Mode Switcher (Split / Big Chart / Big Chat) */}
       <div className="bg-slate-950/95 border border-sky-500/40 rounded-2xl p-2.5 sm:p-3.5 shadow-2xl space-y-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1143,7 +1142,7 @@ export const ChartFinder = () => {
 
       {/* BIG LOCKED DPBOSS CHART + ZERO-LAG DRAWING STUDIO (Hidden only in Full Chat mode) */}
       {viewMode !== 'chat' && (
-        <div className="bg-slate-950 sm:p-2 p-1 rounded-none sm:rounded-2xl -mx-1 sm:mx-0 shadow-2xl space-y-2 border-y sm:border border-slate-800 relative">
+        <div className="bg-slate-950 sm:p-2 p-0.5 rounded-none sm:rounded-2xl -mx-0.5 sm:mx-0 shadow-2xl space-y-1.5 border-y sm:border border-slate-800 relative">
           {/* DRAW, ERASE, UNDO/REDO, ZOOM & SCAN DRAWN TOOLBAR */}
           <div className="flex items-center justify-between gap-1.5 px-1.5 py-1.5 bg-slate-900/95 border border-slate-800 rounded-xl flex-wrap">
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -1265,13 +1264,15 @@ export const ChartFinder = () => {
             </div>
           </div>
 
-          {/* BIG TALL SCROLLABLE DPBOSS CHART */}
+          {/* FIT-TO-SCREEN FULL-HEIGHT DPBOSS CHART (Covers full mobile height right down to bottom nav!) */}
           <div
             ref={containerRef}
             onScroll={handleScroll}
-            className={`smooth-scroll-container overflow-y-auto overflow-x-auto ${
-              viewMode === 'chart' ? 'h-[78vh] sm:h-[82vh]' : 'h-[66vh] sm:h-[74vh]'
-            } border border-slate-700 rounded-xl ${isPanaChart ? 'bg-[#ffe4c4]' : 'bg-[#fef3c7]'} relative`}
+            className={`smooth-scroll-container overflow-y-auto overflow-x-clip ${
+              viewMode === 'chart'
+                ? 'h-[calc(100dvh-132px)] sm:h-[calc(100dvh-165px)]'
+                : 'h-[calc(100dvh-168px)] sm:h-[74vh]'
+            } border-y sm:border border-slate-700 rounded-none sm:rounded-xl ${isPanaChart ? 'bg-[#ffe4c4]' : 'bg-[#fef3c7]'} relative`}
           >
             <div ref={tableWrapRef} className={`${chartMinWidthClass} relative`}>
               <ChartDrawOverlay
