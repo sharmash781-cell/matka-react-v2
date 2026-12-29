@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Smart Find Studio v2.5.6: Unified Sleek UI (Chart Selector + 1-Tap JODI/PANA Switch + Tenglish Chat), 60fps Zero-Lag Pen/Circle/Line/Arrow/Eraser + Undo/Redo, Clickable Jump Chips, and Scan Drawn Cells',
+    notes: 'Smart Find Studio v2.5.7: Big Bold DPBoss Chart Format (with Date + Golden Headers + Tall Viewport), Big 14px-15px Chat View, Split / Big Chart / Big Chat Modes, and Auto-Aligned Draw/Erase Overlay',
     builtAt: new Date().toISOString()
   };
 

@@ -80,6 +80,7 @@ export const ChartDrawOverlay = React.memo(({
   rowHeight = 38,
   colsInput = 7,
   totalRows = 0,
+  numColPct = 8,
   onCommitStroke,
   onEraseHits
 }) => {
@@ -110,13 +111,11 @@ export const ChartDrawOverlay = React.memo(({
 
   const colorMarkerId = (hex = '#ef4444') => `jwala-arrow-${hex.replace('#', '')}`;
 
-  const numColPct = 8;
-
   const getColCenterPct = useCallback((cIdx) => {
     const dataSpan = 100 - numColPct;
     const colW = dataSpan / Math.max(1, colsInput);
     return numColPct + (cIdx + 0.5) * colW;
-  }, [colsInput]);
+  }, [colsInput, numColPct]);
 
   const getPt = useCallback((e) => {
     const wrap = wrapRef.current;
