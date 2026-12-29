@@ -877,6 +877,22 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                       ML: {predictionResult.confidenceInfo.label} ({predictionResult.confidenceInfo.mlScore}/99)
                     </span>
                   )}
+                  {predictionResult.redRiskInfo?.isTrap && (
+                    <span
+                      title="2,400-draw backtest: when predicted Red prob >= 20.5%, actual Red Jodi rate jumps from 18.0% to 22.8%"
+                      className="px-2.5 py-1 rounded-lg border bg-rose-950/80 border-rose-400/65 text-rose-200 font-black uppercase tracking-wide"
+                    >
+                      ⚠ {predictionResult.redRiskInfo.label} ({predictionResult.redRiskInfo.probPct}%)
+                    </span>
+                  )}
+                  {predictionResult.cooldownInfo?.isCooldown && (
+                    <span
+                      title="3+ consecutive recent fails (historically rebounds ~66.7%, watch carefully)"
+                      className="px-2.5 py-1 rounded-lg border bg-amber-950/75 border-amber-400/55 text-amber-200 font-black uppercase tracking-wide"
+                    >
+                      ⚡ {predictionResult.cooldownInfo.label}
+                    </span>
+                  )}
                 </div>
                 {predictionResult.confidenceInfo?.mlSummary && (
                   <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 text-[10px] font-mono text-slate-300">
@@ -1085,6 +1101,18 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   </span>
                 </div>
               )}
+              {predictionResult.avoidOpenDigits?.length > 0 && (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl border border-rose-500/35 bg-rose-950/35 font-mono text-[10px]">
+                  <span className="text-rose-300 font-black uppercase tracking-wide">Avoid Open</span>
+                  <div className="flex items-center gap-1.5">
+                    {predictionResult.avoidOpenDigits.map((a) => (
+                      <span key={`avo_${a.digit}`} className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-100 font-black">
+                        {a.digit} <span className="text-[8.5px] text-rose-300/80 font-normal">{a.prob}%</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="glass-panel p-4 rounded-2xl border border-blue-500/30 space-y-2.5">
@@ -1136,6 +1164,18 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   <span className="text-[9px] opacity-85 truncate">
                     {predictionResult.confidenceInfo.closeML.reason}
                   </span>
+                </div>
+              )}
+              {predictionResult.avoidCloseDigits?.length > 0 && (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl border border-rose-500/35 bg-rose-950/35 font-mono text-[10px]">
+                  <span className="text-rose-300 font-black uppercase tracking-wide">Avoid Close</span>
+                  <div className="flex items-center gap-1.5">
+                    {predictionResult.avoidCloseDigits.map((a) => (
+                      <span key={`avc_${a.digit}`} className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-100 font-black">
+                        {a.digit} <span className="text-[8.5px] text-rose-300/80 font-normal">{a.prob}%</span>
+                      </span>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

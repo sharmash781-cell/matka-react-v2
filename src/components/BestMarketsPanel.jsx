@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useChart, sortChartsByMarketTime, getChartDisplayName } from '../context/ChartContext';
 import {
   computePositionStrictJodiPrediction,
+  computePositionStrictJodiBatch,
   cutDigit,
   isRedJodi
 } from '../ai/jodiPositionEngine';
@@ -14,7 +15,11 @@ import {
   Eye,
   CheckCircle2,
   XCircle,
-  Clock
+  Clock,
+  Trophy,
+  History,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'C8'];
@@ -173,7 +178,12 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
   const [isScanning, setIsScanning] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [scanTick, setScanTick] = useState(0);
+  const [historyDays, setHistoryDays] = useState([]);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [historyLoadedKey, setHistoryLoadedKey] = useState('');
+  const [expandedDayIso, setExpandedDayIso] = useState(null);
   const runIdRef = useRef(0);
+  const historyRunIdRef = useRef(0);
 
   const jodiKeys = useMemo(() => {
     const allSorted = sortChartsByMarketTime(Object.keys(charts || {}));
@@ -250,6 +260,10 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
             dayPct: ci.dayPct,
             openML: ci.openML || null,
             closeML: ci.closeML || null,
+            avoidOpen: (pred.avoidOpenDigits || []).map((x) => x.digit).join(' '),
+            avoidClose: (pred.avoidCloseDigits || []).map((x) => x.digit).join(' '),
+            redRiskInfo: pred.redRiskInfo || null,
+            cooldownInfo: pred.cooldownInfo || null,
             topOpens: (pred.topOpens || []).map((x) => x.digit).join(' '),
             topCloses: (pred.topCloses || []).map((x) => x.digit).join(' '),
             top3Jodis: (pred.top3 || []).map((x) => x.jodi).join(' · ')
@@ -372,6 +386,169 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
   }, [upcomingResults, filterGrade]);
 
   const isResultsView = filterGrade === 'RESULTS';
+  const isHistoryView = filterGrade === 'HISTORY';
+
+  // Compute last 30 calendar days of #1 Best Market & Daily Rankings lazily when History tab is opened
+  const historyFingerprint = useMemo(
+    () => `${todayInfo.iso}|${jodiKeys.length}|${scanTick}|${jodiKeys.map((k) => `${k}:${charts[k]?.data?.length || 0}:${charts[k]?.updatedAt || 0}`).join(',')}`,
+    [todayInfo.iso, jodiKeys, charts, scanTick]
+  );
+
+  useEffect(() => {
+    if (!isHistoryView) return;
+    if (historyLoadedKey === historyFingerprint && historyDays.length > 0) return;
+    const myHistRun = ++historyRunIdRef.current;
+    setIsHistoryLoading(true);
+
+    const raf = requestAnimationFrame(() => {
+      if (historyRunIdRef.current !== myHistRun) return;
+      const istNow = new Date(Date.now() + 5.5 * 3600 * 1000);
+      const todayCol = (istNow.getUTCDay() + 6) % 7; // 0=Mon..6=Sun
+      const week0MonMs = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate() - todayCol);
+      const byDate = new Map();
+
+      let kIdx = 0;
+      const runHistChunk = () => {
+        if (historyRunIdRef.current !== myHistRun) return;
+        const end = Math.min(jodiKeys.length, kIdx + 3);
+        for (; kIdx < end; kIdx++) {
+          const key = jodiKeys[kIdx];
+          const ch = charts[key];
+          if (!ch || !Array.isArray(ch.data) || /PANEL/i.test(key)) continue;
+          const grid = ch.data;
+          const cols = ch.cols || (grid[0]?.length || 7);
+
+          let lastR = -1, lastC = -1;
+          for (let r = grid.length - 1; r >= 0 && lastR === -1; r--) {
+            const row = grid[r];
+            if (!Array.isArray(row)) continue;
+            for (let c = Math.min(cols, row.length) - 1; c >= 0; c--) {
+              const v = (row[c]?.val || '').toString().trim();
+              if (/^\d{1,2}$/.test(v)) { lastR = r; lastC = c; break; }
+            }
+          }
+          if (lastR === -1) continue;
+
+          // Align last row to week 0 (this week) or week -1 (last week) based on weekday position vs todayCol
+          const updatedMs = ch.updatedAt ? (typeof ch.updatedAt === 'number' ? ch.updatedAt : Date.parse(ch.updatedAt)) : NaN;
+          const ageDays = Number.isFinite(updatedMs) ? (Date.now() - updatedMs) / (24 * 3600 * 1000) : 0;
+          const lastRowWeekOff = lastC <= todayCol && ageDays < 5 ? 0 : -1;
+
+          const cells = [];
+          const minRow = Math.max(0, lastR - 7);
+          for (let r = minRow; r <= lastR; r++) {
+            const row = grid[r];
+            if (!Array.isArray(row)) continue;
+            const wkDiff = (r - lastR) + lastRowWeekOff;
+            for (let c = 0; c < Math.min(cols, row.length); c++) {
+              const v = (row[c]?.val || '').toString().trim();
+              if (/^\d{2}$/.test(v)) {
+                const dtMs = week0MonMs + (wkDiff * 7 + c) * 86400000;
+                const dObj = new Date(dtMs);
+                const iso = dObj.toISOString().slice(0, 10);
+                if (iso > todayInfo.iso) continue;
+                const label = `${DAY_NAMES[(dObj.getUTCDay() + 6) % 7]} ${String(dObj.getUTCDate()).padStart(2, '0')} ${MONTHS_SHORT[dObj.getUTCMonth()]}`;
+                cells.push({ r, c, o: parseInt(v[0], 10), cl: parseInt(v[1], 10), val: v, iso, label });
+              }
+            }
+          }
+          if (cells.length === 0) continue;
+
+          try {
+            const batchMap = computePositionStrictJodiBatch({
+              grid,
+              cols,
+              chartName: key,
+              targetCells: cells
+            });
+            for (const cell of cells) {
+              const res = batchMap.get(`${cell.r}_${cell.c}`);
+              if (!res || res.empty || !res.confidenceInfo) continue;
+              const ci = res.confidenceInfo;
+              const oEval = evalSide2Fam(res.topOpens || [], cell.o);
+              const cEval = evalSide2Fam(res.topCloses || [], cell.cl);
+              const dayPass = oEval.pass || cEval.pass;
+              const dayBoth = oEval.pass && cEval.pass;
+              if (!byDate.has(cell.iso)) byDate.set(cell.iso, { iso: cell.iso, label: cell.label, items: [] });
+              byDate.get(cell.iso).items.push({
+                key,
+                displayName: getChartDisplayName(key, ch),
+                actualJodi: cell.val,
+                isRed: isRedJodi(cell.val),
+                topOpens: (res.topOpens || []).map((x) => x.digit).join(' '),
+                topCloses: (res.topCloses || []).map((x) => x.digit).join(' '),
+                avoidOpen: (res.avoidOpenDigits || []).map((x) => x.digit).join(' '),
+                avoidClose: (res.avoidCloseDigits || []).map((x) => x.digit).join(' '),
+                redRiskInfo: res.redRiskInfo || null,
+                mlZ: ci.mlZ,
+                mlScore: ci.mlScore,
+                mlGrade: ci.mlGrade,
+                mlStrong: ci.mlStrong,
+                mlLabel: ci.label,
+                oEval,
+                cEval,
+                dayPass,
+                dayBoth
+              });
+            }
+          } catch (err) {
+            console.error(`BestMarkets history error for ${key}:`, err);
+          }
+        }
+
+        if (kIdx < jodiKeys.length) {
+          requestAnimationFrame(runHistChunk);
+        } else {
+          const daysList = Array.from(byDate.values())
+            .filter((d) => d.items.length >= 3)
+            .sort((a, b) => b.iso.localeCompare(a.iso))
+            .slice(0, 30)
+            .map((d) => {
+              const ranked = [...d.items].sort((a, b) => b.mlZ - a.mlZ);
+              const pass = ranked.filter((x) => x.dayPass).length;
+              const top3 = ranked.slice(0, 3);
+              const top3Pass = top3.filter((x) => x.dayPass).length;
+              return {
+                iso: d.iso,
+                label: d.label,
+                total: ranked.length,
+                pass,
+                fail: ranked.length - pass,
+                pct: Math.round((100 * pass) / ranked.length),
+                top1: ranked[0],
+                top3Pass,
+                top3Total: top3.length,
+                ranked
+              };
+            });
+          setHistoryDays(daysList);
+          setHistoryLoadedKey(historyFingerprint);
+          setIsHistoryLoading(false);
+        }
+      };
+
+      runHistChunk();
+    });
+
+    return () => cancelAnimationFrame(raf);
+  }, [isHistoryView, historyFingerprint, historyLoadedKey, historyDays.length, jodiKeys, charts, todayInfo.iso]);
+
+  const historySummary = useMemo(() => {
+    let days = historyDays.length;
+    let top1Pass = 0, top3Pass = 0, top3Total = 0, allPass = 0, allTotal = 0;
+    for (const d of historyDays) {
+      if (d.top1?.dayPass) top1Pass++;
+      top3Pass += d.top3Pass;
+      top3Total += d.top3Total;
+      allPass += d.pass;
+      allTotal += d.total;
+    }
+    const top1Pct = days > 0 ? parseFloat(((100 * top1Pass) / days).toFixed(1)) : 0;
+    const top3Pct = top3Total > 0 ? parseFloat(((100 * top3Pass) / top3Total).toFixed(1)) : 0;
+    const allPct = allTotal > 0 ? parseFloat(((100 * allPass) / allTotal).toFixed(1)) : 0;
+    const edgePp = parseFloat((top1Pct - allPct).toFixed(1));
+    return { days, top1Pass, top1Fail: days - top1Pass, top1Pct, top3Pass, top3Fail: top3Total - top3Pass, top3Pct, allPass, allFail: allTotal - allPass, allTotal, allPct, edgePp };
+  }, [historyDays]);
 
   return (
     <div className="max-w-6xl mx-auto space-y-4">
@@ -479,7 +656,7 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
           </button>
         </div>
 
-        {/* Filter Bar: All | Play | Watch | Skip | Results */}
+        {/* Filter Bar: All | Play | Watch | Skip | Results | History (30D) */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-black">
             {[
@@ -487,37 +664,287 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
               ['PLAY', `PLAY (${counts.play})`],
               ['WATCH', `WATCH (${counts.watch})`],
               ['SKIP', `SKIP (${counts.skip})`],
-              ['RESULTS', `Results (${completedResults.length})`]
+              ['RESULTS', `Today Results (${completedResults.length})`],
+              ['HISTORY', 'History (30D)']
             ].map(([g, label]) => (
               <button
                 key={g}
                 type="button"
                 onClick={() => setFilterGrade(g)}
-                className={`px-2.5 py-1 rounded-lg border uppercase transition ${
+                className={`px-2.5 py-1 rounded-lg border uppercase transition inline-flex items-center gap-1 ${
                   filterGrade === g
-                    ? g === 'RESULTS'
+                    ? g === 'HISTORY'
+                      ? 'bg-purple-500/30 border-purple-400 text-purple-100 shadow'
+                      : g === 'RESULTS'
                       ? 'bg-sky-500/30 border-sky-400 text-sky-100 shadow'
                       : 'bg-sky-500/25 border-sky-400 text-sky-100'
+                    : g === 'HISTORY'
+                    ? 'bg-purple-950/40 border-purple-500/40 text-purple-300 hover:text-white'
                     : g === 'RESULTS'
                     ? 'bg-sky-950/40 border-sky-500/40 text-sky-300 hover:text-white'
                     : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-white'
                 }`}
               >
+                {g === 'HISTORY' && <History className="w-3 h-3" />}
                 {label}
               </button>
             ))}
           </div>
 
-          {offTodayCount > 0 && (
-            <span className="text-[10px] font-mono text-slate-500">
-              {offTodayCount} market{offTodayCount > 1 ? 's' : ''} closed today ({todayInfo.dayShort})
+          <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400">
+            <span>
+              Today: <strong className="text-white">{upcomingResults.length + completedResults.length}</strong> total
+              {completedResults.length > 0 && (
+                <> • <strong className="text-emerald-300">{completedStats.pass}P</strong>/<strong className="text-rose-300">{completedStats.fail}F</strong></>
+              )}
             </span>
-          )}
+            {offTodayCount > 0 && (
+              <span className="text-slate-500">({offTodayCount} off)</span>
+            )}
+          </div>
         </div>
       </div>
 
+      {/* #5 TOP 1 BEST MARKET OF THE DAY SPOTLIGHT */}
+      {!isScanning && upcomingResults.length > 0 && !isResultsView && !isHistoryView && (() => {
+        const top1 = upcomingResults[0];
+        if (!top1) return null;
+        return (
+          <button
+            type="button"
+            onClick={() => onSelectMarket && onSelectMarket(top1.key)}
+            className="w-full text-left glass-panel rounded-3xl p-4 border-2 border-emerald-400/60 bg-gradient-to-r from-emerald-950/60 via-slate-900/95 to-sky-950/40 shadow-2xl shadow-emerald-950/40 hover:brightness-110 transition active:scale-[0.99]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black uppercase tracking-wider">
+                  <Trophy className="w-3 h-3" /> #1 BEST MARKET TODAY
+                </span>
+                <span className="text-base sm:text-lg font-black text-white">{top1.displayName}</span>
+                <span className="text-[11px] font-mono text-slate-400">W{top1.nextRow}·{top1.dayLabel}</span>
+                {top1.cooldownInfo?.isCooldown && (
+                  <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/55 text-amber-200 text-[9.5px] font-mono font-black">
+                    ⚡ {top1.cooldownInfo.label}
+                  </span>
+                )}
+                {top1.redRiskInfo?.isTrap && (
+                  <span className="px-2 py-0.5 rounded-lg bg-rose-500/20 border border-rose-400/60 text-rose-200 text-[9.5px] font-mono font-black">
+                    ⚠ {top1.redRiskInfo.label} ({top1.redRiskInfo.probPct}%)
+                  </span>
+                )}
+              </div>
+              <span className="px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/70 text-emerald-200 text-xs font-mono font-black">
+                {top1.mlLabel} • {top1.mlScore}/99
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 font-mono text-xs">
+              <div className="bg-slate-950/75 rounded-xl px-2.5 py-1.5 border border-emerald-500/30">
+                <div className="flex items-center justify-between">
+                  <span className="text-[9px] text-emerald-400 font-bold uppercase">Open</span>
+                  {top1.openML && (
+                    <span className={`text-[8px] font-black px-1 rounded ${
+                      top1.openML.grade === 'PLAY' ? 'bg-emerald-500/25 text-emerald-200' : top1.openML.grade === 'SKIP' ? 'bg-rose-500/25 text-rose-200' : 'bg-amber-500/20 text-amber-200'
+                    }`}>
+                      {top1.openML.strong ? 'STRONG' : top1.openML.grade}
+                    </span>
+                  )}
+                </div>
+                <span className="text-white font-black block mt-0.5">{top1.topOpens}</span>
+              </div>
+              <div className="bg-slate-950/75 rounded-xl px-2.5 py-1.5 border border-blue-500/30">
+                <div className="flex items-center justify-between">
+                  <span className="text-[9px] text-blue-400 font-bold uppercase">Close</span>
+                  {top1.closeML && (
+                    <span className={`text-[8px] font-black px-1 rounded ${
+                      top1.closeML.grade === 'PLAY' ? 'bg-emerald-500/25 text-emerald-200' : top1.closeML.grade === 'SKIP' ? 'bg-rose-500/25 text-rose-200' : 'bg-amber-500/20 text-amber-200'
+                    }`}>
+                      {top1.closeML.strong ? 'STRONG' : top1.closeML.grade}
+                    </span>
+                  )}
+                </div>
+                <span className="text-white font-black block mt-0.5">{top1.topCloses}</span>
+              </div>
+              <div className="bg-slate-950/75 rounded-xl px-2.5 py-1.5 border border-rose-500/30">
+                <span className="text-[9px] text-rose-300 font-bold uppercase block">Avoid O / C</span>
+                <span className="text-rose-200 font-black block mt-0.5">
+                  {top1.avoidOpen || '—'} <span className="text-slate-500">/</span> {top1.avoidClose || '—'}
+                </span>
+              </div>
+              <div className="bg-slate-950/75 rounded-xl px-2.5 py-1.5 border border-purple-500/30">
+                <span className="text-[9px] text-purple-300 font-bold uppercase block">Top-3 Jodi</span>
+                <span className="text-purple-100 font-black truncate block mt-0.5">{top1.top3Jodis}</span>
+              </div>
+            </div>
+          </button>
+        );
+      })()}
+
       {/* BODY */}
-      {isScanning && upcomingResults.length === 0 && completedResults.length === 0 ? (
+      {isHistoryView ? (
+        /* SEPARATE #1 BEST MARKET & DAILY RANKING HISTORY (LAST 30 DAYS) */
+        <div className="space-y-3">
+          {isHistoryLoading ? (
+            <div className="glass-panel rounded-2xl p-8 text-center border border-purple-500/35 space-y-2">
+              <RefreshCw className="w-7 h-7 text-purple-400 animate-spin mx-auto" />
+              <p className="text-sm font-bold text-slate-200">
+                Building 30-day #1 Best Market &amp; Daily Ranking History...
+              </p>
+            </div>
+          ) : historyDays.length === 0 ? (
+            <div className="glass-panel rounded-2xl p-8 text-center border border-slate-800 space-y-2">
+              <History className="w-7 h-7 text-purple-400 mx-auto" />
+              <p className="text-sm font-black text-white">No multi-market history available yet.</p>
+            </div>
+          ) : (
+            <>
+              {/* 30D Summary KPI Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="glass-panel rounded-2xl p-3 border border-emerald-500/40 bg-emerald-950/25">
+                  <p className="text-[9.5px] font-black uppercase tracking-wider text-emerald-300">#1 Best Pick (30D)</p>
+                  <p className="text-xl font-black font-mono text-white mt-0.5">
+                    {historySummary.top1Pass}P / {historySummary.top1Fail}F
+                  </p>
+                  <p className="text-[10px] font-mono text-emerald-300 font-bold">{historySummary.top1Pct}% across {historySummary.days} days</p>
+                </div>
+                <div className="glass-panel rounded-2xl p-3 border border-sky-500/35 bg-sky-950/20">
+                  <p className="text-[9.5px] font-black uppercase tracking-wider text-sky-300">Top-3 Ranked (30D)</p>
+                  <p className="text-xl font-black font-mono text-white mt-0.5">
+                    {historySummary.top3Pass}P / {historySummary.top3Fail}F
+                  </p>
+                  <p className="text-[10px] font-mono text-sky-300 font-bold">{historySummary.top3Pct}% (top 3/day)</p>
+                </div>
+                <div className="glass-panel rounded-2xl p-3 border border-slate-700 bg-slate-950/65">
+                  <p className="text-[9.5px] font-black uppercase tracking-wider text-slate-400">All Markets Avg</p>
+                  <p className="text-xl font-black font-mono text-white mt-0.5">
+                    {historySummary.allPass}P / {historySummary.allFail}F
+                  </p>
+                  <p className="text-[10px] font-mono text-slate-300">{historySummary.allPct}% ({historySummary.allTotal} draws)</p>
+                </div>
+                <div className="glass-panel rounded-2xl p-3 border border-purple-500/40 bg-purple-950/25">
+                  <p className="text-[9.5px] font-black uppercase tracking-wider text-purple-300">#1 Rank Edge</p>
+                  <p className={`text-xl font-black font-mono mt-0.5 ${historySummary.edgePp >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                    {historySummary.edgePp >= 0 ? '+' : ''}{historySummary.edgePp}%
+                  </p>
+                  <p className="text-[10px] font-mono text-purple-200/80">#1 vs All Markets</p>
+                </div>
+              </div>
+
+              {/* Day-by-Day Expandable History List */}
+              <div className="space-y-2">
+                {historyDays.map((d) => {
+                  const isOpen = expandedDayIso === d.iso;
+                  const t1 = d.top1;
+                  return (
+                    <div key={d.iso} className="glass-panel rounded-2xl border border-slate-800 overflow-hidden bg-slate-950/75">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedDayIso(isOpen ? null : d.iso)}
+                        className="w-full px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-slate-900/70 transition"
+                      >
+                        <div className="flex items-center gap-2 flex-wrap font-mono text-xs">
+                          <span className="font-black text-white min-w-[82px]">{d.label}</span>
+                          <span className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[10px] text-slate-300 font-bold">
+                            {d.total} mkts • {d.pass}P/{d.fail}F ({d.pct}%)
+                          </span>
+                          {t1 && (
+                            <span className="inline-flex items-center gap-1.5 text-[11px]">
+                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200">
+                                #1
+                              </span>
+                              <span className="font-poppins font-black text-white">{t1.displayName}</span>
+                              <span className="text-[10px] text-slate-400">({t1.mlStrong ? 'SP' : t1.mlGrade} {t1.mlScore})</span>
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${t1.isRed ? 'bg-rose-500/20 text-rose-200' : 'bg-slate-800 text-white'}`}>
+                                {t1.actualJodi}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {t1 && (
+                            <span className={`px-2 py-0.5 rounded-lg border text-[10px] font-mono font-black ${
+                              t1.dayBoth
+                                ? 'bg-emerald-500/25 border-emerald-400/70 text-emerald-100'
+                                : t1.dayPass
+                                ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                                : 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                            }`}>
+                              {t1.dayBoth ? '✓ BOTH' : t1.dayPass ? '✓ PASS' : '✕ FAIL'}
+                            </span>
+                          )}
+                          {isOpen ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                        </div>
+                      </button>
+
+                      {isOpen && (
+                        <div className="border-t border-slate-800/90 px-3 py-2.5 bg-slate-950/90 overflow-x-auto">
+                          <table className="w-full text-left font-mono text-[11px]">
+                            <thead className="text-[9.5px] uppercase text-slate-500 border-b border-slate-800">
+                              <tr>
+                                <th className="py-1.5 pr-2">Rank</th>
+                                <th className="py-1.5 px-2">Market</th>
+                                <th className="py-1.5 px-2">ML Signal</th>
+                                <th className="py-1.5 px-2">Open / Close</th>
+                                <th className="py-1.5 px-2 text-center">Actual</th>
+                                <th className="py-1.5 pl-2 text-right">Result</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/60">
+                              {d.ranked.map((item, rIdx) => (
+                                <tr key={`${d.iso}_${item.key}`} className={rIdx === 0 ? 'bg-emerald-950/20' : ''}>
+                                  <td className="py-1.5 pr-2 font-black text-slate-300">#{rIdx + 1}</td>
+                                  <td className="py-1.5 px-2 font-poppins font-bold text-white whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => onSelectMarket && onSelectMarket(item.key)}
+                                      className="hover:text-emerald-300 transition text-left"
+                                    >
+                                      {item.displayName}
+                                    </button>
+                                  </td>
+                                  <td className="py-1.5 px-2 whitespace-nowrap">
+                                    <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-black ${
+                                      item.mlGrade === 'PLAY'
+                                        ? 'bg-emerald-500/20 text-emerald-200'
+                                        : item.mlGrade === 'SKIP'
+                                        ? 'bg-rose-500/20 text-rose-200'
+                                        : 'bg-amber-500/20 text-amber-200'
+                                    }`}>
+                                      {item.mlStrong ? 'SP' : item.mlGrade} {item.mlScore}
+                                    </span>
+                                  </td>
+                                  <td className="py-1.5 px-2 whitespace-nowrap text-slate-300">
+                                    <span className={item.oEval.pass ? 'text-emerald-300 font-black' : ''}>O:{item.topOpens}</span>{' '}
+                                    <span className="text-slate-600">|</span>{' '}
+                                    <span className={item.cEval.pass ? 'text-blue-300 font-black' : ''}>C:{item.topCloses}</span>
+                                  </td>
+                                  <td className="py-1.5 px-2 text-center">
+                                    <span className={`font-black ${item.isRed ? 'text-rose-300' : 'text-white'}`}>{item.actualJodi}</span>
+                                  </td>
+                                  <td className="py-1.5 pl-2 text-right whitespace-nowrap">
+                                    <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-black ${
+                                      item.dayBoth
+                                        ? 'bg-emerald-500/25 text-emerald-200'
+                                        : item.dayPass
+                                        ? 'bg-amber-500/20 text-amber-200'
+                                        : 'bg-rose-500/20 text-rose-300'
+                                    }`}>
+                                      {item.dayBoth ? '✓ BOTH' : item.dayPass ? '✓ PASS' : '✕ FAIL'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      ) : isScanning && upcomingResults.length === 0 && completedResults.length === 0 ? (
         <div className="glass-panel rounded-2xl p-8 text-center border border-slate-800 space-y-2">
           <RefreshCw className="w-7 h-7 text-emerald-400 animate-spin mx-auto" />
           <p className="text-sm font-bold text-slate-200">
@@ -746,6 +1173,19 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                           LIVE OPEN: {m.liveOpenDigit}
                         </span>
                       )}
+                      {m.cooldownInfo?.isCooldown && (
+                        <span
+                          title="3+ consecutive recent fails (historically rebounds ~66.7%, watch carefully)"
+                          className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-200 text-[9px] font-mono font-black"
+                        >
+                          ⚡ {m.cooldownInfo.label}
+                        </span>
+                      )}
+                      {m.redRiskInfo?.isTrap && (
+                        <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/60 text-rose-200 text-[9px] font-mono font-black">
+                          ⚠ {m.redRiskInfo.label} {m.redRiskInfo.probPct}%
+                        </span>
+                      )}
                     </div>
                     <p className="text-[10px] font-mono text-slate-400 mt-1 leading-snug break-words">
                       {m.mlSummary}
@@ -798,9 +1238,9 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                     <span className="text-white font-black text-xs block mt-0.5">{m.topCloses}</span>
                   </div>
                   <div className="bg-slate-900/80 rounded-lg px-2 py-1">
-                    <span className="block text-[8.5px] text-slate-400 font-bold uppercase">Health</span>
-                    <span className="text-slate-200 font-bold text-[10px] block mt-0.5">
-                      {m.agreeCount}/8 • LL {m.logLossAvg}
+                    <span className="block text-[8.5px] text-rose-300 font-bold uppercase">Avoid O / C</span>
+                    <span className="text-rose-200 font-black text-[10px] block mt-0.5">
+                      {m.avoidOpen || '—'} <span className="text-slate-500">/</span> {m.avoidClose || '—'}
                     </span>
                   </div>
                 </div>

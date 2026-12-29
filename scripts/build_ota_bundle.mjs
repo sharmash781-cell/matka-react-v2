@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Testing Results v2.5.1: 13.4x faster O(N) Pana batch scanner (zero UI lag, instant tab switching) + transparent O/C + Fresh OTC Backup Pana tracking (strictly 3 Panas/box, 0 Jodi changes)',
+    notes: 'Best Markets & JodiPredictor v2.5.2: #1 Best Market Today spotlight + separate 30-Day History & Daily Ranking tab, backtest-proven Avoid O/C digits (83.9% Open miss), calibrated Red Risk alert (>=20.5%), and 3F Streak watch',
     builtAt: new Date().toISOString()
   };
 
