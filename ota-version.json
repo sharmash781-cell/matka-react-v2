@@ -1,7 +1,7 @@
 {
-  "version": "2.6.3",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.6.3",
-  "checksum": "f5622fb5b07fc34630113a296bf540f9c8974730a052b5e91692fabee2d12088",
-  "notes": "Jwala v2.6.3: Live 21-Market Sync Update (29 Dec Results) + 8 Extra Upcoming Week Rows Below Chart End in Find View (Zero Bottom-Nav Overlap + Room for Future Drawings)",
-  "builtAt": "2026-12-29T12:30:49.185Z"
+  "version": "2.6.4",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.6.4",
+  "checksum": "3c6e2da02c834350f810a04f6bf3da59d29247e92ba77d363793d5b5590708de",
+  "notes": "Smart Find Arithmetic Formula Engine v2.6.4: 2-Cell & 3-Cell Cross-Day/Cross-Week Math Equations in English & Telugu SOV (\"tuesday open plus friday close becomes 8\", \"tuesday open friday close kalipithey 8 ayyindha\", \"tue open + fri close = sat open\", \"mon open - fri close = 3\", optional \"or cut\")",
+  "builtAt": "2026-12-29T18:19:51.945Z"
 }
