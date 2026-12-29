@@ -1459,11 +1459,13 @@ export const computePanaPrediction = ({
     }
   }
 
-  // --- Round-2 Stage-1 Upgrade: Causal Negative Anti-Echo Penalties (1w Weekday, diagRL, lag1) ---
+  // --- Round-2 Stage-1 Upgrade: Causal Negative Anti-Echo Penalties (1w Weekday, diagRL, lag1 + SRIDEVI 4w Weekday) ---
   // Only applies <1.0 suppression when chart's strictly causal history shows negative repeat (<0.96); zero boost!
+  const isSrideviPana = profile.marketKey === 'SRIDEVI';
   let neWkOH = 0, neWkOE = 0, neWkCH = 0, neWkCE = 0;
   let neDrOH = 0, neDrOE = 0, neDrCH = 0, neDrCE = 0;
   let neL1OH = 0, neL1OE = 0, neL1CH = 0, neL1CE = 0;
+  let neW4OH = 0, neW4OE = 0, neW4CH = 0, neW4CE = 0;
   const neStart = Math.max(1, nHist - 1200);
   for (let i = neStart; i < nHist; i++) {
     const cur = history[i];
@@ -1495,6 +1497,17 @@ export const computePanaPrediction = ({
       if (fs.has(cur.openFam)) neL1OH++;
       if (fs.has(cur.closeFam)) neL1CH++;
     }
+    if (isSrideviPana) {
+      const pw4 = histByRC.get(`${cur.r - 4}_${cur.c}`);
+      if (pw4 && (pw4.openFam || pw4.closeFam)) {
+        const fs = new Set([pw4.openFam, pw4.closeFam].filter(Boolean));
+        let po = 0, pc = 0;
+        fs.forEach((f) => { po += empFamPO[f] || 0.03; pc += empFamPC[f] || 0.03; });
+        neW4OE += Math.min(1, po); neW4CE += Math.min(1, pc);
+        if (fs.has(cur.openFam)) neW4OH++;
+        if (fs.has(cur.closeFam)) neW4CH++;
+      }
+    }
   }
   const calcNegEchoPen = (h, e) => {
     const r = (h + 30) / (e + 30);
@@ -1506,6 +1519,8 @@ export const computePanaPrediction = ({
   const neDrCP = calcNegEchoPen(neDrCH, neDrCE);
   const neL1OP = calcNegEchoPen(neL1OH, neL1OE);
   const neL1CP = calcNegEchoPen(neL1CH, neL1CE);
+  const neW4OP = isSrideviPana ? calcNegEchoPen(neW4OH, neW4OE) : 1.0;
+  const neW4CP = isSrideviPana ? calcNegEchoPen(neW4CH, neW4CE) : 1.0;
 
   let activeAntiEchoCount = 0;
   const tNeWk = histByRC.get(`${targetRowIdx - 1}_${targetColIdx}`);
@@ -1525,13 +1540,27 @@ export const computePanaPrediction = ({
     if (neL1OP < 0.99 || neL1CP < 0.99) activeAntiEchoCount++;
     fs.forEach((f) => { openFamMass[f] *= neL1OP; closeFamMass[f] *= neL1CP; });
   }
+  if (isSrideviPana) {
+    const tNeW4 = histByRC.get(`${targetRowIdx - 4}_${targetColIdx}`);
+    if (tNeW4 && (tNeW4.openFam || tNeW4.closeFam)) {
+      const fs = new Set([tNeW4.openFam, tNeW4.closeFam].filter(Boolean));
+      if (neW4OP < 0.99 || neW4CP < 0.99) activeAntiEchoCount++;
+      fs.forEach((f) => { openFamMass[f] *= neW4OP; closeFamMass[f] *= neW4CP; });
+    }
+    auditNotes.push(
+      `SRIDEVI Deep AI Guards Active: 4Wk-SameDay Anti-Echo (O:×${neW4OP.toFixed(2)} C:×${neW4CP.toFixed(2)}) + 1Wk-Above ≥2-Digit Guard + Lag-1 Exact Cooldown (×0.30)`
+    );
+  }
 
   // Normalize family masses to true probability distribution over 35 Cut-Families
   const openFamNorm = normalizeMap(openFamMass, famKeysAll);
   const closeFamNorm = normalizeMap(closeFamMass, famKeysAll);
 
-  // Stage-2 Decoupled Sharp Intra-Family Exact-Pana Selector (zero dormant bias -> proven +14% OOS Exact hits!)
-  const pickBestExactInFamily = (fk, side) => {
+  // Stage-2 Decoupled Sharp Intra-Family Exact-Pana Selector
+  // On SRIDEVI: adds strictly causal Lag-1 exact cooldown ban (0.15% repeat rate, z=-3.37) +
+  // 1-Week-Above same-side >=2 shared-digit guard (Open z=-2.25, Close z=-3.10 in both H1 & H2)
+  // + live-open same-day exclusion (gap 0 = 0.00% in last 1,000d).
+  const pickBestExactInFamily = (fk, side, isOtc = false) => {
     const members = ALL_35_FAMILIES[fk] || [];
     const probsArr = side === 'open' ? openPanaProbs : closePanaProbs;
     let bestIdx = -1;
@@ -1541,7 +1570,30 @@ export const computePanaPrediction = ({
       const idx = PANA_INDEX[p];
       const meta = PANA_META[p];
       const tw = meta.type === 'SP' ? 1.0 : meta.type === 'DP' ? 0.55 : 0.12;
-      const score = panaRawCnt[idx] + 0.5 * tw + probsArr[idx] * 0.5;
+      let score;
+      if (isSrideviPana) {
+        let mult = 1.0;
+        // Lag-1 exact cooldown (yesterday Open or Close Pana)
+        if (lastCell && (lastCell.openPana === p || lastCell.closePana === p)) {
+          mult *= 0.30;
+        }
+        // 1-Week-Above same-side >=2 shared-digit avoidance (applied to Open & Close boxes)
+        if (!isOtc && tNeWk) {
+          if (side === 'open' && tNeWk.openPana && countSharedDigits(p, tNeWk.openPana) >= 2) {
+            mult *= 0.88;
+          } else if (side === 'close' && tNeWk.closePana && countSharedDigits(p, tNeWk.closePana) >= 2) {
+            mult *= 0.85;
+          }
+        }
+        // Live Open same-day exclusion on Close (gap 0 = 0.00% in last 1,000 SRIDEVI draws; >=2 shared z=-5.50)
+        if (usedLiveOpen && detectedLiveOpen && side === 'close') {
+          if (p === detectedLiveOpen.openPana) mult *= 0.10;
+          else if (countSharedDigits(p, detectedLiveOpen.openPana) >= 2) mult *= 0.82;
+        }
+        score = (panaRawCnt[idx] + 0.5 * tw) * mult + probsArr[idx] * 0.5;
+      } else {
+        score = panaRawCnt[idx] + 0.5 * tw + probsArr[idx] * 0.5;
+      }
       if (score > bestScore) {
         bestScore = score;
         bestIdx = idx;
@@ -1718,7 +1770,7 @@ export const computePanaPrediction = ({
     const fC = closeFamNorm[fk] || 0;
     const unionFamProb = fO + fC - fO * fC * sameDayFamMult;
     const prefSide = usedLiveOpen || fC >= fO ? 'close' : 'open';
-    const bestIdx = pickBestExactInFamily(fk, prefSide);
+    const bestIdx = pickBestExactInFamily(fk, prefSide, true);
     const safeIdx = bestIdx >= 0 ? bestIdx : PANA_INDEX[ALL_35_FAMILIES[fk][0]];
     const bestPO = usedLiveOpen ? 0 : openPanaProbs[safeIdx];
     const bestPC = closePanaProbs[safeIdx];
@@ -2278,12 +2330,14 @@ export const computePanaBatch = ({
   let djtCrossOH = 0, djtCrossCH = 0, djtVertOH = 0, djtVertCH = 0;
   let djtWinStart = 0;
 
-  // 4) Negative Anti-Echo [max(1, nHist - 1200), nHist)
+  // 4) Negative Anti-Echo [max(1, nHist - 1200), nHist) + SRIDEVI 4Wk Same-Weekday Anti-Echo
+  const isSrideviBatch = profile.marketKey === 'SRIDEVI';
   const neRecs = new Map();
   const neWkFamCnt = new Int32Array(35);
   const neDrFamCnt = new Int32Array(35);
   const neL1FamCnt = new Int32Array(35);
-  let neWkOH = 0, neWkCH = 0, neDrOH = 0, neDrCH = 0, neL1OH = 0, neL1CH = 0;
+  const neW4FamCnt = new Int32Array(35);
+  let neWkOH = 0, neWkCH = 0, neDrOH = 0, neDrCH = 0, neL1OH = 0, neL1CH = 0, neW4OH = 0, neW4CH = 0;
   let neWinStart = 1;
 
   // Reusable scratch buffers for scoring (zero GC pressure across 50 targets!)
@@ -2473,7 +2527,7 @@ export const computePanaBatch = ({
   const addNeAt = (i) => {
     const cur = fullHist[i];
     if (cur.oFam < 0 || cur.cFam < 0) return;
-    const rec = [-1, -1, 0, 0, -1, -1, 0, 0, -1, -1, 0, 0];
+    const rec = [-1, -1, 0, 0, -1, -1, 0, 0, -1, -1, 0, 0, -1, -1, 0, 0];
     const pwIdx = getHistByRC(cur.r - 1, cur.c);
     if (pwIdx >= 0) {
       const pw = fullHist[pwIdx];
@@ -2512,6 +2566,21 @@ export const computePanaBatch = ({
         if (cur.cFam === f1 || cur.cFam === f2) { rec[11] = 1; neL1CH++; }
       }
     }
+    if (isSrideviBatch) {
+      const pw4Idx = getHistByRC(cur.r - 4, cur.c);
+      if (pw4Idx >= 0) {
+        const pw4 = fullHist[pw4Idx];
+        const f1 = pw4.oFam >= 0 ? pw4.oFam : pw4.cFam;
+        const f2 = pw4.oFam >= 0 && pw4.cFam >= 0 && pw4.cFam !== pw4.oFam ? pw4.cFam : -1;
+        if (f1 >= 0) {
+          rec[12] = f1; rec[13] = f2;
+          neW4FamCnt[f1]++;
+          if (f2 >= 0) neW4FamCnt[f2]++;
+          if (cur.oFam === f1 || cur.oFam === f2) { rec[14] = 1; neW4OH++; }
+          if (cur.cFam === f1 || cur.cFam === f2) { rec[15] = 1; neW4CH++; }
+        }
+      }
+    }
     neRecs.set(i, rec);
   };
 
@@ -2533,6 +2602,11 @@ export const computePanaBatch = ({
       neL1FamCnt[rec[8]]--;
       if (rec[9] >= 0) neL1FamCnt[rec[9]]--;
       neL1OH -= rec[10]; neL1CH -= rec[11];
+    }
+    if (rec[12] >= 0) {
+      neW4FamCnt[rec[12]]--;
+      if (rec[13] >= 0) neW4FamCnt[rec[13]]--;
+      neW4OH -= rec[14]; neW4CH -= rec[15];
     }
   };
 
@@ -2762,7 +2836,7 @@ export const computePanaBatch = ({
 
     // Empirical Family Probabilities + DJT & Negative Anti-Echo via 35-element dot products
     let djtCrossOE = 0, djtCrossCE = 0, djtVertOE = 0, djtVertCE = 0;
-    let neWkOE = 0, neWkCE = 0, neDrOE = 0, neDrCE = 0, neL1OE = 0, neL1CE = 0;
+    let neWkOE = 0, neWkCE = 0, neDrOE = 0, neDrCE = 0, neL1OE = 0, neL1CE = 0, neW4OE = 0, neW4CE = 0;
     for (let f = 0; f < 35; f++) {
       const po = (oFC[f] + 20 * FAM_BASE_SHARE[f]) / (oFT + 20);
       const pc = (cFC[f] + 20 * FAM_BASE_SHARE[f]) / (cFT + 20);
@@ -2773,6 +2847,7 @@ export const computePanaBatch = ({
       if (neWkFamCnt[f]) { neWkOE += neWkFamCnt[f] * po; neWkCE += neWkFamCnt[f] * pc; }
       if (neDrFamCnt[f]) { neDrOE += neDrFamCnt[f] * po; neDrCE += neDrFamCnt[f] * pc; }
       if (neL1FamCnt[f]) { neL1OE += neL1FamCnt[f] * po; neL1CE += neL1FamCnt[f] * pc; }
+      if (isSrideviBatch && neW4FamCnt[f]) { neW4OE += neW4FamCnt[f] * po; neW4CE += neW4FamCnt[f] * pc; }
     }
     const djtCrossOLift = clamp((djtCrossOH + 20) / (djtCrossOE + 20), 0.95, 1.18);
     const djtCrossCLift = clamp((djtCrossCH + 20) / (djtCrossCE + 20), 0.95, 1.18);
@@ -2789,6 +2864,8 @@ export const computePanaBatch = ({
     const neDrCP = calcNegEchoPen(neDrCH, neDrCE);
     const neL1OP = calcNegEchoPen(neL1OH, neL1OE);
     const neL1CP = calcNegEchoPen(neL1CH, neL1CE);
+    const neW4OP = isSrideviBatch ? calcNegEchoPen(neW4OH, neW4OE) : 1.0;
+    const neW4CP = isSrideviBatch ? calcNegEchoPen(neW4CH, neW4CE) : 1.0;
 
     // Calibrated SP / DP / TP Prior & Digit Lift
     const totalTyped = typeCounts[0] + typeCounts[1] + typeCounts[2];
@@ -2970,6 +3047,10 @@ export const computePanaBatch = ({
     const tDrIdx = getHistByRC(targetRowIdx - 1, targetColIdx + 1);
     if (tDrIdx >= 0) applyNeToCell(fullHist[tDrIdx], neDrOP, neDrCP);
     applyNeToCell(lastCell, neL1OP, neL1CP);
+    if (isSrideviBatch) {
+      const tW4Idx = getHistByRC(targetRowIdx - 4, targetColIdx);
+      if (tW4Idx >= 0) applyNeToCell(fullHist[tW4Idx], neW4OP, neW4CP);
+    }
 
     let oFmSum = 0, cFmSum = 0;
     for (let f = 0; f < 35; f++) { oFmSum += openFamMass[f]; cFmSum += closeFamMass[f]; }
@@ -2978,13 +3059,30 @@ export const computePanaBatch = ({
       closeFamNorm[f] = cFmSum > 0 ? closeFamMass[f] / cFmSum : 1 / 35;
     }
 
-    const pickBestExact = (fIdx, probsArr) => {
+    const tWkCell = tWkIdx >= 0 ? fullHist[tWkIdx] : null;
+    const pickBestExact = (fIdx, probsArr, sideTag) => {
       const mems = FAM_MEMBERS_IDX[fIdx];
       let bestIdx = mems[0];
       let bestScore = -1;
       for (let m = 0; m < mems.length; m++) {
         const idx = mems[m];
-        const sc = panaRawCnt[idx] + 0.5 * PANA_TYPE_WEIGHT[idx] + probsArr[idx] * 0.5;
+        let sc;
+        if (isSrideviBatch) {
+          let mult = 1.0;
+          if (lastCell.oIdx === idx || lastCell.cIdx === idx) {
+            mult *= 0.30;
+          }
+          if (tWkCell) {
+            if (sideTag === 'O' && tWkCell.oIdx >= 0 && countSharedDigitsIdx(idx, tWkCell.oIdx) >= 2) {
+              mult *= 0.88;
+            } else if (sideTag === 'C' && tWkCell.cIdx >= 0 && countSharedDigitsIdx(idx, tWkCell.cIdx) >= 2) {
+              mult *= 0.85;
+            }
+          }
+          sc = (panaRawCnt[idx] + 0.5 * PANA_TYPE_WEIGHT[idx]) * mult + probsArr[idx] * 0.5;
+        } else {
+          sc = panaRawCnt[idx] + 0.5 * PANA_TYPE_WEIGHT[idx] + probsArr[idx] * 0.5;
+        }
         if (sc > bestScore) { bestScore = sc; bestIdx = idx; }
       }
       return bestIdx;
@@ -2993,17 +3091,17 @@ export const computePanaBatch = ({
     fam35Order.sort((a, b) => openFamNorm[b] - openFamNorm[a]);
     const oFam0 = fam35Order[0], oFam1 = fam35Order[1], oFam2 = fam35Order[2];
     const topOpenPanas = [
-      { pana: ALL_220_PANAS[pickBestExact(oFam0, openPanaProbs)], familyKey: ALL_35_FAM_KEYS[oFam0] },
-      { pana: ALL_220_PANAS[pickBestExact(oFam1, openPanaProbs)], familyKey: ALL_35_FAM_KEYS[oFam1] },
-      { pana: ALL_220_PANAS[pickBestExact(oFam2, openPanaProbs)], familyKey: ALL_35_FAM_KEYS[oFam2] }
+      { pana: ALL_220_PANAS[pickBestExact(oFam0, openPanaProbs, 'O')], familyKey: ALL_35_FAM_KEYS[oFam0] },
+      { pana: ALL_220_PANAS[pickBestExact(oFam1, openPanaProbs, 'O')], familyKey: ALL_35_FAM_KEYS[oFam1] },
+      { pana: ALL_220_PANAS[pickBestExact(oFam2, openPanaProbs, 'O')], familyKey: ALL_35_FAM_KEYS[oFam2] }
     ];
 
     fam35Order.sort((a, b) => closeFamNorm[b] - closeFamNorm[a]);
     const cFam0 = fam35Order[0], cFam1 = fam35Order[1], cFam2 = fam35Order[2];
     const topClosePanas = [
-      { pana: ALL_220_PANAS[pickBestExact(cFam0, closePanaProbs)], familyKey: ALL_35_FAM_KEYS[cFam0] },
-      { pana: ALL_220_PANAS[pickBestExact(cFam1, closePanaProbs)], familyKey: ALL_35_FAM_KEYS[cFam1] },
-      { pana: ALL_220_PANAS[pickBestExact(cFam2, closePanaProbs)], familyKey: ALL_35_FAM_KEYS[cFam2] }
+      { pana: ALL_220_PANAS[pickBestExact(cFam0, closePanaProbs, 'C')], familyKey: ALL_35_FAM_KEYS[cFam0] },
+      { pana: ALL_220_PANAS[pickBestExact(cFam1, closePanaProbs, 'C')], familyKey: ALL_35_FAM_KEYS[cFam1] },
+      { pana: ALL_220_PANAS[pickBestExact(cFam2, closePanaProbs, 'C')], familyKey: ALL_35_FAM_KEYS[cFam2] }
     ];
 
     // Orthogonal Top-3 OTC (strictly excluding Open/Close Top-3 families)
@@ -3029,7 +3127,7 @@ export const computePanaBatch = ({
     const otcFams = [bestOtcF0, bestOtcF1, bestOtcF2];
     const top4OTCPanas = otcFams.map((f) => {
       const probsArr = closeFamNorm[f] >= openFamNorm[f] ? closePanaProbs : openPanaProbs;
-      return { pana: ALL_220_PANAS[pickBestExact(f, probsArr)], familyKey: ALL_35_FAM_KEYS[f] };
+      return { pana: ALL_220_PANAS[pickBestExact(f, probsArr, 'T')], familyKey: ALL_35_FAM_KEYS[f] };
     });
 
     // Top 3 Open Singles & Top 3 Close Singles

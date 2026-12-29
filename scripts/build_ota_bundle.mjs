@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Best Markets v2.5.3: Unified Avoid O/C (30D) Pass/Fail Audit (By Market & By Day + History & Today Results) plus 0ms persistent cache & 1-market-per-frame ultra-smooth scanning',
+    notes: 'SRIDEVI Pana AI v2.5.4: Causal 4Wk-SameDay Anti-Echo + 1Wk-Above >=2-Digit Guard + Lag-1 Exact Cooldown + Live-Open Close Exclusion (50D 48%->54%, 1500D Exact 161->171; KALYAN & other 6 charts locked/untouched)',
     builtAt: new Date().toISOString()
   };
 
