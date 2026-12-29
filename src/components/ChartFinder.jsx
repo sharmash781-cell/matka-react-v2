@@ -1,104 +1,382 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import { useChart, isRedPair } from '../context/ChartContext';
-import { parseQuery, queryChart, analyzeCellOrigin } from '../ai/queryEngine';
-import { processFinderChat } from '../ai/finderChatEngine';
+import { queryChart, analyzeCellOrigin } from '../ai/queryEngine';
 import {
-  Search, Sparkles, Filter, Eye, Layers, ArrowRight, HelpCircle, Check, X, Target,
-  MessageSquare, Send, PenTool, Circle, Minus, Undo2, Trash2, Lock, MousePointer
+  processFinderChat,
+  scanDrawnCells,
+  stripPanaSuffix,
+  DAY_NAMES
+} from '../ai/finderChatEngine';
+import { ChartDrawOverlay, extractCellsFromDrawings } from './ChartDrawOverlay';
+import {
+  Search, Sparkles, ArrowRight, X, MessageSquare, Send, PenTool, Circle,
+  Minus, ArrowUpRight, Eraser, Undo2, Redo2, Trash2, Lock, MousePointer,
+  ChevronDown, ChevronUp, ArrowDownToLine, ScanSearch
 } from 'lucide-react';
 
 const COL_HEADERS = ['Mo', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
-const OVERSCAN = 150;
 
-// Up to 5 vibrant color themes for active highlighted families
 const PALETTES = [
-  { id: 'cyan',   name: 'Cyan',   exact: '#06b6d4', member: '#67e8f9', bg: 'bg-cyan-950',   text: 'text-cyan-300',   dot: 'bg-cyan-400' },
-  { id: 'purple', name: 'Purple', exact: '#a855f7', member: '#c084fc', bg: 'bg-purple-950', text: 'text-purple-300', dot: 'bg-purple-400' },
-  { id: 'emerald',name: 'Emerald',exact: '#10b981', member: '#6ee7b7', bg: 'bg-emerald-950',text: 'text-emerald-300',dot: 'bg-emerald-400' },
-  { id: 'amber',  name: 'Amber',  exact: '#f59e0b', member: '#fcd34d', bg: 'bg-amber-950',  text: 'text-amber-300',  dot: 'bg-amber-400' },
-  { id: 'pink',   name: 'Pink',   exact: '#ec4899', member: '#f472b6', bg: 'bg-pink-950',   text: 'text-pink-300',   dot: 'bg-pink-400' }
+  { id: 'cyan',    name: 'Cyan',    exact: '#06b6d4', member: '#67e8f9', bg: 'bg-cyan-950',    text: 'text-cyan-300' },
+  { id: 'purple',  name: 'Purple',  exact: '#a855f7', member: '#c084fc', bg: 'bg-purple-950',  text: 'text-purple-300' },
+  { id: 'emerald', name: 'Emerald', exact: '#10b981', member: '#6ee7b7', bg: 'bg-emerald-950', text: 'text-emerald-300' },
+  { id: 'amber',   name: 'Amber',   exact: '#f59e0b', member: '#fcd34d', bg: 'bg-amber-950',   text: 'text-amber-300' },
+  { id: 'pink',    name: 'Pink',    exact: '#ec4899', member: '#f472b6', bg: 'bg-pink-950',    text: 'text-pink-300' }
 ];
 
-// Helper to compute all 8 family jodis (cut, reverse, cut-reverse, etc.)
+const DRAW_COLORS = [
+  { hex: '#ef4444', name: 'Red' },
+  { hex: '#06b6d4', name: 'Cyan' },
+  { hex: '#f59e0b', name: 'Amber' },
+  { hex: '#10b981', name: 'Emerald' },
+  { hex: '#ec4899', name: 'Pink' }
+];
+
 const getJodiFamily = (jodiStr) => {
   if (!jodiStr || !/^\d{2}$/.test(jodiStr)) return new Set();
   const o = parseInt(jodiStr[0], 10);
   const c = parseInt(jodiStr[1], 10);
-
   const cut = (d) => (d + 5) % 10;
-
-  const f1 = `${o}${c}`;          // direct
-  const f2 = `${cut(o)}${c}`;     // open cut
-  const f3 = `${o}${cut(c)}`;     // close cut
-  const f4 = `${cut(o)}${cut(c)}`;// double cut
-
-  const f5 = `${c}${o}`;          // reverse
-  const f6 = `${cut(c)}${o}`;     // reverse open cut
-  const f7 = `${c}${cut(o)}`;     // reverse close cut
-  const f8 = `${cut(c)}${cut(o)}`;// reverse double cut
-
-  return new Set([f1, f2, f3, f4, f5, f6, f7, f8]);
+  return new Set([
+    `${o}${c}`,
+    `${cut(o)}${c}`,
+    `${o}${cut(c)}`,
+    `${cut(o)}${cut(c)}`,
+    `${c}${o}`,
+    `${cut(c)}${o}`,
+    `${c}${cut(o)}`,
+    `${cut(c)}${cut(o)}`
+  ]);
 };
+
+const isHolidayVal = (val) => {
+  if (!val) return false;
+  const v = val.toUpperCase();
+  return v === '*' || v === 'X' || v === '**';
+};
+
+/**
+ * Memoized locked chart table — isolated from chat typing, toolbar clicks, and pen drags!
+ */
+const FinderChartTable = React.memo(({
+  theadRef,
+  visibleRows,
+  startRow,
+  colsInput,
+  rowHeight,
+  topPadding,
+  bottomPadding,
+  isPanaChart,
+  density,
+  activeMatchMap,
+  botCircleMap,
+  hoveredPairId,
+  selectedPairId,
+  spotlightCellKey,
+  activeFamilies,
+  pressingCell,
+  pressProgress,
+  isInspectMode,
+  onStartPress,
+  onCancelPress,
+  onCellClick
+}) => {
+  const getCellFamilyInfo = useCallback((val) => {
+    if (!val || activeFamilies.length === 0) return null;
+    for (const fam of activeFamilies) {
+      if (val === fam.jodi) return { isExact: true, colorObj: fam.colorObj };
+      if (fam.familySet.has(val)) return { isExact: false, colorObj: fam.colorObj };
+    }
+    return null;
+  }, [activeFamilies]);
+
+  const jodiFontClass = isPanaChart
+    ? density === 'compact'
+      ? 'text-xs sm:text-base'
+      : density === 'large'
+      ? 'text-base sm:text-2xl'
+      : 'text-sm sm:text-xl'
+    : density === 'compact'
+    ? 'text-sm sm:text-lg'
+    : density === 'large'
+    ? 'text-lg sm:text-3xl'
+    : 'text-base sm:text-2xl';
+
+  const panaFontClass =
+    density === 'compact'
+      ? 'text-[7px] sm:text-[9px]'
+      : density === 'large'
+      ? 'text-[9px] sm:text-[11px]'
+      : 'text-[8px] sm:text-[10px]';
+
+  return (
+    <table className="w-full table-fixed beige-chart-table relative z-10">
+      <thead ref={theadRef} className="sticky top-0 z-20 shadow-md bg-white border-b-2 border-slate-950">
+        <tr>
+          <th className="w-10 sm:w-12 py-1 text-center font-black text-slate-950 text-[11px] sm:text-sm border border-slate-950 bg-slate-100">
+            #
+          </th>
+          {Array.from({ length: colsInput }).map((_, cIdx) => (
+            <th
+              key={cIdx}
+              className="py-1 text-center font-black text-slate-950 text-[11px] sm:text-sm border border-slate-950 bg-slate-100"
+            >
+              {COL_HEADERS[cIdx] || `Col ${cIdx + 1}`}
+            </th>
+          ))}
+        </tr>
+      </thead>
+
+      <tbody>
+        {topPadding > 0 && (
+          <tr>
+            <td colSpan={colsInput + 1} style={{ height: `${topPadding}px`, padding: 0, border: 'none' }} />
+          </tr>
+        )}
+
+        {visibleRows.map((row, relativeRIdx) => {
+          const rIdx = startRow + relativeRIdx;
+          return (
+            <tr key={rIdx} style={{ height: `${rowHeight}px` }}>
+              <td className="text-center font-black text-slate-950 text-[11px] sm:text-sm bg-slate-100 border border-slate-950 align-middle px-0.5 select-none">
+                {rIdx + 1}
+              </td>
+
+              {row.map((cell, cIdx) => {
+                const cellKey = `${rIdx}_${cIdx}`;
+                const val = cell?.val || '';
+                const openPana = (cell?.openPana || '').toString().trim();
+                const closePana = (cell?.closePana || '').toString().trim();
+                const red = isRedPair(val);
+                const holiday = isHolidayVal(val);
+
+                const matchItem = activeMatchMap[cellKey];
+                const botCircle = botCircleMap[cellKey];
+                const isSpotlight = spotlightCellKey === cellKey;
+                const isHoveredPair =
+                  matchItem &&
+                  matchItem.pairId &&
+                  (matchItem.pairId === hoveredPairId || matchItem.pairId === selectedPairId);
+                const pColor = matchItem?.color || '#f59e0b';
+
+                const familyInfo = getCellFamilyInfo(val);
+                const isFamilyHighlight = !!familyInfo;
+                const isBeingPressed = pressingCell === cellKey;
+
+                let cellBg = '#fef9c3';
+                let cellBorderColor = '#020617';
+                let cellBorderWidth = '1px';
+                let cellShadow = 'none';
+
+                if (matchItem) {
+                  cellBg = isHoveredPair ? `${pColor}ff` : `${pColor}60`;
+                  cellBorderColor = isHoveredPair ? '#000000' : pColor;
+                  cellBorderWidth = isHoveredPair ? '3px' : '2px';
+                  cellShadow = isHoveredPair
+                    ? `0 0 14px ${pColor} inset, 0 0 0 2px #000000`
+                    : `0 0 8px ${pColor}70 inset`;
+                } else if (isFamilyHighlight) {
+                  const fColor = familyInfo.isExact ? familyInfo.colorObj.exact : familyInfo.colorObj.member;
+                  cellBg = familyInfo.isExact ? `${fColor}50` : `${fColor}26`;
+                  cellBorderColor = fColor;
+                  cellBorderWidth = familyInfo.isExact ? '3px' : '2px';
+                  cellShadow = `0 0 10px ${fColor}90 inset`;
+                } else if (holiday) {
+                  cellBg = '#f1f5f9';
+                } else if (red) {
+                  cellBg = '#fee2e2';
+                }
+
+                const circleColor = botCircle?.color || '#ef4444';
+
+                return (
+                  <td
+                    key={cIdx}
+                    onMouseDown={() => isInspectMode && onStartPress(rIdx, cIdx, val)}
+                    onMouseUp={onCancelPress}
+                    onMouseLeave={onCancelPress}
+                    onTouchStart={() => isInspectMode && onStartPress(rIdx, cIdx, val)}
+                    onTouchEnd={onCancelPress}
+                    onTouchCancel={onCancelPress}
+                    onClick={() => isInspectMode && onCellClick(rIdx, cIdx, matchItem)}
+                    style={{
+                      backgroundColor: cellBg,
+                      borderColor: isSpotlight ? '#f59e0b' : cellBorderColor,
+                      borderWidth: isSpotlight ? '3px' : cellBorderWidth,
+                      boxShadow: isSpotlight
+                        ? '0 0 0 3px #f59e0b, 0 0 16px rgba(245,158,11,0.75) inset'
+                        : cellShadow
+                    }}
+                    className={`text-center align-middle font-mono font-black select-none relative ${
+                      isInspectMode ? 'cursor-pointer' : ''
+                    } ${matchItem || isFamilyHighlight || isSpotlight ? 'z-10' : ''}`}
+                  >
+                    {isBeingPressed && (
+                      <div className="absolute inset-0 bg-cyan-500/30 z-30 flex items-center justify-center pointer-events-none">
+                        <span className="text-[10px] font-black text-cyan-950 bg-cyan-300 px-1 rounded shadow">
+                          {Math.round(pressProgress)}%
+                        </span>
+                      </div>
+                    )}
+
+                    {isFamilyHighlight && !matchItem && (
+                      <div className="absolute top-0.5 right-0.5 z-20 pointer-events-none">
+                        <span
+                          style={{ backgroundColor: familyInfo.colorObj.exact }}
+                          className={`block rounded-full border border-slate-950/80 ${
+                            familyInfo.isExact ? 'w-2 h-2' : 'w-1.5 h-1.5'
+                          }`}
+                        />
+                      </div>
+                    )}
+
+                    {/* Crisp Bot Circle Indicator (tight fit around Open Pana, Close Pana, or Jodi) */}
+                    {botCircle && (
+                      <div
+                        style={{
+                          borderColor: circleColor,
+                          boxShadow: `0 0 7px ${circleColor}99`
+                        }}
+                        className={`pointer-events-none absolute z-20 border-[2.5px] ${
+                          botCircle.targetPart === 'openPana' && isPanaChart
+                            ? 'inset-y-0.5 left-0.5 w-[31%] rounded-lg bg-red-500/10'
+                            : botCircle.targetPart === 'closePana' && isPanaChart
+                            ? 'inset-y-0.5 right-0.5 w-[31%] rounded-lg bg-purple-500/10'
+                            : 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 sm:w-11 sm:h-11 rounded-full'
+                        }`}
+                      />
+                    )}
+
+                    {matchItem && matchItem.isProjectionCell ? (
+                      <div className="flex flex-col items-center justify-center p-0.5 leading-none">
+                        <span className="text-[10px] sm:text-xs font-black font-mono tracking-tight text-pink-700 bg-pink-100 px-1 py-0.5 rounded border border-pink-500 shadow-sm">
+                          {matchItem.val}
+                        </span>
+                      </div>
+                    ) : isPanaChart ? (
+                      <div className="flex items-center justify-between px-0.5 sm:px-1.5 leading-none gap-0.5">
+                        <div className={`flex flex-col items-center font-bold text-slate-800 leading-[1.05] w-[28%] ${panaFontClass}`}>
+                          {openPana ? openPana.split('').map((d, di) => <span key={di}>{d}</span>) : <span>-</span>}
+                        </div>
+                        <span
+                          className={`${jodiFontClass} font-black font-mono tracking-tighter ${
+                            red ? 'red-pair-text' : 'normal-jodi-text'
+                          }`}
+                        >
+                          {val || ''}
+                        </span>
+                        <div className={`flex flex-col items-center font-bold text-slate-800 leading-[1.05] w-[28%] ${panaFontClass}`}>
+                          {closePana ? closePana.split('').map((d, di) => <span key={di}>{d}</span>) : <span>-</span>}
+                        </div>
+                      </div>
+                    ) : (
+                      <span
+                        className={`${jodiFontClass} font-black font-mono tracking-tighter ${
+                          red ? 'red-pair-text' : 'normal-jodi-text'
+                        }`}
+                      >
+                        {val || ''}
+                      </span>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          );
+        })}
+
+        {bottomPadding > 0 && (
+          <tr>
+            <td colSpan={colsInput + 1} style={{ height: `${bottomPadding}px`, padding: 0, border: 'none' }} />
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+});
 
 export const ChartFinder = () => {
   const { charts = {}, activeChartName, setActiveChartName } = useChart();
-  const [selectedChart, setSelectedChart] = useState(activeChartName || Object.keys(charts)[0] || 'MAIN BAZAR');
+  const [selectedChart, setSelectedChart] = useState(
+    activeChartName || Object.keys(charts)[0] || 'MAIN BAZAR'
+  );
 
-  const [searchQuery, setSearchQuery] = useState('');
+  // Sync automatically if user changes active chart in another tab (Chart / Store)
+  useEffect(() => {
+    if (activeChartName && charts[activeChartName] && activeChartName !== selectedChart) {
+      setSelectedChart(activeChartName);
+    }
+  }, [activeChartName]);
+
+  // Unified command / search state (single clean input!)
+  const [commandInput, setCommandInput] = useState('');
+  const [activeSearchQuery, setActiveSearchQuery] = useState('');
   const [hoveredPairId, setHoveredPairId] = useState(null);
   const [selectedPairId, setSelectedPairId] = useState(null);
+  const [spotlightCellKey, setSpotlightCellKey] = useState(null);
 
-  // SEQUENCE TOTAL OPTIONS STATE
+  // Sequence Total Controls
   const [seqGap, setSeqGap] = useState(0);
   const [seqDirection, setSeqDirection] = useState('both');
 
-  // PROJECTION DETAILS MODAL STATE
+  // Projection Modal & Origin Breakdown
   const [selectedProjModal, setSelectedProjModal] = useState(null);
-
-  // OPEN-CLOSE FINDER ENGINE STATE
-  const [openCloseMode, setOpenCloseMode] = useState(false);
-  const [selectedTargetRow, setSelectedTargetRow] = useState(1);
-  const [selectedTargetCol, setSelectedTargetCol] = useState(0); // 0 = Mon
   const [originResult, setOriginResult] = useState(null);
 
-  // MULTI-FAMILY HIGHLIGHT STATE (Up to 5 active families with distinct color palettes)
+  // Multi-Family Highlight State
   const [activeFamilies, setActiveFamilies] = useState([]);
 
-  // PRESS-AND-HOLD GESTURE STATE (1000ms threshold)
-  const [pressingCell, setPressingCell] = useState(null); // format: `${r}_${c}`
-  const [pressProgress, setPressProgress] = useState(0);  // 0 -> 100%
+  // Press-and-Hold Family Gesture
+  const [pressingCell, setPressingCell] = useState(null);
+  const [pressProgress, setPressProgress] = useState(0);
   const pressTimerRef = useRef(null);
   const progressAnimRef = useRef(null);
 
+  // Refs for scroll & SVG alignment
   const containerRef = useRef(null);
   const tableWrapRef = useRef(null);
   const theadRef = useRef(null);
   const matchesBarRef = useRef(null);
   const chatEndRef = useRef(null);
   const [scrollTop, setScrollTop] = useState(0);
+  const [theadHeight, setTheadHeight] = useState(30);
 
-  // SMART CHAT ASSISTANT STATE
-  const [chatInput, setChatInput] = useState('');
+  // Chat State (compact live reply + expandable history drawer)
   const [chatMessages, setChatMessages] = useState([
     {
       role: 'bot',
-      text: 'Hi bro! Nenu nee Smart Find Bot. Telugu-English (Tenglish) or English lo edaina adugu:\n• "54 lo open pana ni circle chey"\n• "54 ki open pana ekkadaina undha?"\n• "twin chupinchu" / "last cell scan chey"'
+      text: 'Hi bro! Tenglish or English lo edaina adugu — "54 lo open pana ni circle chey", "twin chupinchu", "open 5", "total 9", or Pen/Circle/Erase tho draw chesi "Scan Drawn" nokku!',
+      matches: []
     }
   ]);
-  const [isChatOpen, setIsChatOpen] = useState(true);
+  const [showChatHistory, setShowChatHistory] = useState(false);
 
-  // INTERACTIVE DRAWING & BOT ANNOTATION STATE (with unified Undo stack)
-  const [drawTool, setDrawTool] = useState('inspect'); // 'inspect' | 'pen' | 'circle' | 'line'
+  // Drawing Studio State + Snapshot History (Full Undo + Redo!)
+  const [drawTool, setDrawTool] = useState('inspect'); // inspect | pen | circle | line | arrow | erase
   const [drawColor, setDrawColor] = useState('#ef4444');
-  const [userDrawings, setUserDrawings] = useState([]); // { id, type: 'pen'|'circle'|'line', points|xPct,y,rPx|from,to, color }
-  const [botAnnotations, setBotAnnotations] = useState([]); // { type: 'circle'|'line', r, c, from, to, color, targetPart, label }
-  const [undoStack, setUndoStack] = useState([]); // ['user' | 'bot']
-  const [activeStroke, setActiveStroke] = useState(null);
-  const [theadHeight, setTheadHeight] = useState(32);
+  const [strokeWidth, setStrokeWidth] = useState(3);
+  const [density, setDensity] = useState('normal'); // compact | normal | large
+  const [userDrawings, setUserDrawings] = useState([]);
+  const [botAnnotations, setBotAnnotations] = useState([]);
+  const [historyPast, setHistoryPast] = useState([]);
+  const [historyFuture, setHistoryFuture] = useState([]);
 
   const activeChartObj = charts[selectedChart] || null;
   const grid = activeChartObj ? activeChartObj.data : [];
   const colsInput = activeChartObj ? activeChartObj.cols : 7;
+
+  // Detect Jodi/Pana pairing for the active market so user can toggle in 1 click!
+  const chartKeys = useMemo(() => Object.keys(charts), [charts]);
+  const baseMarketName = useMemo(() => stripPanaSuffix(selectedChart), [selectedChart]);
+  const pairedJodiKey = useMemo(
+    () => chartKeys.find((k) => !/\(PANA\)$/i.test(k) && stripPanaSuffix(k) === baseMarketName) || null,
+    [chartKeys, baseMarketName]
+  );
+  const pairedPanaKey = useMemo(
+    () => chartKeys.find((k) => /\(PANA\)$/i.test(k) && stripPanaSuffix(k) === baseMarketName) || null,
+    [chartKeys, baseMarketName]
+  );
+
   const isPanaChart = useMemo(() => {
     if (/\(PANA\)$/i.test(selectedChart)) return true;
     for (let r = Math.max(0, grid.length - 5); r < grid.length; r++) {
@@ -110,124 +388,135 @@ export const ChartFinder = () => {
     }
     return false;
   }, [selectedChart, grid]);
-  const rowHeight = isPanaChart ? 54 : 38;
 
-  // Calculate high chance candidate Jodis for projected target total
+  const rowHeight = useMemo(() => {
+    if (isPanaChart) return density === 'compact' ? 46 : density === 'large' ? 64 : 54;
+    return density === 'compact' ? 32 : density === 'large' ? 46 : 38;
+  }, [isPanaChart, density]);
+
+  const switchChart = useCallback((nextKey) => {
+    if (!nextKey || !charts[nextKey]) return;
+    setSelectedChart(nextKey);
+    if (setActiveChartName) setActiveChartName(nextKey);
+    setOriginResult(null);
+    setSpotlightCellKey(null);
+  }, [charts, setActiveChartName]);
+
+  // Snapshot helpers for rock-solid Undo / Redo across Pen, Circle, Line, Arrow, Erase, Clear, and Bot Actions
+  const pushSnapshot = useCallback((curUser, curBot) => {
+    setHistoryPast((prev) => [...prev.slice(-29), { user: curUser, bot: curBot }]);
+    setHistoryFuture([]);
+  }, []);
+
+  const handleCommitStroke = useCallback((stroke) => {
+    pushSnapshot(userDrawings, botAnnotations);
+    setUserDrawings((prev) => [...prev, stroke]);
+  }, [pushSnapshot, userDrawings, botAnnotations]);
+
+  const handleEraseHits = useCallback((hitUserIds, hitBotIds) => {
+    if (hitUserIds.length === 0 && hitBotIds.length === 0) return;
+    pushSnapshot(userDrawings, botAnnotations);
+    if (hitUserIds.length > 0) {
+      const setU = new Set(hitUserIds);
+      setUserDrawings((prev) => prev.filter((d) => !setU.has(d.id)));
+    }
+    if (hitBotIds.length > 0) {
+      const setB = new Set(hitBotIds);
+      setBotAnnotations((prev) => prev.filter((b) => !setB.has(b.id)));
+    }
+  }, [pushSnapshot, userDrawings, botAnnotations]);
+
+  const handleUndo = useCallback(() => {
+    setHistoryPast((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setHistoryFuture((f) => [...f.slice(-29), { user: userDrawings, bot: botAnnotations }]);
+      setUserDrawings(last.user);
+      setBotAnnotations(last.bot);
+      return prev.slice(0, -1);
+    });
+  }, [userDrawings, botAnnotations]);
+
+  const handleRedo = useCallback(() => {
+    setHistoryFuture((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev[prev.length - 1];
+      setHistoryPast((p) => [...p.slice(-29), { user: userDrawings, bot: botAnnotations }]);
+      setUserDrawings(next.user);
+      setBotAnnotations(next.bot);
+      return prev.slice(0, -1);
+    });
+  }, [userDrawings, botAnnotations]);
+
+  const handleClearDrawings = useCallback(() => {
+    if (userDrawings.length === 0 && botAnnotations.length === 0 && !activeSearchQuery) return;
+    pushSnapshot(userDrawings, botAnnotations);
+    setUserDrawings([]);
+    setBotAnnotations([]);
+    setActiveSearchQuery('');
+    setOriginResult(null);
+    setSpotlightCellKey(null);
+  }, [pushSnapshot, userDrawings, botAnnotations, activeSearchQuery]);
+
+  // Measure sticky header height for accurate SVG overlay coordinates
+  useEffect(() => {
+    if (theadRef.current) {
+      setTheadHeight(theadRef.current.getBoundingClientRect().height || 30);
+    }
+  }, [selectedChart, colsInput, isPanaChart, density]);
+
+  useEffect(() => {
+    if (showChatHistory && chatEndRef.current) {
+      chatEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [chatMessages, showChatHistory]);
+
+  // Candidate Jodis for Projection Modal
   const calculateCandidateChances = useCallback((colIdx, projTotal) => {
     if (projTotal === undefined || projTotal === null || !grid) return [];
-
     const candidateJodis = [];
     for (let d1 = 0; d1 <= 9; d1++) {
       for (let d2 = 0; d2 <= 9; d2++) {
-        if ((d1 + d2) % 10 === projTotal) {
-          candidateJodis.push(`${d1}${d2}`);
-        }
+        if ((d1 + d2) % 10 === projTotal) candidateJodis.push(`${d1}${d2}`);
       }
     }
-
     const colCountMap = {};
     const totalCountMap = {};
-    grid.forEach(row => {
+    grid.forEach((row) => {
       if (!row) return;
       row.forEach((cell, c) => {
         const v = cell?.val;
         if (v && /^\d{2}$/.test(v)) {
           totalCountMap[v] = (totalCountMap[v] || 0) + 1;
-          if (c === colIdx) {
-            colCountMap[v] = (colCountMap[v] || 0) + 1;
-          }
+          if (c === colIdx) colCountMap[v] = (colCountMap[v] || 0) + 1;
         }
       });
     });
-
-    const scored = candidateJodis.map(jodi => {
-      const colFreq = colCountMap[jodi] || 0;
-      const totalFreq = totalCountMap[jodi] || 0;
-      const openD = parseInt(jodi[0], 10);
-      const closeD = parseInt(jodi[1], 10);
-
-      let score = 70 + (colFreq * 9) + (totalFreq * 3);
-      if (openD === closeD) score += 4;
-      const chancePct = Math.min(97, Math.max(52, score));
-
-      return { jodi, chancePct, colFreq, totalFreq };
-    });
-
-    scored.sort((a, b) => b.chancePct - a.chancePct);
-    return scored;
+    return candidateJodis
+      .map((jodi) => {
+        const colFreq = colCountMap[jodi] || 0;
+        const totalFreq = totalCountMap[jodi] || 0;
+        let score = 70 + colFreq * 9 + totalFreq * 3 + (jodi[0] === jodi[1] ? 4 : 0);
+        return { jodi, chancePct: Math.min(97, Math.max(52, score)), colFreq, totalFreq };
+      })
+      .sort((a, b) => b.chancePct - a.chancePct);
   }, [grid]);
 
-  // Toggle or add a family to active state
+  // Family highlight helpers
   const toggleJodiFamily = useCallback((jodiStr) => {
     if (!jodiStr || !/^\d{2}$/.test(jodiStr)) return;
-
     setActiveFamilies((prev) => {
-      const existingIdx = prev.findIndex((f) => f.jodi === jodiStr);
-      if (existingIdx !== -1) {
-        return prev.filter((f) => f.jodi !== jodiStr);
-      }
+      if (prev.some((f) => f.jodi === jodiStr)) return prev.filter((f) => f.jodi !== jodiStr);
       if (prev.length >= 5) {
-        const nextPalette = prev[0].colorObj;
-        const newFam = {
-          jodi: jodiStr,
-          familySet: getJodiFamily(jodiStr),
-          colorObj: nextPalette
-        };
-        return [...prev.slice(1), newFam];
+        return [...prev.slice(1), { jodi: jodiStr, familySet: getJodiFamily(jodiStr), colorObj: prev[0].colorObj }];
       }
-
-      const usedPaletteIds = new Set(prev.map((f) => f.colorObj.id));
-      const availablePalette = PALETTES.find((p) => !usedPaletteIds.has(p.id)) || PALETTES[prev.length % PALETTES.length];
-
-      return [
-        ...prev,
-        {
-          jodi: jodiStr,
-          familySet: getJodiFamily(jodiStr),
-          colorObj: availablePalette
-        }
-      ];
+      const used = new Set(prev.map((f) => f.colorObj.id));
+      const colorObj = PALETTES.find((p) => !used.has(p.id)) || PALETTES[prev.length % PALETTES.length];
+      return [...prev, { jodi: jodiStr, familySet: getJodiFamily(jodiStr), colorObj }];
     });
   }, []);
 
-  const removeFamily = useCallback((jodiStr) => {
-    setActiveFamilies((prev) => prev.filter((f) => f.jodi !== jodiStr));
-  }, []);
-
-  const clearAllFamilies = useCallback(() => {
-    setActiveFamilies([]);
-  }, []);
-
-  // PRESS-AND-HOLD HANDLERS
-  const startPressTimer = (rIdx, cIdx, cellVal) => {
-    if (!cellVal || !/^\d{2}$/.test(cellVal)) return;
-
-    cancelPressTimer();
-    const cellKey = `${rIdx}_${cIdx}`;
-    setPressingCell(cellKey);
-    setPressProgress(0);
-
-    const startTime = Date.now();
-    const duration = 1000;
-
-    const updateProgress = () => {
-      const elapsed = Date.now() - startTime;
-      const pct = Math.min(100, (elapsed / duration) * 100);
-      setPressProgress(pct);
-
-      if (pct < 100) {
-        progressAnimRef.current = requestAnimationFrame(updateProgress);
-      }
-    };
-    progressAnimRef.current = requestAnimationFrame(updateProgress);
-
-    pressTimerRef.current = setTimeout(() => {
-      toggleJodiFamily(cellVal);
-      cancelPressTimer();
-    }, duration);
-  };
-
-  const cancelPressTimer = () => {
+  const cancelPressTimer = useCallback(() => {
     if (pressTimerRef.current) {
       clearTimeout(pressTimerRef.current);
       pressTimerRef.current = null;
@@ -238,15 +527,34 @@ export const ChartFinder = () => {
     }
     setPressingCell(null);
     setPressProgress(0);
-  };
+  }, []);
 
-  // Run natural language NLP query parser on active grid
+  const startPressTimer = useCallback((rIdx, cIdx, cellVal) => {
+    if (!cellVal || !/^\d{2}$/.test(cellVal)) return;
+    cancelPressTimer();
+    setPressingCell(`${rIdx}_${cIdx}`);
+    setPressProgress(0);
+    const startTime = Date.now();
+    const duration = 900;
+    const tick = () => {
+      const pct = Math.min(100, ((Date.now() - startTime) / duration) * 100);
+      setPressProgress(pct);
+      if (pct < 100) progressAnimRef.current = requestAnimationFrame(tick);
+    };
+    progressAnimRef.current = requestAnimationFrame(tick);
+    pressTimerRef.current = setTimeout(() => {
+      toggleJodiFamily(cellVal);
+      cancelPressTimer();
+    }, duration);
+  }, [cancelPressTimer, toggleJodiFamily]);
+
+  // Relational query engine runs ONLY on submitted `activeSearchQuery` (zero typing lag!)
   const queryResult = useMemo(() => {
-    if (!grid || grid.length === 0) return { matches: [], isRelational: false, stats: {} };
-    return queryChart(grid, searchQuery, { gap: seqGap, direction: seqDirection });
-  }, [grid, searchQuery, seqGap, seqDirection]);
+    if (!grid || grid.length === 0 || !activeSearchQuery) return { matches: [], isRelational: false };
+    return queryChart(grid, activeSearchQuery, { gap: seqGap, direction: seqDirection });
+  }, [grid, activeSearchQuery, seqGap, seqDirection]);
 
-  const { matches = [], parsedFilter, isRelational = false, stats = {}, relationalGroups = [] } = queryResult;
+  const { matches = [], isRelational = false } = queryResult;
 
   const matchMap = useMemo(() => {
     const map = {};
@@ -256,250 +564,10 @@ export const ChartFinder = () => {
     return map;
   }, [matches]);
 
-  const isHoliday = (val) => {
-    if (!val) return false;
-    const v = val.toUpperCase();
-    return v === '*' || v === 'X' || v === '**';
-  };
-
-  const scrollRafRef = useRef(null);
-
-  const handleScroll = useCallback((e) => {
-    const rawTop = e.currentTarget.scrollTop;
-    if (scrollRafRef.current !== null) return;
-    scrollRafRef.current = window.requestAnimationFrame(() => {
-      scrollRafRef.current = null;
-      const step = Math.max(1, rowHeight * 6);
-      const bucketed = Math.floor(rawTop / step) * step;
-      setScrollTop((prev) => (prev === bucketed ? prev : bucketed));
-    });
-  }, [rowHeight]);
-
-  useEffect(() => () => {
-    if (scrollRafRef.current !== null) window.cancelAnimationFrame(scrollRafRef.current);
-  }, []);
-
-  const scrollToRowIndex = useCallback((rIdx) => {
-    if (containerRef.current) {
-      const targetScroll = Math.max(0, rIdx * rowHeight - 80);
-      containerRef.current.scrollTo({ top: targetScroll, behavior: 'smooth' });
-    }
-  }, [rowHeight]);
-
-  const runOriginAnalysis = useCallback((rIdx, cIdx) => {
-    if (rIdx === undefined || cIdx === undefined || rIdx < 0 || !grid[rIdx]) return;
-    const res = analyzeCellOrigin(grid, rIdx, cIdx);
-    setOriginResult(res);
-    setSelectedTargetRow(rIdx + 1);
-    setSelectedTargetCol(cIdx);
-    setOpenCloseMode(true);
-    scrollToRowIndex(rIdx);
-  }, [grid, scrollToRowIndex]);
-
-  useEffect(() => {
-    if (matches && matches.length > 0 && matches[0].r !== undefined) {
-      scrollToRowIndex(matches[0].r);
-    }
-  }, [searchQuery, matches.length, scrollToRowIndex]);
-
-  // Auto-scroll matches bar to the right (latest occurrences) when matches change
-  useEffect(() => {
-    if (matchesBarRef.current && matches.length > 0) {
-      matchesBarRef.current.scrollLeft = matchesBarRef.current.scrollWidth;
-    }
-  }, [matches]);
-
-  // Measure sticky thead height for accurate SVG line/circle coordinates
-  useEffect(() => {
-    if (theadRef.current) {
-      setTheadHeight(theadRef.current.getBoundingClientRect().height || 32);
-    }
-  }, [selectedChart, colsInput, isPanaChart]);
-
-  // Auto-scroll chat to latest message
-  useEffect(() => {
-    if (chatEndRef.current) {
-      chatEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  }, [chatMessages]);
-
-  const handleUndo = useCallback(() => {
-    if (undoStack.length > 0) {
-      const lastSource = undoStack[undoStack.length - 1];
-      setUndoStack((prev) => prev.slice(0, -1));
-      if (lastSource === 'user') {
-        setUserDrawings((prev) => prev.slice(0, -1));
-      } else {
-        setBotAnnotations((prev) => prev.slice(0, -1));
-      }
-    } else if (userDrawings.length > 0) {
-      setUserDrawings((prev) => prev.slice(0, -1));
-    } else if (botAnnotations.length > 0) {
-      setBotAnnotations((prev) => prev.slice(0, -1));
-    }
-  }, [undoStack, userDrawings.length, botAnnotations.length]);
-
-  const handleClearDrawings = useCallback(() => {
-    setUserDrawings([]);
-    setBotAnnotations([]);
-    setUndoStack([]);
-    setActiveStroke(null);
-  }, []);
-
-  // Pointer drawing handlers on table wrapper
-  const getRelativePoint = useCallback((e) => {
-    const wrap = tableWrapRef.current;
-    if (!wrap) return null;
-    const rect = wrap.getBoundingClientRect();
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-    const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
-    const y = Math.max(0, Math.min(rect.height, clientY - rect.top));
-    return { xPct: rect.width > 0 ? (x / rect.width) * 100 : 0, x, y, width: rect.width };
-  }, []);
-
-  const handleDrawPointerDown = useCallback((e) => {
-    if (drawTool === 'inspect') return;
-    const pt = getRelativePoint(e);
-    if (!pt) return;
-    if (drawTool === 'pen') {
-      setActiveStroke({ id: Date.now(), type: 'pen', color: drawColor, points: [{ xPct: pt.xPct, y: pt.y }] });
-    } else if (drawTool === 'circle') {
-      setActiveStroke({ id: Date.now(), type: 'circle', color: drawColor, cxPct: pt.xPct, cy: pt.y, startX: pt.x, startY: pt.y, rPx: 18 });
-    } else if (drawTool === 'line') {
-      setActiveStroke({ id: Date.now(), type: 'line', color: drawColor, x1Pct: pt.xPct, y1: pt.y, x2Pct: pt.xPct, y2: pt.y });
-    }
-  }, [drawTool, drawColor, getRelativePoint]);
-
-  const handleDrawPointerMove = useCallback((e) => {
-    if (!activeStroke || drawTool === 'inspect') return;
-    const pt = getRelativePoint(e);
-    if (!pt) return;
-    if (activeStroke.type === 'pen') {
-      setActiveStroke((prev) => prev ? { ...prev, points: [...prev.points, { xPct: pt.xPct, y: pt.y }] } : null);
-    } else if (activeStroke.type === 'circle') {
-      const dist = Math.hypot(pt.x - activeStroke.startX, pt.y - activeStroke.startY);
-      setActiveStroke((prev) => prev ? { ...prev, rPx: Math.max(12, Math.min(90, dist)) } : null);
-    } else if (activeStroke.type === 'line') {
-      setActiveStroke((prev) => prev ? { ...prev, x2Pct: pt.xPct, y2: pt.y } : null);
-    }
-  }, [activeStroke, drawTool, getRelativePoint]);
-
-  const handleDrawPointerUp = useCallback(() => {
-    if (!activeStroke) return;
-    setUserDrawings((prev) => [...prev, activeStroke]);
-    setUndoStack((prev) => [...prev, 'user']);
-    setActiveStroke(null);
-  }, [activeStroke]);
-
-  // Send message to Smart Find Chat Engine
-  const handleSendChat = useCallback((overrideMsg) => {
-    const text = (overrideMsg !== undefined ? overrideMsg : chatInput).trim();
-    if (!text) return;
-
-    const result = processFinderChat({
-      message: text,
-      charts,
-      activeChartKey: selectedChart,
-      userDrawings
-    });
-
-    setChatMessages((prev) => [
-      ...prev.slice(-24),
-      { role: 'user', text },
-      { role: 'bot', text: result.reply }
-    ]);
-
-    if (overrideMsg === undefined) setChatInput('');
-
-    if (result.switchChartKey && result.switchChartKey !== selectedChart && charts[result.switchChartKey]) {
-      setSelectedChart(result.switchChartKey);
-      if (setActiveChartName) setActiveChartName(result.switchChartKey);
-    }
-
-    if (result.searchQuery !== undefined) {
-      setSearchQuery(result.searchQuery);
-    }
-
-    if (result.annotationMode === 'clear') {
-      handleClearDrawings();
-      setOriginResult(null);
-    } else if (result.annotationMode === 'undo') {
-      handleUndo();
-    } else if (Array.isArray(result.botAnnotations)) {
-      if (result.annotationMode === 'append') {
-        setBotAnnotations((prev) => [...prev, ...result.botAnnotations]);
-      } else {
-        setBotAnnotations(result.botAnnotations);
-      }
-      setUndoStack((prev) => [...prev, 'bot']);
-    }
-
-    if (result.runOriginAt) {
-      const targetGrid = (charts[result.switchChartKey || selectedChart]?.data) || grid;
-      const origin = analyzeCellOrigin(targetGrid, result.runOriginAt.r, result.runOriginAt.c);
-      if (origin) {
-        setOriginResult(origin);
-        setSelectedTargetRow(result.runOriginAt.r + 1);
-        setSelectedTargetCol(result.runOriginAt.c);
-        setOpenCloseMode(true);
-      }
-    }
-
-    if (result.jumpToRow !== undefined) {
-      setTimeout(() => scrollToRowIndex(result.jumpToRow), 60);
-    }
-  }, [chatInput, charts, selectedChart, userDrawings, setActiveChartName, handleClearDrawings, handleUndo, grid, scrollToRowIndex]);
-
-  const presetQueries = [
-    'open-close finder',
-    'sequence totals',
-    'master game',
-    'close double',
-    '03 family',
-    '56 falti',
-    'mon open to open same and close to close one down',
-    'wed 9 total near 6 total'
-  ];
-
-  const totalRows = grid.length;
-
-  const { startRow, endRow, topPadding, bottomPadding } = useMemo(() => {
-    if (totalRows <= 60) {
-      return { startRow: 0, endRow: totalRows, topPadding: 0, bottomPadding: 0 };
-    }
-    const chunkSize = 18;
-    const currentChunk = Math.floor(scrollTop / (chunkSize * rowHeight));
-    const startIndex = Math.max(0, (currentChunk - 1) * chunkSize);
-    const endIndex = Math.min(totalRows, (currentChunk + 2) * chunkSize);
-    const topPad = startIndex * rowHeight;
-    const bottomPad = (totalRows - endIndex) * rowHeight;
-    return { startRow: startIndex, endRow: endIndex, topPadding: topPad, bottomPadding: bottomPad };
-  }, [scrollTop, totalRows, rowHeight]);
-
-  const visibleRows = useMemo(() => {
-    return grid.slice(startRow, endRow);
-  }, [grid, startRow, endRow]);
-
   const activeMatchMap = useMemo(() => {
-    if (originResult && originResult.matchMap) {
-      return { ...matchMap, ...originResult.matchMap };
-    }
+    if (originResult?.matchMap) return { ...matchMap, ...originResult.matchMap };
     return matchMap;
   }, [matchMap, originResult]);
-
-  const getCellFamilyInfo = useCallback((val) => {
-    if (!val || activeFamilies.length === 0) return null;
-    for (const fam of activeFamilies) {
-      if (val === fam.jodi) {
-        return { isExact: true, colorObj: fam.colorObj, jodi: fam.jodi };
-      }
-      if (fam.familySet.has(val)) {
-        return { isExact: false, colorObj: fam.colorObj, jodi: fam.jodi };
-      }
-    }
-    return null;
-  }, [activeFamilies]);
 
   const botCircleMap = useMemo(() => {
     const map = {};
@@ -511,268 +579,407 @@ export const ChartFinder = () => {
     return map;
   }, [botAnnotations]);
 
-  const botLines = useMemo(
-    () => botAnnotations.filter((a) => a.type === 'line' && a.from && a.to),
-    [botAnnotations]
-  );
+  // Smooth rAF scroll virtualization
+  const scrollRafRef = useRef(null);
+  const handleScroll = useCallback((e) => {
+    const rawTop = e.currentTarget.scrollTop;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const step = Math.max(1, rowHeight * 5);
+      const bucketed = Math.floor(rawTop / step) * step;
+      setScrollTop((prev) => (prev === bucketed ? prev : bucketed));
+    });
+  }, [rowHeight]);
 
-  const getColCenterPct = useCallback((cIdx) => {
-    // Table has col # (~48px / ~8%) + colsInput equal columns
-    const numColPct = 8;
-    const dataSpan = 100 - numColPct;
-    const colW = dataSpan / Math.max(1, colsInput);
-    return numColPct + (cIdx + 0.5) * colW;
-  }, [colsInput]);
+  useEffect(() => () => {
+    if (scrollRafRef.current !== null) window.cancelAnimationFrame(scrollRafRef.current);
+  }, []);
+
+  const scrollToRowIndex = useCallback((rIdx, cIdx = null) => {
+    if (containerRef.current && rIdx !== undefined && rIdx >= 0) {
+      const targetScroll = Math.max(0, rIdx * rowHeight - 90);
+      containerRef.current.scrollTo({ top: targetScroll, behavior: 'smooth' });
+      if (cIdx !== null) {
+        const key = `${rIdx}_${cIdx}`;
+        setSpotlightCellKey(key);
+        setTimeout(() => {
+          setSpotlightCellKey((cur) => (cur === key ? null : cur));
+        }, 2400);
+      }
+    }
+  }, [rowHeight]);
+
+  const handleCellClick = useCallback((rIdx, cIdx, matchItem) => {
+    if (matchItem && matchItem.isProjectionCell) {
+      const chances = calculateCandidateChances(cIdx, matchItem.nextProjTotal);
+      setSelectedProjModal({
+        rowNum: rIdx + 1,
+        day: DAY_NAMES[cIdx] || `Col ${cIdx + 1}`,
+        nextProjTotal: matchItem.nextProjTotal,
+        reason: matchItem.reason,
+        chances
+      });
+    } else {
+      const res = analyzeCellOrigin(grid, rIdx, cIdx);
+      if (res) {
+        setOriginResult(res);
+        scrollToRowIndex(rIdx, cIdx);
+      }
+    }
+  }, [grid, calculateCandidateChances, scrollToRowIndex]);
+
+  // Execute unified Smart Chat / Search command
+  const handleRunCommand = useCallback((overrideMsg) => {
+    const text = (overrideMsg !== undefined ? overrideMsg : commandInput).trim();
+    if (!text) return;
+
+    const drawnCells = extractCellsFromDrawings({
+      userDrawings,
+      theadHeight,
+      rowHeight,
+      colsInput,
+      totalRows: grid.length
+    });
+
+    const result = processFinderChat({
+      message: text,
+      charts,
+      activeChartKey: selectedChart,
+      drawnCells
+    });
+
+    setChatMessages((prev) => [
+      ...prev.slice(-24),
+      { role: 'user', text },
+      { role: 'bot', text: result.reply, matches: result.matches || [] }
+    ]);
+
+    if (overrideMsg === undefined) setCommandInput('');
+
+    if (result.switchChartKey && result.switchChartKey !== selectedChart && charts[result.switchChartKey]) {
+      setSelectedChart(result.switchChartKey);
+      if (setActiveChartName) setActiveChartName(result.switchChartKey);
+    }
+
+    if (result.searchQuery !== undefined) {
+      setActiveSearchQuery(result.searchQuery);
+    }
+
+    if (result.annotationMode === 'clear') {
+      handleClearDrawings();
+    } else if (result.annotationMode === 'undo') {
+      handleUndo();
+    } else if (result.annotationMode === 'redo') {
+      handleRedo();
+    } else if (Array.isArray(result.botAnnotations)) {
+      pushSnapshot(userDrawings, botAnnotations);
+      setBotAnnotations(
+        result.annotationMode === 'append'
+          ? [...botAnnotations, ...result.botAnnotations]
+          : result.botAnnotations
+      );
+    }
+
+    if (result.runOriginAt) {
+      const targetGrid = charts[result.switchChartKey || selectedChart]?.data || grid;
+      const origin = analyzeCellOrigin(targetGrid, result.runOriginAt.r, result.runOriginAt.c);
+      if (origin) setOriginResult(origin);
+    }
+
+    if (result.jumpToRow !== undefined) {
+      const firstChip = result.matches?.[0];
+      setTimeout(() => scrollToRowIndex(result.jumpToRow, firstChip ? firstChip.c : null), 70);
+    }
+  }, [
+    commandInput, userDrawings, botAnnotations, theadHeight, rowHeight, colsInput,
+    grid, charts, selectedChart, setActiveChartName, handleClearDrawings,
+    handleUndo, handleRedo, pushSnapshot, scrollToRowIndex
+  ]);
+
+  const handleScanDrawn = useCallback(() => {
+    const drawnCells = extractCellsFromDrawings({
+      userDrawings,
+      theadHeight,
+      rowHeight,
+      colsInput,
+      totalRows: grid.length
+    });
+    const res = scanDrawnCells({ cells: drawnCells, grid, chartKey: selectedChart });
+    setChatMessages((prev) => [
+      ...prev.slice(-24),
+      { role: 'user', text: '✨ Scan my drawn cells' },
+      { role: 'bot', text: res.reply, matches: res.matches || [] }
+    ]);
+    if (res.runOriginAt) {
+      const origin = analyzeCellOrigin(grid, res.runOriginAt.r, res.runOriginAt.c);
+      if (origin) setOriginResult(origin);
+    }
+    if (res.jumpToRow !== undefined) {
+      scrollToRowIndex(res.jumpToRow, res.runOriginAt?.c ?? null);
+    }
+  }, [userDrawings, theadHeight, rowHeight, colsInput, grid, selectedChart, scrollToRowIndex]);
+
+  const totalRows = grid.length;
+  const { startRow, endRow, topPadding, bottomPadding } = useMemo(() => {
+    if (totalRows <= 60) {
+      return { startRow: 0, endRow: totalRows, topPadding: 0, bottomPadding: 0 };
+    }
+    const chunkSize = 18;
+    const currentChunk = Math.floor(scrollTop / (chunkSize * rowHeight));
+    const startIndex = Math.max(0, (currentChunk - 1) * chunkSize);
+    const endIndex = Math.min(totalRows, (currentChunk + 2) * chunkSize);
+    return {
+      startRow: startIndex,
+      endRow: endIndex,
+      topPadding: startIndex * rowHeight,
+      bottomPadding: (totalRows - endIndex) * rowHeight
+    };
+  }, [scrollTop, totalRows, rowHeight]);
+
+  const visibleRows = useMemo(() => grid.slice(startRow, endRow), [grid, startRow, endRow]);
+
+  const latestBotMsg = useMemo(() => {
+    for (let i = chatMessages.length - 1; i >= 0; i--) {
+      if (chatMessages[i].role === 'bot') return chatMessages[i];
+    }
+    return null;
+  }, [chatMessages]);
+
+  const totalMarkedCount = botAnnotations.filter((a) => a.type === 'circle').length + userDrawings.length;
 
   return (
-    <div className="max-w-7xl mx-auto space-y-3 p-1.5 sm:p-4 text-slate-100 font-poppins">
-      {/* SMART FIND CHAT ASSISTANT (Tenglish + English) */}
-      <div className="bg-slate-950 border border-cyan-500/50 rounded-2xl p-3 shadow-xl space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="bg-gradient-to-tr from-cyan-500 to-blue-600 p-2 rounded-xl text-white shadow-md">
+    <div className="max-w-7xl mx-auto space-y-2.5 p-1.5 sm:p-3 text-slate-100 font-poppins">
+      {/* UNIFIED SMART FIND COMMAND COCKPIT (Chart Selector + Jodi/Pana Switch + Tenglish Chat + Search) */}
+      <div className="bg-slate-950/95 border border-sky-500/35 rounded-2xl p-2.5 sm:p-3.5 shadow-2xl space-y-2.5">
+        {/* ROW 1: Active Market Selector + Instant JODI/PANA Toggle + Chat History Toggle */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+            <div className="bg-gradient-to-tr from-sky-500 via-cyan-500 to-indigo-500 p-2 rounded-xl text-white shadow-md shrink-0">
               <MessageSquare className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h3 className="text-xs sm:text-sm font-black text-cyan-300 tracking-wide uppercase flex items-center gap-1.5">
-                Smart Find Chat (Tenglish + English)
-                <span className="text-[9px] bg-emerald-950 text-emerald-300 border border-emerald-700 px-1.5 py-0.5 rounded-full font-bold">
-                  0ms Instant
-                </span>
-              </h3>
-              <p className="text-[10px] text-slate-400 font-mono">
-                Ask, Circle, Connect Lines, Scan, Twin, or Pana lookup across Jodi & Pana charts
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => setIsChatOpen((v) => !v)}
-            className="text-[10px] font-bold bg-slate-900 hover:bg-slate-800 text-slate-300 px-2.5 py-1 rounded-lg border border-slate-700 cursor-pointer"
-          >
-            {isChatOpen ? 'Minimize' : 'Open Chat'}
-          </button>
-        </div>
 
-        {isChatOpen && (
-          <>
-            <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 max-h-44 overflow-y-auto space-y-2 text-xs font-mono">
-              {chatMessages.map((msg, idx) => (
-                <div
-                  key={idx}
-                  className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                >
-                  <div
-                    className={`max-w-[90%] whitespace-pre-line px-3 py-1.5 rounded-xl leading-snug ${
-                      msg.role === 'user'
-                        ? 'bg-pink-600 text-white font-bold rounded-br-none'
-                        : 'bg-slate-950 border border-cyan-800/60 text-cyan-100 rounded-bl-none'
-                    }`}
-                  >
-                    {msg.text}
-                  </div>
-                </div>
-              ))}
-              <div ref={chatEndRef} />
-            </div>
-
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {[
-                '54 lo open pana ni circle chey',
-                '54 ki open pana ekkadaina undha?',
-                'twin chupinchu',
-                'red jodi',
-                'last cell scan chey',
-                'clear'
-              ].map((q) => (
-                <button
-                  key={q}
-                  onClick={() => handleSendChat(q)}
-                  className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-full bg-slate-900 hover:bg-cyan-950 text-cyan-300 border border-cyan-800/70 whitespace-nowrap transition cursor-pointer shrink-0"
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleSendChat();
-                  }
-                }}
-                placeholder='Type in Tenglish or English (e.g. "54 lo open pana ni circle chey")...'
-                className="flex-1 px-3 py-2 bg-slate-900 border-2 border-cyan-500/70 focus:border-cyan-400 rounded-xl text-xs sm:text-sm font-mono text-white placeholder-slate-500 outline-none"
-              />
-              <button
-                onClick={() => handleSendChat()}
-                className="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black px-3.5 py-2 rounded-xl text-xs sm:text-sm flex items-center gap-1.5 shadow-md transition active:scale-95 cursor-pointer"
-              >
-                <Send className="w-4 h-4" />
-                <span>Ask</span>
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-
-      <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3 shadow-xl space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-          <div className="flex items-center gap-3 w-full sm:w-auto">
-            <div className="bg-gradient-to-tr from-pink-600 to-purple-600 p-2 sm:p-2.5 rounded-xl text-white shadow-md shrink-0">
-              <Search className="w-5 h-5 sm:w-6 sm:h-6 animate-pulse" />
-            </div>
-            <div className="flex-1 sm:flex-initial">
-              <label className="text-[10px] text-pink-400 font-black uppercase tracking-widest block mb-0.5">
-                Active Chart
-              </label>
+            <div className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0">
               <select
+                aria-label="Active Chart"
                 value={selectedChart}
-                onChange={(e) => {
-                  setSelectedChart(e.target.value);
-                  if (setActiveChartName) setActiveChartName(e.target.value);
-                  setOriginResult(null);
-                }}
-                className="w-full sm:w-auto bg-slate-900 border-2 border-pink-500/80 text-pink-300 text-base sm:text-xl font-black font-mono px-3.5 py-1.5 rounded-xl outline-none focus:ring-2 focus:ring-pink-500 shadow-lg cursor-pointer transition hover:border-pink-400"
+                onChange={(e) => switchChart(e.target.value)}
+                className="bg-slate-900 border border-sky-500/60 hover:border-sky-400 text-amber-200 text-xs sm:text-sm font-black font-mono px-2.5 py-1.5 rounded-xl outline-none focus:ring-2 focus:ring-sky-500 cursor-pointer max-w-[230px] sm:max-w-[280px] truncate"
               >
-                {Object.keys(charts).map((chartKey) => (
-                  <option key={chartKey} value={chartKey} className="bg-slate-950 text-white font-bold text-sm">
-                    {chartKey} ({charts[chartKey]?.data?.length || 0} rows)
+                {chartKeys.map((chartKey) => (
+                  <option key={chartKey} value={chartKey} className="bg-slate-950 text-white font-bold">
+                    {chartKey} ({charts[chartKey]?.data?.length || 0}w)
                   </option>
                 ))}
               </select>
+
+              {/* 1-Tap JODI / PANA Quick Switch */}
+              {pairedJodiKey && pairedPanaKey && (
+                <div className="inline-flex items-center bg-slate-900 p-0.5 rounded-xl border border-slate-700/90 shrink-0">
+                  <button
+                    onClick={() => switchChart(pairedJodiKey)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-black transition cursor-pointer ${
+                      !isPanaChart
+                        ? 'bg-sky-500 text-slate-950 shadow'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    JODI
+                  </button>
+                  <button
+                    onClick={() => switchChart(pairedPanaKey)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-black transition cursor-pointer ${
+                      isPanaChart
+                        ? 'bg-purple-500 text-white shadow'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    PANA
+                  </button>
+                </div>
+              )}
+
+              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-black text-amber-300 bg-amber-950/60 border border-amber-700/60 px-2 py-1 rounded-lg">
+                <Lock className="w-3 h-3" /> Locked
+              </span>
             </div>
           </div>
-        </div>
 
-        <div className="relative">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-            <Search className="w-4 h-4 text-pink-400" />
-          </div>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder='Type search in English e.g. "sequence totals", "master game", "03 family"...'
-            className="w-full pl-9 pr-24 py-2.5 bg-slate-900 border-2 border-pink-500/80 focus:border-pink-400 rounded-xl text-xs sm:text-sm font-mono text-white placeholder-slate-500 outline-none focus:ring-2 focus:ring-pink-500/40 shadow-inner transition"
-          />
-          {searchQuery && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[10px] font-mono font-bold text-slate-400 bg-slate-900 border border-slate-800 px-2 py-1 rounded-lg">
+              {totalRows}w
+            </span>
             <button
-              onClick={() => { setSearchQuery(''); setOriginResult(null); }}
-              className="absolute inset-y-0 right-2 my-auto text-[10px] font-bold text-slate-400 hover:text-white bg-slate-800 px-2 py-0.5 rounded-md h-6"
+              onClick={() => setShowChatHistory((v) => !v)}
+              className="flex items-center gap-1 text-[10px] font-black bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-800/70 px-2.5 py-1 rounded-lg cursor-pointer transition"
             >
-              Clear
+              <span>Chat ({chatMessages.length})</span>
+              {showChatHistory ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             </button>
-          )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider shrink-0 flex items-center gap-1">
-            <Sparkles className="w-3 h-3 text-amber-400" /> Try:
-          </span>
-          {presetQueries.filter(p => p !== 'open-close finder').map((preset, idx) => (
+        {/* ROW 2: Unified Smart Ask + Pattern Search Bar */}
+        <div className="flex items-center gap-1.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-sky-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={commandInput}
+              onChange={(e) => setCommandInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleRunCommand();
+                }
+              }}
+              placeholder='Ask in Tenglish/English: "54 lo open pana circle chey", "twin", "open 5", "sequence totals"...'
+              className="w-full pl-9 pr-8 py-2 bg-slate-900 border border-sky-500/60 focus:border-sky-400 rounded-xl text-xs sm:text-sm font-mono text-white placeholder-slate-500 outline-none focus:ring-2 focus:ring-sky-500/30"
+            />
+            {commandInput && (
+              <button
+                onClick={() => setCommandInput('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5 cursor-pointer"
+                title="Clear input"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <button
+            onClick={() => handleRunCommand()}
+            className="bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300 text-slate-950 font-black px-3.5 py-2 rounded-xl text-xs sm:text-sm flex items-center gap-1.5 shadow-md active:scale-95 transition cursor-pointer shrink-0"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Ask</span>
+          </button>
+        </div>
+
+        {/* Quick 1-Tap Command Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          {[
+            { label: '54 Open Pana', q: '54 lo open pana ni circle chey' },
+            { label: 'Twin', q: 'twin chupinchu' },
+            { label: 'Red Jodi', q: 'red jodi' },
+            { label: 'Sequence Totals', q: 'sequence totals' },
+            { label: '03 Family', q: '03 family' },
+            { label: 'Scan Latest', q: 'last cell scan chey' },
+            { label: 'Clear', q: 'clear' }
+          ].map((chip) => (
             <button
-              key={idx}
-              onClick={() => setSearchQuery(preset)}
-              className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded-full transition whitespace-nowrap border ${
-                searchQuery === preset
-                  ? 'bg-pink-600 text-white border-pink-400 shadow-md'
-                  : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white'
-              }`}
+              key={chip.label}
+              onClick={() => handleRunCommand(chip.q)}
+              className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-full bg-slate-900 hover:bg-sky-950 text-sky-200 border border-slate-700 hover:border-sky-500/70 whitespace-nowrap transition cursor-pointer shrink-0"
             >
-              &quot;{preset}&quot;
+              {chip.label}
             </button>
           ))}
         </div>
 
-        {/* SEQUENCE TOTAL OPTIONS SELECTOR BAR */}
-        {(searchQuery.toLowerCase().includes('sequence') || searchQuery.toLowerCase().includes('serial total')) && (
-          <div className="bg-slate-900 border border-purple-500/60 rounded-xl p-2.5 space-y-2 shadow-xl animate-fadeIn">
-            <div className="flex items-center justify-between flex-wrap gap-2 text-xs font-mono">
-              <div className="flex items-center gap-2">
-                <span className="text-base">🔢</span>
-                <span className="font-black text-purple-300 uppercase tracking-wider">
-                  Sequence Total Gap & Direction Controls
-                </span>
+        {/* ROW 3: Compact Latest Bot Reply + Clickable Row Jump Chips (or Full History Drawer) */}
+        {showChatHistory ? (
+          <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 max-h-52 overflow-y-auto space-y-2 text-xs font-mono">
+            {chatMessages.map((msg, idx) => (
+              <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div
+                  className={`max-w-[92%] px-3 py-1.5 rounded-xl leading-snug space-y-1.5 ${
+                    msg.role === 'user'
+                      ? 'bg-sky-600 text-white font-bold rounded-br-none'
+                      : 'bg-slate-950 border border-cyan-800/60 text-cyan-100 rounded-bl-none'
+                  }`}
+                >
+                  <div className="whitespace-pre-line">{msg.text}</div>
+                  {msg.matches?.length > 0 && (
+                    <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                      {msg.matches.map((m, mi) => (
+                        <button
+                          key={mi}
+                          onClick={() => scrollToRowIndex(m.r, m.c)}
+                          className="text-[10px] font-black bg-amber-400/15 hover:bg-amber-400/30 text-amber-200 border border-amber-500/50 px-1.5 py-0.5 rounded-md cursor-pointer transition"
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
-              <span className="text-[10px] text-slate-400 font-mono">
-                Current Gap: <strong className="text-amber-300 font-bold">{seqGap} Cell(s)</strong> {seqGap === 0 ? '(Direct Day-by-Day)' : `(${seqGap} Middle Cell Skipped)`}
-              </span>
+            ))}
+            <div ref={chatEndRef} />
+          </div>
+        ) : (
+          latestBotMsg && (
+            <div className="bg-slate-900/80 border border-cyan-900/70 rounded-xl px-3 py-2 text-[11px] font-mono text-cyan-100 space-y-1.5">
+              <div className="whitespace-pre-line leading-snug">{latestBotMsg.text}</div>
+              {latestBotMsg.matches?.length > 0 && (
+                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                  {latestBotMsg.matches.map((m, mi) => (
+                    <button
+                      key={mi}
+                      onClick={() => scrollToRowIndex(m.r, m.c)}
+                      className="text-[10px] font-black bg-amber-400/15 hover:bg-amber-400/30 text-amber-200 border border-amber-500/50 px-2 py-0.5 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition flex items-center gap-1"
+                    >
+                      <span>{m.label}</span>
+                      <ArrowRight className="w-2.5 h-2.5" />
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
+          )
+        )}
 
-            <div className="flex items-center gap-3 flex-wrap text-xs font-mono">
-              {/* GAP STEP COUNTER WITH - AND + BUTTONS */}
-              <div className="flex items-center gap-1.5 bg-slate-950 px-2.5 py-1 rounded-lg border border-purple-900 shadow-sm">
-                <span className="text-slate-300 font-bold text-[11px]">Cell Gap:</span>
+        {/* Sequence Total Options (only when sequence query is active) */}
+        {(activeSearchQuery.toLowerCase().includes('sequence') || activeSearchQuery.toLowerCase().includes('serial total')) && (
+          <div className="bg-slate-900 border border-purple-500/50 rounded-xl p-2 flex items-center justify-between flex-wrap gap-2 text-[11px] font-mono">
+            <div className="flex items-center gap-1.5">
+              <span className="font-black text-purple-300">Gap:</span>
+              <button
+                onClick={() => setSeqGap((p) => Math.max(0, p - 1))}
+                className="w-6 h-6 rounded bg-slate-800 hover:bg-purple-950 border border-slate-700 text-white font-black cursor-pointer"
+              >
+                -
+              </button>
+              <span className="w-6 text-center text-amber-300 font-black">{seqGap}</span>
+              <button
+                onClick={() => setSeqGap((p) => Math.min(5, p + 1))}
+                className="w-6 h-6 rounded bg-slate-800 hover:bg-purple-950 border border-slate-700 text-white font-black cursor-pointer"
+              >
+                +
+              </button>
+            </div>
+            <div className="flex items-center gap-1">
+              {['both', 'horizontal', 'vertical'].map((dir) => (
                 <button
-                  onClick={() => setSeqGap(prev => Math.max(0, prev - 1))}
-                  className="w-6 h-6 rounded bg-slate-800 hover:bg-purple-950 hover:border-purple-500 border border-slate-700 text-white font-black text-sm flex items-center justify-center active:scale-95 transition cursor-pointer"
-                  title="Decrease Gap (-1)"
+                  key={dir}
+                  onClick={() => setSeqDirection(dir)}
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-md capitalize cursor-pointer ${
+                    seqDirection === dir ? 'bg-purple-600 text-white' : 'bg-slate-950 text-slate-400 hover:text-white'
+                  }`}
                 >
-                  -
+                  {dir}
                 </button>
-                <span className="w-8 text-center text-amber-300 font-black text-sm bg-slate-900 px-1 py-0.5 rounded border border-slate-800">
-                  {seqGap}
-                </span>
-                <button
-                  onClick={() => setSeqGap(prev => Math.min(5, prev + 1))}
-                  className="w-6 h-6 rounded bg-slate-800 hover:bg-purple-950 hover:border-purple-500 border border-slate-700 text-white font-black text-sm flex items-center justify-center active:scale-95 transition cursor-pointer"
-                  title="Increase Gap (+1)"
-                >
-                  +
-                </button>
-              </div>
-
-              {/* DIRECTION PILLS */}
-              <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-purple-900 shadow-sm">
-                <span className="text-slate-400 font-bold text-[10px] px-1">Direction:</span>
-                {[
-                  { id: 'both', label: 'Both (Row & Col)' },
-                  { id: 'horizontal', label: 'Horizontal (Rows)' },
-                  { id: 'vertical', label: 'Vertical (Cols)' }
-                ].map(dir => (
-                  <button
-                    key={dir.id}
-                    onClick={() => setSeqDirection(dir.id)}
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md transition cursor-pointer ${
-                      seqDirection === dir.id
-                        ? 'bg-purple-600 text-white shadow font-extrabold'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
-                    }`}
-                  >
-                    {dir.label}
-                  </button>
-                ))}
-              </div>
+              ))}
             </div>
           </div>
         )}
 
+        {/* Active Family Highlight Chips */}
         {activeFamilies.length > 0 && (
-          <div className="flex items-center justify-between flex-wrap bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 gap-2">
+          <div className="flex items-center justify-between flex-wrap bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 gap-1.5">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                Active Families ({activeFamilies.length}):
-              </span>
+              <span className="text-[10px] text-slate-400 font-bold uppercase">Families:</span>
               {activeFamilies.map((fam) => (
                 <div
                   key={fam.jodi}
-                  className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border shadow-sm text-xs font-black font-mono ${fam.colorObj.bg} ${fam.colorObj.text}`}
+                  className={`flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-black font-mono ${fam.colorObj.bg} ${fam.colorObj.text}`}
                   style={{ borderColor: fam.colorObj.exact }}
                 >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full inline-block border border-black/40"
-                    style={{ backgroundColor: fam.colorObj.exact, boxShadow: `0 0 6px ${fam.colorObj.exact}` }}
-                  />
-                  <span>{fam.jodi} Family</span>
+                  <span>{fam.jodi}</span>
                   <button
-                    onClick={() => removeFamily(fam.jodi)}
-                    className="ml-1 hover:text-white hover:bg-black/40 rounded-full p-0.5 transition"
-                    title={`Remove ${fam.jodi} family`}
+                    onClick={() => setActiveFamilies((prev) => prev.filter((f) => f.jodi !== fam.jodi))}
+                    className="hover:text-white cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -780,706 +987,345 @@ export const ChartFinder = () => {
               ))}
             </div>
             <button
-              onClick={clearAllFamilies}
-              className="text-[10px] font-bold text-red-400 hover:text-red-300 bg-red-950/60 hover:bg-red-900/80 border border-red-800/80 px-2 py-0.5 rounded-md transition"
+              onClick={() => setActiveFamilies([])}
+              className="text-[10px] font-bold text-red-400 hover:text-red-300 cursor-pointer"
             >
-              Clear All
+              Clear Families
             </button>
           </div>
         )}
 
-        <div className="flex items-center justify-between flex-wrap gap-2 text-xs font-mono pt-1">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-pink-300">
-              Found <strong className="text-pink-400 text-sm">
-                {matches.some(m => m.pairId)
-                  ? new Set(matches.map(m => m.pairId)).size
-                  : matches.length}
-              </strong> matching {matches.some(m => m.pairId) ? 'occurrence(s)' : 'cell(s)'}
-            </span>
-            {isRelational && (
-              <span className="bg-purple-900/80 text-purple-200 border border-purple-500/80 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider shadow-sm">
-                Relational Pattern Query
-              </span>
-            )}
-          </div>
-          <div className="text-[10px] text-slate-400">
-            Showing {totalRows} total weeks
-          </div>
-        </div>
-
-        {/* MATCHES BAR WITH RESPONSIVE MOBILE LAYOUT AND DEDICATED JUMP CONTROLS */}
+        {/* Relational Matches Strip (if queryChart returned results) */}
         {matches.length > 0 && (
-          <div className="bg-slate-900/90 p-2 rounded-xl border border-slate-800 space-y-1.5 shadow-md">
-            {/* Top Control Header */}
-            <div className="flex items-center justify-between gap-2 flex-wrap text-xs font-mono">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] text-amber-400 font-black uppercase font-mono tracking-wider">
-                  Matches ({matches.some(m => m.pairId) ? new Set(matches.map(m => m.pairId)).size : matches.length}):
-                </span>
-              </div>
-              <div className="flex items-center gap-1 font-mono">
+          <div className="bg-slate-900/90 p-2 rounded-xl border border-slate-800 space-y-1">
+            <div className="flex items-center justify-between text-[10px] font-mono">
+              <span className="text-amber-300 font-black uppercase">
+                Pattern Matches ({matches.some((m) => m.pairId) ? new Set(matches.map((m) => m.pairId)).size : matches.length})
+                {isRelational ? ' • Relational' : ''}
+              </span>
+              <div className="flex items-center gap-1">
                 <button
-                  onClick={() => {
-                    if (matchesBarRef.current) matchesBarRef.current.scrollLeft = 0;
-                    const firstMatch = matches[0];
-                    if (firstMatch) scrollToRowIndex(firstMatch.r);
-                  }}
-                  className="text-[10px] font-black bg-cyan-950 hover:bg-cyan-900 text-cyan-300 px-2 py-0.5 rounded-lg border border-cyan-700/80 transition flex items-center gap-1 active:scale-95 shadow-sm cursor-pointer"
-                  title="Jump to Oldest Occurrence (#1)"
+                  onClick={() => scrollToRowIndex(matches[0].r, matches[0].c)}
+                  className="bg-cyan-950 text-cyan-300 border border-cyan-800 px-2 py-0.5 rounded-md font-bold cursor-pointer"
                 >
-                  ⏮️ Oldest (#1)
+                  Oldest
                 </button>
                 <button
-                  onClick={() => {
-                    if (matchesBarRef.current) matchesBarRef.current.scrollLeft = matchesBarRef.current.scrollWidth;
-                    const lastMatch = matches[matches.length - 1];
-                    if (lastMatch) scrollToRowIndex(lastMatch.r);
-                  }}
-                  className="text-[10px] font-black bg-amber-950 hover:bg-amber-900 text-amber-300 px-2 py-0.5 rounded-lg border border-amber-700/80 transition flex items-center gap-1 active:scale-95 shadow-sm cursor-pointer"
-                  title="Jump to Latest Occurrence"
+                  onClick={() => scrollToRowIndex(matches[matches.length - 1].r, matches[matches.length - 1].c)}
+                  className="bg-amber-950 text-amber-300 border border-amber-800 px-2 py-0.5 rounded-md font-bold cursor-pointer"
                 >
-                  Latest ⏭️
+                  Latest
                 </button>
               </div>
             </div>
-
-            {/* Scrollable Match Chips Bar */}
-            <div ref={matchesBarRef} className="flex items-center gap-1.5 overflow-x-auto py-1 scroll-smooth">
-              {(() => {
-                const hasPairIds = matches.some(m => m.pairId);
-                if (hasPairIds) {
-                  const groupMap = {};
-                  const groupOrder = [];
-                  matches.forEach((m) => {
-                    const gId = m.pairId || `${m.r}_${m.c}`;
-                    if (!groupMap[gId]) {
-                      groupMap[gId] = { id: gId, color: m.color, border: m.border, items: [] };
-                      groupOrder.push(gId);
-                    }
-                    groupMap[gId].items.push(m);
-                  });
-
-                  return groupOrder.map((gId, gIdx) => {
-                    const group = groupMap[gId];
-                    const isHoveredOrSelected = group.id === hoveredPairId || group.id === selectedPairId;
-                    const chainText = group.items.map(item => item.val).join('-');
-                    const daysText = group.items.map(item => item.day).join('-');
-                    const firstRow = group.items[0]?.rowNum || 1;
-
-                    return (
-                      <button
-                        key={group.id}
-                        onMouseEnter={() => setHoveredPairId(group.id)}
-                        onMouseLeave={() => setHoveredPairId(null)}
-                        onClick={() => {
-                          setSelectedPairId(prev => prev === group.id ? null : group.id);
-                          scrollToRowIndex(group.items[0]?.r);
-                        }}
-                        style={{
-                          borderColor: isHoveredOrSelected ? '#ffffff' : group.color,
-                          backgroundColor: isHoveredOrSelected ? `${group.color}ee` : `${group.color}35`
-                        }}
-                        className={`flex items-center gap-1 border-2 px-2 py-1 rounded-lg cursor-pointer transition shadow-md shrink-0 text-white font-mono whitespace-nowrap text-[11px] ${
-                          isHoveredOrSelected ? 'ring-2 ring-white font-black scale-105 border-white' : ''
-                        }`}
-                      >
-                        <span className="font-black text-amber-300 bg-slate-950/80 px-1.5 py-0.5 rounded border border-slate-700 text-[10px]">
-                          #{gIdx + 1} (R#{firstRow})
-                        </span>
-                        <span className="font-black tracking-tight text-emerald-300 bg-slate-950/90 px-1.5 py-0.5 rounded border border-slate-700">
-                          {chainText}
-                        </span>
-                        <span className="text-[10px] font-bold text-slate-300 bg-slate-900/60 px-1 py-0.5 rounded">
-                          ({daysText})
-                        </span>
-                      </button>
-                    );
-                  });
-                } else {
-                  return matches.map((m, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => scrollToRowIndex(m.r)}
-                      style={{ backgroundColor: m.color, color: '#020617' }}
-                      className="text-[10px] font-black font-mono px-2 py-1 rounded-lg shadow-sm border border-black/80 flex items-center gap-1 hover:opacity-90 transition shrink-0 whitespace-nowrap"
-                    >
-                      <span>#{idx + 1} (R#{m.rowNum}) {m.day}: <strong>{m.val}</strong></span>
-                      <ArrowRight className="w-2.5 h-2.5" />
-                    </button>
-                  ));
-                }
-              })()}
+            <div ref={matchesBarRef} className="flex items-center gap-1 overflow-x-auto py-0.5">
+              {matches.slice(-30).map((m, idx) => (
+                <button
+                  key={idx}
+                  onMouseEnter={() => m.pairId && setHoveredPairId(m.pairId)}
+                  onMouseLeave={() => setHoveredPairId(null)}
+                  onClick={() => {
+                    if (m.pairId) setSelectedPairId((p) => (p === m.pairId ? null : m.pairId));
+                    scrollToRowIndex(m.r, m.c);
+                  }}
+                  style={{ backgroundColor: m.color || '#06b6d4', color: '#020617' }}
+                  className="text-[10px] font-black font-mono px-2 py-0.5 rounded-md shrink-0 whitespace-nowrap cursor-pointer"
+                >
+                  R#{m.rowNum} {m.day}: {m.val}
+                </button>
+              ))}
             </div>
           </div>
         )}
       </div>
 
-      <div className="bg-slate-950 p-1 sm:p-2 rounded-2xl shadow-2xl space-y-2 border border-slate-800 relative">
-        {/* DRAW & LOCKED CHART TOOLBAR */}
-        <div className="flex items-center justify-between gap-2 px-1.5 py-1.5 bg-slate-900/90 border border-slate-800 rounded-xl flex-wrap">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="inline-flex items-center gap-1 text-[10px] font-black text-amber-300 bg-amber-950/70 border border-amber-700/70 px-2 py-0.5 rounded-lg">
-              <Lock className="w-3 h-3" /> Numbers Locked
-            </span>
-            <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
+      {/* LOCKED CHART + ZERO-LAG DRAWING STUDIO */}
+      <div className="bg-slate-950 p-1.5 sm:p-2 rounded-2xl shadow-2xl space-y-2 border border-slate-800 relative">
+        {/* DRAW, ERASE, UNDO/REDO & SCAN DRAWN TOOLBAR */}
+        <div className="flex items-center justify-between gap-1.5 px-2 py-1.5 bg-slate-900/95 border border-slate-800 rounded-xl flex-wrap">
+          <div className="flex items-center gap-1 flex-wrap">
+            <div className="flex items-center gap-0.5 bg-slate-950 p-0.5 rounded-xl border border-slate-800">
               {[
                 { id: 'inspect', label: 'Inspect', Icon: MousePointer },
                 { id: 'pen', label: 'Pen', Icon: PenTool },
                 { id: 'circle', label: 'Circle', Icon: Circle },
-                { id: 'line', label: 'Line', Icon: Minus }
+                { id: 'line', label: 'Line', Icon: Minus },
+                { id: 'arrow', label: 'Arrow', Icon: ArrowUpRight },
+                { id: 'erase', label: 'Erase', Icon: Eraser }
               ].map(({ id, label, Icon }) => (
                 <button
                   key={id}
                   onClick={() => setDrawTool(id)}
-                  className={`flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-md transition cursor-pointer ${
+                  className={`flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg transition cursor-pointer ${
                     drawTool === id
-                      ? 'bg-pink-600 text-white shadow'
+                      ? id === 'erase'
+                        ? 'bg-rose-600 text-white shadow'
+                        : 'bg-sky-500 text-slate-950 shadow'
                       : 'text-slate-400 hover:text-white hover:bg-slate-800'
                   }`}
                 >
-                  <Icon className="w-3 h-3" />
-                  <span>{label}</span>
+                  <Icon className="w-3.5 h-3.5" />
+                  <span className="hidden xs:inline sm:inline">{label}</span>
                 </button>
               ))}
             </div>
 
-            {drawTool !== 'inspect' && (
-              <div className="flex items-center gap-1 bg-slate-950 px-1.5 py-1 rounded-lg border border-slate-800">
-                {['#ef4444', '#06b6d4', '#f59e0b', '#10b981'].map((col) => (
+            {/* Color & Stroke Size (visible when Pen/Circle/Line/Arrow active) */}
+            {drawTool !== 'inspect' && drawTool !== 'erase' && (
+              <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800">
+                {DRAW_COLORS.map((c) => (
                   <button
-                    key={col}
-                    onClick={() => setDrawColor(col)}
-                    style={{ backgroundColor: col }}
+                    key={c.hex}
+                    onClick={() => setDrawColor(c.hex)}
+                    style={{ backgroundColor: c.hex }}
                     className={`w-4 h-4 rounded-full cursor-pointer transition ${
-                      drawColor === col ? 'ring-2 ring-white scale-110' : 'opacity-70 hover:opacity-100'
+                      drawColor === c.hex ? 'ring-2 ring-white scale-110' : 'opacity-70 hover:opacity-100'
                     }`}
-                    title="Pick draw color"
+                    title={c.name}
                   />
                 ))}
+                <span className="w-px h-3.5 bg-slate-800 mx-0.5" />
+                <button
+                  onClick={() => setStrokeWidth((w) => (w === 3 ? 5 : 3))}
+                  className="text-[9px] font-black text-slate-300 hover:text-white px-1 cursor-pointer"
+                  title="Toggle thin/bold stroke"
+                >
+                  {strokeWidth === 3 ? 'Thin' : 'Bold'}
+                </button>
               </div>
+            )}
+
+            {/* Scan User-Drawn Cells Button */}
+            {userDrawings.length > 0 && (
+              <button
+                onClick={handleScanDrawn}
+                className="flex items-center gap-1 text-[10px] font-black px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow cursor-pointer active:scale-95 transition"
+                title="Analyze the cells you circled or connected"
+              >
+                <ScanSearch className="w-3.5 h-3.5" />
+                <span>Scan Drawn</span>
+              </button>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <span className="hidden sm:inline text-[9px] text-slate-400 font-mono">
-              {drawTool === 'inspect' ? '💡 Tap cell → Origin | Hold 1s → Family' : '✏️ Drag on chart to draw'}
-            </span>
+          <div className="flex items-center gap-1">
+            {/* Density S/M/L */}
+            <div className="hidden sm:flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[9px] font-black">
+              {[
+                { id: 'compact', label: 'S' },
+                { id: 'normal', label: 'M' },
+                { id: 'large', label: 'L' }
+              ].map((d) => (
+                <button
+                  key={d.id}
+                  onClick={() => setDensity(d.id)}
+                  className={`px-1.5 py-0.5 rounded cursor-pointer ${
+                    density === d.id ? 'bg-slate-700 text-amber-300' : 'text-slate-500 hover:text-white'
+                  }`}
+                  title={`Chart zoom: ${d.id}`}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              onClick={() => totalRows > 0 && scrollToRowIndex(totalRows - 1)}
+              className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 cursor-pointer"
+              title="Jump to latest row"
+            >
+              <ArrowDownToLine className="w-3 h-3" />
+              <span className="hidden sm:inline">Latest</span>
+            </button>
+
             <button
               onClick={handleUndo}
-              disabled={userDrawings.length === 0 && botAnnotations.length === 0}
-              className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 cursor-pointer transition"
-              title="Undo last drawing or bot circle"
+              disabled={historyPast.length === 0}
+              className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 border border-slate-700 cursor-pointer"
+              title="Undo"
             >
-              <Undo2 className="w-3 h-3" />
-              <span>Undo</span>
+              <Undo2 className="w-3.5 h-3.5" />
             </button>
+
+            <button
+              onClick={handleRedo}
+              disabled={historyFuture.length === 0}
+              className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 border border-slate-700 cursor-pointer"
+              title="Redo"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+
             <button
               onClick={handleClearDrawings}
-              disabled={userDrawings.length === 0 && botAnnotations.length === 0}
-              className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-red-950/70 hover:bg-red-900/80 disabled:opacity-40 text-red-300 border border-red-800/70 cursor-pointer transition"
-              title="Clear all drawings & bot circles"
+              disabled={totalMarkedCount === 0 && !activeSearchQuery}
+              className="flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900/80 disabled:opacity-35 text-rose-300 border border-rose-800/70 cursor-pointer"
+              title="Clear all marks & drawings"
             >
-              <Trash2 className="w-3 h-3" />
-              <span>Clear</span>
+              <Trash2 className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-1.5 px-1 pb-0.5 flex-wrap">
-          {pressingCell && (
-            <span className="text-[9px] text-cyan-400 font-bold animate-pulse">
-              Holding… {Math.round(pressProgress)}%
-            </span>
+        {/* Tiny helper hint bar */}
+        <div className="flex items-center justify-between px-1.5 text-[10px] font-mono text-slate-400">
+          <span>
+            {drawTool === 'inspect' && 'Tap cell → Pattern Origin • Hold 1s → Family Highlight'}
+            {drawTool === 'erase' && '🧽 Erase Mode: Tap or drag over any drawing or bot circle to erase it'}
+            {drawTool !== 'inspect' && drawTool !== 'erase' && `✏️ ${drawTool.toUpperCase()} Mode: Drag directly on the locked chart (60fps smooth)`}
+          </span>
+          {totalMarkedCount > 0 && (
+            <span className="text-cyan-400 font-bold">{totalMarkedCount} mark(s)</span>
           )}
         </div>
 
+        {/* VIRTUALIZED LOCKED CHART + ZERO-LAG OVERLAY */}
         <div
           ref={containerRef}
           onScroll={handleScroll}
-          className="smooth-scroll-container overflow-y-auto overflow-x-auto max-h-[75vh] border border-slate-800 rounded-xl bg-[#fef9c3] relative"
+          className="smooth-scroll-container overflow-y-auto overflow-x-auto max-h-[72vh] border border-slate-800 rounded-xl bg-[#fef9c3] relative"
         >
-          <div
-            ref={tableWrapRef}
-            onMouseDown={handleDrawPointerDown}
-            onMouseMove={handleDrawPointerMove}
-            onMouseUp={handleDrawPointerUp}
-            onMouseLeave={handleDrawPointerUp}
-            onTouchStart={handleDrawPointerDown}
-            onTouchMove={handleDrawPointerMove}
-            onTouchEnd={handleDrawPointerUp}
-            className={`w-full min-w-full relative ${drawTool !== 'inspect' ? 'cursor-crosshair touch-none' : ''}`}
-          >
-            {/* INTERACTIVE SVG OVERLAY FOR USER DRAWINGS & BOT CONNECTING LINES */}
-            <svg
-              className="absolute inset-0 w-full h-full pointer-events-none z-30"
-              style={{ minHeight: `${theadHeight + totalRows * rowHeight}px` }}
-            >
-              {/* Bot Connecting Lines */}
-              {botLines.map((ln, i) => {
-                const x1 = `${getColCenterPct(ln.from.c)}%`;
-                const y1 = theadHeight + (ln.from.r + 0.5) * rowHeight;
-                const x2 = `${getColCenterPct(ln.to.c)}%`;
-                const y2 = theadHeight + (ln.to.r + 0.5) * rowHeight;
-                return (
-                  <line
-                    key={`bline-${i}`}
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke={ln.color || '#ef4444'}
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    strokeDasharray="6 3"
-                    opacity="0.9"
-                  />
-                );
-              })}
+          <div ref={tableWrapRef} className="w-full min-w-full relative">
+            <ChartDrawOverlay
+              wrapRef={tableWrapRef}
+              drawTool={drawTool}
+              drawColor={drawColor}
+              strokeWidth={strokeWidth}
+              userDrawings={userDrawings}
+              botAnnotations={botAnnotations}
+              theadHeight={theadHeight}
+              rowHeight={rowHeight}
+              colsInput={colsInput}
+              totalRows={totalRows}
+              onCommitStroke={handleCommitStroke}
+              onEraseHits={handleEraseHits}
+            />
 
-              {/* User Drawings (Pen, Circle, Line) */}
-              {[...userDrawings, ...(activeStroke ? [activeStroke] : [])].map((d) => {
-                if (d.type === 'pen' && d.points?.length > 1) {
-                  const wrapW = tableWrapRef.current?.clientWidth || 600;
-                  const pathD = d.points
-                    .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${(p.xPct / 100) * wrapW} ${p.y}`)
-                    .join(' ');
-                  return (
-                    <path
-                      key={d.id}
-                      d={pathD}
-                      fill="none"
-                      stroke={d.color}
-                      strokeWidth="3"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  );
-                }
-                if (d.type === 'circle') {
-                  return (
-                    <circle
-                      key={d.id}
-                      cx={`${d.cxPct}%`}
-                      cy={d.cy}
-                      r={d.rPx}
-                      fill="none"
-                      stroke={d.color}
-                      strokeWidth="3"
-                    />
-                  );
-                }
-                if (d.type === 'line') {
-                  return (
-                    <line
-                      key={d.id}
-                      x1={`${d.x1Pct}%`}
-                      y1={d.y1}
-                      x2={`${d.x2Pct}%`}
-                      y2={d.y2}
-                      stroke={d.color}
-                      strokeWidth="3"
-                      strokeLinecap="round"
-                    />
-                  );
-                }
-                return null;
-              })}
-            </svg>
-
-            <table className="w-full table-fixed beige-chart-table relative z-10">
-              <thead ref={theadRef} className="sticky top-0 z-20 shadow-md bg-white border-b-2 border-slate-950">
-                <tr>
-                  <th className="w-10 sm:w-14 py-1 text-center font-black text-slate-950 text-xs sm:text-base border border-slate-950 bg-slate-100">
-                    #
-                  </th>
-                  {Array.from({ length: colsInput }).map((_, cIdx) => (
-                    <th key={cIdx} className="py-1 text-center font-black text-slate-950 text-xs sm:text-base border border-slate-950 bg-slate-100">
-                      {COL_HEADERS[cIdx] || `Col ${cIdx + 1}`}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-
-              <tbody>
-                {topPadding > 0 && (
-                  <tr>
-                    <td colSpan={colsInput + 1} style={{ height: `${topPadding}px`, padding: 0, border: 'none' }} />
-                  </tr>
-                )}
-
-                {visibleRows.map((row, relativeRIdx) => {
-                  const rIdx = startRow + relativeRIdx;
-                  return (
-                    <tr key={rIdx} style={{ height: `${rowHeight}px` }}>
-                      <td className="text-center font-black text-slate-950 text-xs sm:text-base bg-slate-100 border border-slate-950 align-middle px-0.5">
-                        {rIdx + 1}
-                      </td>
-
-                      {row.map((cell, cIdx) => {
-                        const val = cell.val || '';
-                        const openPana = (cell.openPana || '').toString().trim();
-                        const closePana = (cell.closePana || '').toString().trim();
-                        const red = isRedPair(val);
-                        const holiday = isHoliday(val);
-
-                        const matchItem = activeMatchMap[`${rIdx}_${cIdx}`];
-                        const botCircle = botCircleMap[`${rIdx}_${cIdx}`];
-                        const isHoveredPair = matchItem && matchItem.pairId && (matchItem.pairId === hoveredPairId || matchItem.pairId === selectedPairId);
-                        const pColor = matchItem?.color || '#f59e0b';
-
-                        const familyInfo = getCellFamilyInfo(val);
-                        const isFamilyHighlight = !!familyInfo;
-                        const isBeingPressed = pressingCell === `${rIdx}_${cIdx}`;
-
-                        let cellBg, cellBorderColor, cellBorderWidth, cellShadow;
-                        if (matchItem) {
-                          cellBg = isHoveredPair ? `${pColor}ff` : `${pColor}70`;
-                          cellBorderColor = isHoveredPair ? '#000000' : pColor;
-                          cellBorderWidth = isHoveredPair ? '4px' : '3px';
-                          cellShadow = isHoveredPair ? `0 0 18px ${pColor} inset, 0 0 0 2px #000000` : `0 0 10px ${pColor}80 inset`;
-                        } else if (isFamilyHighlight) {
-                          const fColor = familyInfo.isExact ? familyInfo.colorObj.exact : familyInfo.colorObj.member;
-                          cellBg = familyInfo.isExact ? `${fColor}55` : `${fColor}28`;
-                          cellBorderColor = fColor;
-                          cellBorderWidth = familyInfo.isExact ? '3px' : '2px';
-                          cellShadow = familyInfo.isExact
-                            ? `0 0 14px ${fColor}cc inset`
-                            : `0 0 8px ${fColor}80 inset`;
-                        } else if (holiday) {
-                          cellBg = '#f1f5f9';
-                          cellBorderColor = '#020617';
-                          cellBorderWidth = '1px';
-                          cellShadow = 'none';
-                        } else if (red) {
-                          cellBg = '#fee2e2';
-                          cellBorderColor = '#020617';
-                          cellBorderWidth = '1px';
-                          cellShadow = 'none';
-                        } else {
-                          cellBg = '#fef9c3';
-                          cellBorderColor = '#020617';
-                          cellBorderWidth = '1px';
-                          cellShadow = 'none';
-                        }
-
-                        return (
-                          <td
-                            key={cIdx}
-                            onMouseDown={() => { if (drawTool === 'inspect') startPressTimer(rIdx, cIdx, val); }}
-                            onMouseUp={cancelPressTimer}
-                            onMouseLeave={cancelPressTimer}
-                            onTouchStart={() => { if (drawTool === 'inspect') startPressTimer(rIdx, cIdx, val); }}
-                            onTouchEnd={cancelPressTimer}
-                            onTouchCancel={cancelPressTimer}
-                            onClick={() => {
-                              if (drawTool !== 'inspect') return;
-                              if (matchItem && matchItem.isProjectionCell) {
-                                const chances = calculateCandidateChances(cIdx, matchItem.nextProjTotal);
-                                setSelectedProjModal({
-                                  rowNum: rIdx + 1,
-                                  day: DAY_NAMES[cIdx] || `Col ${cIdx + 1}`,
-                                  nextProjTotal: matchItem.nextProjTotal,
-                                  reason: matchItem.reason,
-                                  pairId: matchItem.pairId,
-                                  chances
-                                });
-                              } else {
-                                runOriginAnalysis(rIdx, cIdx);
-                              }
-                            }}
-                            style={{
-                              backgroundColor: cellBg,
-                              borderColor: cellBorderColor,
-                              borderWidth: cellBorderWidth,
-                              boxShadow: cellShadow
-                            }}
-                            className={`text-center align-middle font-mono font-black select-none cursor-pointer relative transition-all ${
-                              matchItem || isFamilyHighlight ? 'z-10' : ''
-                            }`}
-                          >
-                            {isBeingPressed && (
-                              <div className="absolute inset-0 bg-cyan-500/30 z-30 flex items-center justify-center pointer-events-none">
-                                <span className="text-[10px] font-black text-cyan-950 bg-cyan-300 px-1 rounded shadow">
-                                  {Math.round(pressProgress)}%
-                                </span>
-                              </div>
-                            )}
-
-                            {isFamilyHighlight && !matchItem && (
-                              <div className="absolute top-0.5 right-0.5 z-20 pointer-events-none flex items-center gap-0.5">
-                                <span
-                                  style={{
-                                    backgroundColor: familyInfo.colorObj.exact,
-                                    boxShadow: `0 0 6px ${familyInfo.colorObj.exact}`
-                                  }}
-                                  className={`rounded-full border border-slate-950/80 ${
-                                    familyInfo.isExact ? 'w-2 h-2' : 'w-1.5 h-1.5'
-                                  }`}
-                                />
-                              </div>
-                            )}
-
-                            {botCircle && (
-                              <div
-                                style={{ borderColor: botCircle.color || '#ef4444' }}
-                                className={`pointer-events-none absolute z-20 rounded-full border-[3px] shadow-[0_0_8px_rgba(239,68,68,0.65)] ${
-                                  botCircle.targetPart === 'openPana' && isPanaChart
-                                    ? 'inset-y-0.5 left-0.5 w-[34%]'
-                                    : botCircle.targetPart === 'closePana' && isPanaChart
-                                    ? 'inset-y-0.5 right-0.5 w-[34%]'
-                                    : 'inset-0.5'
-                                }`}
-                              />
-                            )}
-
-                            {matchItem && matchItem.isProjectionCell ? (
-                              <div className="flex flex-col items-center justify-center p-0.5 leading-none">
-                                <span className="text-[10px] sm:text-xs font-black font-mono tracking-tight text-pink-700 bg-pink-100 px-1 py-0.5 rounded border border-pink-500 shadow-sm animate-pulse">
-                                  {matchItem.val}
-                                </span>
-                                {(() => {
-                                  const chances = calculateCandidateChances(cIdx, matchItem.nextProjTotal);
-                                  const topChoice = chances[0]?.jodi;
-                                  return (
-                                    <span className="text-[8px] sm:text-[9px] font-black font-mono text-purple-950 bg-amber-300 px-1 rounded mt-0.5 border border-amber-500 tracking-tighter shadow-sm" title={`Candidate Jodis: ${chances.map(c => c.jodi).join(', ')}`}>
-                                      ⭐ Top: {topChoice || matchItem.projJodis?.slice(0, 3).join(' ')}
-                                    </span>
-                                  );
-                                })()}
-                              </div>
-                            ) : isPanaChart ? (
-                              <div className="flex items-center justify-between px-0.5 sm:px-1 leading-none gap-0.5">
-                                <div className="flex flex-col items-center text-[8px] sm:text-[10px] font-bold text-slate-800 leading-[1.05] w-[26%]">
-                                  {openPana ? openPana.split('').map((d, di) => <span key={di}>{d}</span>) : <span>-</span>}
-                                </div>
-                                <span
-                                  className={`text-sm xs:text-base sm:text-xl font-black font-mono tracking-tighter ${
-                                    red ? 'red-pair-text' : 'normal-jodi-text'
-                                  }`}
-                                >
-                                  {val || ''}
-                                </span>
-                                <div className="flex flex-col items-center text-[8px] sm:text-[10px] font-bold text-slate-800 leading-[1.05] w-[26%]">
-                                  {closePana ? closePana.split('').map((d, di) => <span key={di}>{d}</span>) : <span>-</span>}
-                                </div>
-                              </div>
-                            ) : (
-                              <span
-                                className={`text-base xs:text-lg sm:text-2xl font-black font-mono tracking-tighter ${
-                                  red ? 'red-pair-text' : 'normal-jodi-text'
-                                }`}
-                              >
-                                {val || ''}
-                              </span>
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-
-                {bottomPadding > 0 && (
-                  <tr>
-                    <td colSpan={colsInput + 1} style={{ height: `${bottomPadding}px`, padding: 0, border: 'none' }} />
-                  </tr>
-                )}
-              </tbody>
-            </table>
+            <FinderChartTable
+              theadRef={theadRef}
+              visibleRows={visibleRows}
+              startRow={startRow}
+              colsInput={colsInput}
+              rowHeight={rowHeight}
+              topPadding={topPadding}
+              bottomPadding={bottomPadding}
+              isPanaChart={isPanaChart}
+              density={density}
+              activeMatchMap={activeMatchMap}
+              botCircleMap={botCircleMap}
+              hoveredPairId={hoveredPairId}
+              selectedPairId={selectedPairId}
+              spotlightCellKey={spotlightCellKey}
+              activeFamilies={activeFamilies}
+              pressingCell={pressingCell}
+              pressProgress={pressProgress}
+              isInspectMode={drawTool === 'inspect'}
+              onStartPress={startPressTimer}
+              onCancelPress={cancelPressTimer}
+              onCellClick={handleCellClick}
+            />
           </div>
         </div>
 
-        {/* AI ORIGIN ANALYSIS BREAKDOWN CARD BELOW TABLE */}
+        {/* AI ORIGIN ANALYSIS BREAKDOWN CARD */}
         {originResult && (
-          <div className="bg-slate-900 border-2 border-amber-500/60 rounded-2xl p-3 sm:p-4 space-y-3 shadow-2xl text-slate-100 mt-2">
+          <div className="bg-slate-900 border border-amber-500/60 rounded-2xl p-3 space-y-3 shadow-2xl text-slate-100">
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-              <div className="flex items-center gap-2">
-                <span className="text-xl">🎯</span>
-                <div>
-                  <h4 className="text-sm font-black text-amber-400 tracking-wide uppercase font-mono">
-                    Pattern Origin Breakdown: Row #{originResult.targetRow} {originResult.targetDay} Jodi "{originResult.targetVal}"
-                  </h4>
-                  <p className="text-[11px] text-slate-400 font-mono">
-                    Open Digit: <span className="text-cyan-300 font-bold">{originResult.openDigit}</span> | Close Digit: <span className="text-purple-300 font-bold">{originResult.closeDigit}</span> | Jodi Total: <span className="text-emerald-300 font-bold">{originResult.jodiTotal}</span>
-                  </p>
-                </div>
+              <div>
+                <h4 className="text-xs sm:text-sm font-black text-amber-400 uppercase font-mono">
+                  🎯 Origin Breakdown: Row #{originResult.targetRow} {originResult.targetDay} Jodi "{originResult.targetVal}"
+                </h4>
+                <p className="text-[11px] text-slate-400 font-mono">
+                  Open: <span className="text-cyan-300 font-bold">{originResult.openDigit}</span> | Close:{' '}
+                  <span className="text-purple-300 font-bold">{originResult.closeDigit}</span> | Total:{' '}
+                  <span className="text-emerald-300 font-bold">{originResult.jodiTotal}</span>
+                </p>
               </div>
               <button
                 onClick={() => setOriginResult(null)}
-                className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white px-2.5 py-1 rounded-lg border border-slate-700 transition"
+                className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded-lg border border-slate-700 cursor-pointer"
               >
-                Dismiss ✕
+                Close ✕
               </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono">
-              {/* OPEN DIGIT EXPLANATIONS */}
-              <div className="bg-slate-950/90 p-3 rounded-xl border border-cyan-500/40 space-y-2">
-                <h5 className="text-xs font-black text-cyan-400 uppercase flex items-center justify-between border-b border-slate-800 pb-1.5">
-                  <span className="flex items-center gap-1.5">🔓 How Open "{originResult.openDigit}" Was Formed:</span>
-                  <span className="text-[10px] text-cyan-300 font-bold bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-700">
-                    {originResult.openOrigins.length} Rule(s) Found
-                  </span>
+              <div className="bg-slate-950/90 p-2.5 rounded-xl border border-cyan-500/40 space-y-2">
+                <h5 className="text-xs font-black text-cyan-400 uppercase flex justify-between border-b border-slate-800 pb-1">
+                  <span>🔓 Open "{originResult.openDigit}" Rules</span>
+                  <span className="text-[10px] text-cyan-300">{originResult.openOrigins.length} found</span>
                 </h5>
                 {originResult.openOrigins.length > 0 ? (
-                  <div className="space-y-2.5 text-xs">
-                    {originResult.openOrigins.map((orig, idx) => {
-                      const isProof = orig.title.includes('Proof') || orig.title.includes('🔥') || orig.title.includes('⚡');
-                      const palette = orig.palette || { bg: '#06b6d4', name: 'Cyan' };
-                      return (
-                        <div
-                          key={idx}
-                          className={`p-2.5 rounded-lg border space-y-1.5 transition-all ${
-                            isProof
-                              ? 'bg-amber-950/30 border-amber-500/60 shadow-[0_0_12px_rgba(245,158,11,0.15)]'
-                              : 'bg-slate-900 border-slate-800'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1 flex-wrap">
-                            <span className="font-bold text-amber-300 text-[11px] flex items-center gap-1">
-                              #{idx + 1} {orig.title}
-                            </span>
-                            <span
-                              className="text-[9px] font-black px-2 py-0.5 rounded shadow border border-black/50 uppercase tracking-wider"
-                              style={{ backgroundColor: palette.bg, color: '#020617' }}
-                            >
-                              {palette.name} Pattern
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-200 leading-snug font-mono bg-slate-950/60 p-2 rounded border border-slate-800/80">
-                            {orig.desc}
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <div className="space-y-2 text-[11px]">
+                    {originResult.openOrigins.map((orig, idx) => (
+                      <div key={idx} className="p-2 rounded-lg bg-slate-900 border border-slate-800 space-y-1">
+                        <div className="font-bold text-amber-300">#{idx + 1} {orig.title}</div>
+                        <div className="text-slate-300 leading-snug">{orig.desc}</div>
+                      </div>
+                    ))}
                   </div>
                 ) : (
-                  <div className="text-xs text-slate-400 italic py-2">
-                    No direct historical origin pattern matched for Open digit {originResult.openDigit} in preceding 6 rows.
-                  </div>
+                  <div className="text-xs text-slate-400 italic">No direct Open pattern in preceding 6 rows.</div>
                 )}
               </div>
 
-              {/* CLOSE DIGIT EXPLANATIONS */}
-              <div className="bg-slate-950/90 p-3 rounded-xl border border-purple-500/40 space-y-2">
-                <h5 className="text-xs font-black text-purple-400 uppercase flex items-center justify-between border-b border-slate-800 pb-1.5">
-                  <span className="flex items-center gap-1.5">🔒 How Close "{originResult.closeDigit}" Was Formed:</span>
-                  <span className="text-[10px] text-purple-300 font-bold bg-purple-950/80 px-2 py-0.5 rounded border border-purple-700">
-                    {originResult.closeOrigins.length} Rule(s) Found
-                  </span>
+              <div className="bg-slate-950/90 p-2.5 rounded-xl border border-purple-500/40 space-y-2">
+                <h5 className="text-xs font-black text-purple-400 uppercase flex justify-between border-b border-slate-800 pb-1">
+                  <span>🔒 Close "{originResult.closeDigit}" Rules</span>
+                  <span className="text-[10px] text-purple-300">{originResult.closeOrigins.length} found</span>
                 </h5>
                 {originResult.closeOrigins.length > 0 ? (
-                  <div className="space-y-2.5 text-xs">
-                    {originResult.closeOrigins.map((orig, idx) => {
-                      const isProof = orig.title.includes('Proof') || orig.title.includes('🔥') || orig.title.includes('⚡');
-                      const palette = orig.palette || { bg: '#a855f7', name: 'Purple' };
-                      return (
-                        <div
-                          key={idx}
-                          className={`p-2.5 rounded-lg border space-y-1.5 transition-all ${
-                            isProof
-                              ? 'bg-amber-950/30 border-amber-500/60 shadow-[0_0_12px_rgba(245,158,11,0.15)]'
-                              : 'bg-slate-900 border-slate-800'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1 flex-wrap">
-                            <span className="font-bold text-amber-300 text-[11px] flex items-center gap-1">
-                              #{idx + 1} {orig.title}
-                            </span>
-                            <span
-                              className="text-[9px] font-black px-2 py-0.5 rounded shadow border border-black/50 uppercase tracking-wider"
-                              style={{ backgroundColor: palette.bg, color: '#020617' }}
-                            >
-                              {palette.name} Pattern
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-200 leading-snug font-mono bg-slate-950/60 p-2 rounded border border-slate-800/80">
-                            {orig.desc}
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <div className="space-y-2 text-[11px]">
+                    {originResult.closeOrigins.map((orig, idx) => (
+                      <div key={idx} className="p-2 rounded-lg bg-slate-900 border border-slate-800 space-y-1">
+                        <div className="font-bold text-amber-300">#{idx + 1} {orig.title}</div>
+                        <div className="text-slate-300 leading-snug">{orig.desc}</div>
+                      </div>
+                    ))}
                   </div>
                 ) : (
-                  <div className="text-xs text-slate-400 italic py-2">
-                    No direct historical origin pattern matched for Close digit {originResult.closeDigit} in preceding 6 rows.
-                  </div>
+                  <div className="text-xs text-slate-400 italic">No direct Close pattern in preceding 6 rows.</div>
                 )}
               </div>
             </div>
           </div>
         )}
 
-        {/* TARGET PROJECTION CHANCES MODAL */}
+        {/* PROJECTION MODAL */}
         {selectedProjModal && (
-          <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center p-3 animate-fadeIn">
+          <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center p-3">
             <div className="bg-slate-900 border-2 border-pink-500/80 rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl relative">
               <button
                 onClick={() => setSelectedProjModal(null)}
-                className="absolute top-3 right-3 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 w-7 h-7 rounded-full flex items-center justify-center font-bold transition cursor-pointer"
+                className="absolute top-3 right-3 text-slate-400 hover:text-white bg-slate-800 w-7 h-7 rounded-full flex items-center justify-center font-bold cursor-pointer"
               >
                 ✕
               </button>
-
-              <div className="flex items-center gap-2.5 border-b border-slate-800 pb-2.5">
-                <div className="bg-pink-600/30 p-2.5 rounded-xl text-pink-400 border border-pink-500/50 text-xl">
-                  🎯
-                </div>
-                <div>
-                  <h3 className="text-sm font-black text-pink-300 font-mono tracking-tight">
-                    LIVE TARGET PREDICTION & CHANCES
-                  </h3>
-                  <p className="text-[11px] text-slate-300 font-mono">
-                    Row #{selectedProjModal.rowNum} {selectedProjModal.day} | Target Total: <strong className="text-amber-300 font-bold">Total {selectedProjModal.nextProjTotal}</strong>
-                  </p>
-                </div>
+              <div>
+                <h3 className="text-sm font-black text-pink-300 font-mono">
+                  🎯 Target Projection — Row #{selectedProjModal.rowNum} {selectedProjModal.day}
+                </h3>
+                <p className="text-xs text-slate-300 font-mono">
+                  Target Total: <strong className="text-amber-300">{selectedProjModal.nextProjTotal}</strong>
+                </p>
               </div>
-
-              <div className="bg-slate-950 p-3 rounded-xl border border-purple-900/60 space-y-1.5 shadow-inner">
-                <span className="text-[10px] text-purple-300 font-black uppercase tracking-wider block font-mono">
-                  👑 TOP 3 HIGHEST CHANCE JODIS (Predicted):
-                </span>
-                <div className="grid grid-cols-3 gap-2 pt-1">
-                  {selectedProjModal.chances.slice(0, 3).map((item, idx) => (
-                    <div key={item.jodi} className="bg-gradient-to-b from-slate-900 to-slate-950 border border-pink-500/60 p-2 rounded-xl text-center space-y-1 shadow-md">
-                      <div className="text-[10px] font-black text-amber-300 uppercase tracking-tight">
-                        {idx === 0 ? '🥇 #1 BEST' : idx === 1 ? '🥈 #2 HIGH' : '🥉 #3 TOP'}
-                      </div>
-                      <div className="text-2xl font-black font-mono text-white tracking-tight">
-                        {item.jodi}
-                      </div>
-                      <div className="text-[10px] font-black text-emerald-400 bg-emerald-950/80 rounded py-0.5 border border-emerald-800">
-                        {item.chancePct}% Chance
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              <div className="grid grid-cols-3 gap-2">
+                {selectedProjModal.chances.slice(0, 3).map((item, idx) => (
+                  <div key={item.jodi} className="bg-slate-950 border border-pink-500/50 p-2 rounded-xl text-center">
+                    <div className="text-[10px] text-amber-300 font-black">#{idx + 1}</div>
+                    <div className="text-2xl font-black font-mono text-white">{item.jodi}</div>
+                    <div className="text-[10px] font-bold text-emerald-400">{item.chancePct}%</div>
+                  </div>
+                ))}
               </div>
-
-              <div className="space-y-1.5">
-                <span className="text-[10px] text-slate-400 font-black uppercase tracking-wider block font-mono">
-                  📋 ALL 10 CANDIDATE JODIS FOR TOTAL {selectedProjModal.nextProjTotal}:
-                </span>
-                <div className="flex flex-wrap gap-1.5 bg-slate-950 p-2.5 rounded-xl border border-slate-800 max-h-28 overflow-y-auto">
-                  {selectedProjModal.chances.map((item) => (
-                    <div key={item.jodi} className="flex items-center gap-1 bg-slate-900 border border-slate-700 px-2 py-1 rounded-lg text-xs font-mono font-bold">
-                      <span className="text-amber-300 font-black">{item.jodi}</span>
-                      <span className="text-[9px] text-emerald-400">({item.chancePct}%)</span>
-                    </div>
-                  ))}
-                </div>
+              <div className="text-[10px] text-cyan-300 font-mono bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                {selectedProjModal.reason}
               </div>
-
-              <div className="text-[10px] text-cyan-300/90 font-mono bg-slate-950 p-2.5 rounded-xl border border-slate-800 leading-snug">
-                ℹ️ {selectedProjModal.reason}
-              </div>
-
               <button
                 onClick={() => setSelectedProjModal(null)}
-                className="w-full bg-pink-600 hover:bg-pink-500 text-white font-black py-2.5 rounded-xl text-xs font-mono shadow-lg transition cursor-pointer active:scale-95"
+                className="w-full bg-pink-600 hover:bg-pink-500 text-white font-black py-2 rounded-xl text-xs font-mono cursor-pointer"
               >
-                Close Prediction Details
+                Close
               </button>
             </div>
           </div>

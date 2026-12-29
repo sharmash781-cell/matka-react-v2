@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Smart Find Chat v2.5.5: Tenglish + English Chat Assistant, Jodi + Pana Auto-Scan, Bot Circle/Line Overlay, Freehand Draw/Circle/Line + Undo on Locked Chart',
+    notes: 'Smart Find Studio v2.5.6: Unified Sleek UI (Chart Selector + 1-Tap JODI/PANA Switch + Tenglish Chat), 60fps Zero-Lag Pen/Circle/Line/Arrow/Eraser + Undo/Redo, Clickable Jump Chips, and Scan Drawn Cells',
     builtAt: new Date().toISOString()
   };
 
