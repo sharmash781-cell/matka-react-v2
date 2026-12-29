@@ -1,7 +1,7 @@
 {
-  "version": "2.5.2",
-  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.5.2",
-  "checksum": "53e9af83db03e5efb7e3d66405b0ec0cd74f191347c0f07b75e93ead0ae1427a",
-  "notes": "Best Markets & JodiPredictor v2.5.2: #1 Best Market Today spotlight + separate 30-Day History & Daily Ranking tab, backtest-proven Avoid O/C digits (83.9% Open miss), calibrated Red Risk alert (>=20.5%), and 3F Streak watch",
-  "builtAt": "2026-12-29T05:12:34.944Z"
+  "version": "2.5.3",
+  "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.5.3",
+  "checksum": "33e9926ff5f2c322ea742ed82b672482d2e4d083b96af5e7ae625916ea80f103",
+  "notes": "Best Markets v2.5.3: Unified Avoid O/C (30D) Pass/Fail Audit (By Market & By Day + History & Today Results) plus 0ms persistent cache & 1-market-per-frame ultra-smooth scanning",
+  "builtAt": "2026-12-29T05:28:09.360Z"
 }
