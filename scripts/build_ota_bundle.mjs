@@ -5,10 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import { pathToFileURL } from 'node:url';
 
 const ROOT = process.cwd();
 const DIST_DIR = path.join(ROOT, 'dist');
 const CONFIG_PATH = path.join(ROOT, 'src', 'config', 'supabaseConfig.js');
+const RELEASE_NOTES_PATH = path.join(ROOT, 'src', 'config', 'releaseNotes.js');
 const BUNDLE_NAME = 'jwala-bundle.zip';
 const MANIFEST_NAME = 'ota-version.json';
 const PUBLIC_BASE_URL = 'https://sharmash781-cell.github.io/matka-react-v2';
@@ -135,7 +137,7 @@ function readAppVersion() {
   return m[1].trim();
 }
 
-function main() {
+async function main() {
   if (!fs.existsSync(DIST_DIR)) {
     throw new Error('dist/ directory not found. Run npm run build first.');
   }
@@ -145,6 +147,18 @@ function main() {
   }
 
   const version = readAppVersion();
+  let releaseTitle = `Jwala v${version}`;
+  let releaseChanges = [];
+  if (fs.existsSync(RELEASE_NOTES_PATH)) {
+    try {
+      const mod = await import(`${pathToFileURL(RELEASE_NOTES_PATH).href}?t=${Date.now()}`);
+      if (mod?.CURRENT_RELEASE?.title) releaseTitle = mod.CURRENT_RELEASE.title;
+      if (Array.isArray(mod?.CURRENT_RELEASE?.changes)) releaseChanges = mod.CURRENT_RELEASE.changes;
+    } catch (e) {
+      console.warn('[OTA] Could not load releaseNotes.js:', e.message);
+    }
+  }
+
   const entries = collectFiles(DIST_DIR, DIST_DIR).sort((a, b) => a.zipPath.localeCompare(b.zipPath));
   if (!entries.some((e) => e.zipPath === 'index.html')) {
     throw new Error('index.html must be at zip root.');
@@ -155,11 +169,17 @@ function main() {
   fs.writeFileSync(zipPath, zipBuf);
 
   const checksum = crypto.createHash('sha256').update(zipBuf).digest('hex');
+  const notesSummary = releaseChanges.length
+    ? releaseChanges.map((c) => `${c.tag ? `[${c.tag}] ` : ''}${c.text}`).join(' | ')
+    : releaseTitle;
+
   const manifest = {
     version,
+    title: releaseTitle,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Smart Find Arithmetic Formula Engine v2.6.4: 2-Cell & 3-Cell Cross-Day/Cross-Week Math Equations in English & Telugu SOV ("tuesday open plus friday close becomes 8", "tuesday open friday close kalipithey 8 ayyindha", "tue open + fri close = sat open", "mon open - fri close = 3", optional "or cut")',
+    notes: notesSummary,
+    changes: releaseChanges,
     builtAt: new Date().toISOString()
   };
 
@@ -169,7 +189,7 @@ function main() {
   const sizeMb = (zipBuf.length / (1024 * 1024)).toFixed(2);
   console.log(`[OTA] Built ${BUNDLE_NAME} (${entries.length} files, ${sizeMb} MB) for v${version}`);
   console.log(`[OTA] SHA-256: ${checksum}`);
-  console.log(`[OTA] Manifest written: dist/${MANIFEST_NAME}`);
+  console.log(`[OTA] Manifest written: dist/${MANIFEST_NAME} (${releaseChanges.length} changelog items)`);
 }
 
 main();

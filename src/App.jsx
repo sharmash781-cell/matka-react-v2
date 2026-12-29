@@ -21,7 +21,9 @@ import {
   checkForAppUpdate,
   applyAppUpdate
 } from './utils/jwalaUpdater';
-import { Table, Archive, Brain, Zap, Search, AlertTriangle, RefreshCw, Download, X } from 'lucide-react';
+import { JWALA_APP_VERSION } from './config/supabaseConfig';
+import { CURRENT_RELEASE } from './config/releaseNotes';
+import { Table, Archive, Brain, Zap, Search, AlertTriangle, RefreshCw, Download, X, Sparkles, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
 
 // Memoized heavy tab screens so tab switching triggers zero unnecessary re-renders
 const MemoChartEditor = React.memo(ChartEditor);
@@ -184,18 +186,121 @@ const MainContent = React.memo(() => {
   );
 });
 
+const TAG_STYLES = {
+  NEW: 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50',
+  AI: 'bg-purple-500/20 text-purple-300 border-purple-400/50',
+  MATH: 'bg-amber-500/20 text-amber-300 border-amber-400/50',
+  DRAW: 'bg-pink-500/20 text-pink-300 border-pink-400/50',
+  PRO: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50',
+  UI: 'bg-sky-500/20 text-sky-300 border-sky-400/50',
+  FIX: 'bg-rose-500/20 text-rose-300 border-rose-400/50'
+};
+
+const SEEN_CHANGELOG_KEY = 'jwala_seen_release_v';
+
+const WhatsNewModal = ({ isOpen, onClose, justUpdated = false }) => {
+  if (!isOpen) return null;
+  const changes = Array.isArray(CURRENT_RELEASE?.changes) ? CURRENT_RELEASE.changes : [];
+
+  return (
+    <div className="fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3">
+      <div className="w-full max-w-md bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 border-2 border-sky-400/60 rounded-3xl shadow-2xl shadow-sky-950/70 overflow-hidden">
+        {/* Header */}
+        <div className="bg-gradient-to-r from-sky-950 via-indigo-950 to-slate-900 px-4 py-3.5 border-b border-sky-500/30 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="bg-gradient-to-tr from-sky-400 to-amber-300 p-2 rounded-2xl text-slate-950 shadow-lg shrink-0">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h2 className="text-sm sm:text-base font-black text-white tracking-tight">
+                  {justUpdated ? `Updated to Jwala v${JWALA_APP_VERSION}!` : `What's New in v${JWALA_APP_VERSION}`}
+                </h2>
+                <span className="text-[10px] font-mono font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/50 px-2 py-0.5 rounded-full">
+                  {CURRENT_RELEASE?.date || 'Latest'}
+                </span>
+              </div>
+              <p className="text-[11px] text-sky-300 font-bold truncate">
+                {CURRENT_RELEASE?.title || 'New Features & Improvements'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer shrink-0"
+            aria-label="Close What's New"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Changes List */}
+        <div className="p-4 space-y-2.5 max-h-[58vh] overflow-y-auto">
+          <div className="text-[10px] font-black uppercase tracking-widest text-slate-400 font-mono">
+            What Changed In This Update ({changes.length})
+          </div>
+          {changes.map((item, idx) => {
+            const tag = (item?.tag || 'NEW').toUpperCase();
+            const badgeStyle = TAG_STYLES[tag] || TAG_STYLES.NEW;
+            return (
+              <div
+                key={idx}
+                className="flex items-start gap-2.5 bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5"
+              >
+                <span
+                  className={`text-[9px] font-mono font-black px-2 py-0.5 rounded-lg border shrink-0 mt-0.5 ${badgeStyle}`}
+                >
+                  {tag}
+                </span>
+                <p className="text-xs text-slate-100 leading-relaxed font-medium">
+                  {item?.text || String(item)}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Footer CTA */}
+        <div className="p-3.5 pt-2 border-t border-slate-800/80 bg-slate-950/90">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-sky-400 via-cyan-400 to-amber-300 hover:opacity-95 text-slate-950 font-black py-2.5 rounded-2xl text-sm shadow-lg active:scale-95 transition cursor-pointer"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Got It, Continue</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const UpdateBanner = ({ updateInfo, onDismiss }) => {
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState(null);
   const [errMsg, setErrMsg] = useState('');
+  const [showChanges, setShowChanges] = useState(true);
 
   if (!updateInfo) return null;
+
+  const changeItems =
+    Array.isArray(updateInfo.changes) && updateInfo.changes.length > 0
+      ? updateInfo.changes
+      : updateInfo.notes
+      ? updateInfo.notes.split('|').map((s) => ({ tag: 'NEW', text: s.trim() })).filter((x) => x.text)
+      : [];
 
   const handleUpdate = async () => {
     if (installing) return;
     setInstalling(true);
     setErrMsg('');
     setProgress(0);
+    try {
+      // Mark that user explicitly clicked Update so What's New popup displays after restart
+      localStorage.removeItem(SEEN_CHANGELOG_KEY);
+    } catch (_) {}
     const res = await applyAppUpdate(updateInfo, (pct) => setProgress(pct));
     if (!res.ok) {
       setInstalling(false);
@@ -206,55 +311,90 @@ const UpdateBanner = ({ updateInfo, onDismiss }) => {
 
   return (
     <div className="max-w-3xl mx-auto px-2 pt-2">
-      <div className="flex items-center justify-between gap-2 rounded-2xl border border-sky-400/45 bg-gradient-to-r from-sky-950/95 via-slate-900/95 to-indigo-950/95 px-3 py-2 shadow-lg">
-        <div className="min-w-0">
-          <div className="text-xs font-black text-sky-200 truncate">
-            New Update v{updateInfo.latestVersion} Ready
+      <div className="rounded-2xl border border-sky-400/50 bg-gradient-to-r from-sky-950/95 via-slate-900/95 to-indigo-950/95 px-3 py-2.5 shadow-xl space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-xs font-black text-sky-200 truncate flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>New Update v{updateInfo.latestVersion} Ready</span>
+            </div>
+            <div className="text-[10px] break-words">
+              {errMsg ? (
+                <span className="text-rose-300 font-bold">{errMsg}</span>
+              ) : (
+                <span className="text-slate-300">
+                  {installing
+                    ? progress === 100
+                      ? 'Applying update & restarting...'
+                      : 'Downloading & installing...'
+                    : updateInfo.title || 'Tap to update without deleting the app'}
+                </span>
+              )}
+            </div>
           </div>
-          <div className="text-[10px] break-words">
-            {errMsg ? (
-              <span className="text-rose-300 font-bold">{errMsg}</span>
-            ) : (
-              <span className="text-slate-300">
-                {installing
-                  ? progress === 100
-                    ? 'Applying update & restarting...'
-                    : 'Downloading & installing...'
-                  : 'Tap to update without deleting the app'}
-              </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {changeItems.length > 0 && !installing && (
+              <button
+                type="button"
+                onClick={() => setShowChanges((v) => !v)}
+                className="flex items-center gap-0.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-amber-300 border border-slate-700 px-2 py-1.5 text-[10px] font-bold cursor-pointer"
+                title="See what changed in this update"
+              >
+                <span>Changes</span>
+                {showChanges ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+              </button>
             )}
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            disabled={installing}
-            onClick={handleUpdate}
-            className="flex items-center gap-1 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-400 text-slate-950 px-3 py-1.5 text-[11px] font-black active:scale-95 transition-transform duration-75 disabled:opacity-70"
-          >
-            {installing ? (
-              <>
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                <span>{progress !== null ? `${progress}%` : '...'}</span>
-              </>
-            ) : (
-              <>
-                <Download className="w-3.5 h-3.5" />
-                <span>Update Now</span>
-              </>
-            )}
-          </button>
-          {!installing && (
             <button
               type="button"
-              onClick={onDismiss}
-              className="p-1 text-slate-400 hover:text-white rounded-lg"
-              aria-label="Dismiss update"
+              disabled={installing}
+              onClick={handleUpdate}
+              className="flex items-center gap-1 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-400 text-slate-950 px-3 py-1.5 text-[11px] font-black active:scale-95 transition-transform duration-75 disabled:opacity-70 cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              {installing ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>{progress !== null ? `${progress}%` : '...'}</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Update Now</span>
+                </>
+              )}
             </button>
-          )}
+            {!installing && (
+              <button
+                type="button"
+                onClick={onDismiss}
+                className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer"
+                aria-label="Dismiss update"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* What's New preview list right below the Update button */}
+        {showChanges && changeItems.length > 0 && (
+          <div className="bg-slate-950/80 border border-sky-500/25 rounded-xl p-2 space-y-1.5 max-h-36 overflow-y-auto">
+            <div className="text-[9px] font-black uppercase tracking-wider text-amber-300 font-mono">
+              What&apos;s New in v{updateInfo.latestVersion}:
+            </div>
+            {changeItems.map((item, idx) => {
+              const tag = (item?.tag || 'NEW').toUpperCase();
+              const badgeStyle = TAG_STYLES[tag] || TAG_STYLES.NEW;
+              return (
+                <div key={idx} className="flex items-start gap-1.5 text-[11px] leading-snug text-slate-200">
+                  <span className={`text-[8px] font-mono font-black px-1.5 py-0.5 rounded border shrink-0 mt-0.5 ${badgeStyle}`}>
+                    {tag}
+                  </span>
+                  <span>{item?.text || String(item)}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -283,6 +423,27 @@ export function App() {
   const [showDeviceAdmin, setShowDeviceAdmin] = useState(false);
   const [isDeviceBlocked, setIsDeviceBlocked] = useState(() => getCachedBlockedState());
   const [updateInfo, setUpdateInfo] = useState(null);
+  const [showWhatsNew, setShowWhatsNew] = useState(false);
+  const [whatsNewJustUpdated, setWhatsNewJustUpdated] = useState(false);
+
+  // Auto-open "What's New" popup ONCE after unlocking on a newly updated version
+  useEffect(() => {
+    if (!isMpinUnlocked || showIntro || isDeviceBlocked) return;
+    try {
+      const lastSeen = localStorage.getItem(SEEN_CHANGELOG_KEY);
+      if (lastSeen !== JWALA_APP_VERSION) {
+        setWhatsNewJustUpdated(true);
+        setShowWhatsNew(true);
+      }
+    } catch (_) {}
+  }, [isMpinUnlocked, showIntro, isDeviceBlocked]);
+
+  const handleCloseWhatsNew = useCallback(() => {
+    try {
+      localStorage.setItem(SEEN_CHANGELOG_KEY, JWALA_APP_VERSION);
+    } catch (_) {}
+    setShowWhatsNew(false);
+  }, []);
 
   const runHeartbeat = useCallback(async ({ isLaunch = false } = {}) => {
     const res = await sendDeviceHeartbeat({ isLaunch });
@@ -371,11 +532,22 @@ export function App() {
           ) : (
             <>
               <HardwareBackListener enabled={true} />
-              <Navbar onOpenDeviceAdmin={() => setShowDeviceAdmin(true)} />
+              <Navbar
+                onOpenDeviceAdmin={() => setShowDeviceAdmin(true)}
+                onOpenWhatsNew={() => {
+                  setWhatsNewJustUpdated(false);
+                  setShowWhatsNew(true);
+                }}
+              />
               <UpdateBanner updateInfo={updateInfo} onDismiss={() => setUpdateInfo(null)} />
               <MainContent />
               <BottomNav />
               <AdminModal />
+              <WhatsNewModal
+                isOpen={showWhatsNew}
+                justUpdated={whatsNewJustUpdated}
+                onClose={handleCloseWhatsNew}
+              />
             </>
           )}
           <JwalaDeviceAdminModal

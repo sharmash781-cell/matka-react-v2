@@ -71,7 +71,9 @@ export async function checkForAppUpdate() {
       latestVersion,
       url,
       checksum: data?.checksum || '',
-      notes: data?.notes || ''
+      title: data?.title || '',
+      notes: data?.notes || '',
+      changes: Array.isArray(data?.changes) ? data.changes : []
     };
   } catch (err) {
     return {

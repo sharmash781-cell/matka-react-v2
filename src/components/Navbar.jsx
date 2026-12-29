@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { useChart, useActiveTab, getChartDisplayName } from '../context/ChartContext';
-import { Settings2, ArrowLeft } from 'lucide-react';
+import { JWALA_APP_VERSION } from '../config/supabaseConfig';
+import { Settings2, ArrowLeft, Sparkles } from 'lucide-react';
 
 const TAB_LABELS = {
   editor: 'Chart',
@@ -13,7 +14,7 @@ const TAB_LABELS = {
   'chart-finder': 'Find'
 };
 
-export const Navbar = ({ onOpenDeviceAdmin }) => {
+export const Navbar = ({ onOpenDeviceAdmin, onOpenWhatsNew }) => {
   const { setShowAdminModal, activeChartName, activeChart } = useChart();
   const { activeTab, setActiveTab, goBack, canGoBack } = useActiveTab();
   const logoTapsRef = useRef([]);
@@ -40,21 +41,34 @@ export const Navbar = ({ onOpenDeviceAdmin }) => {
     <header className="sticky top-0 z-50 px-3 py-2 sm:px-6 border-b border-slate-800/80 bg-slate-950/95">
       <div className="max-w-7xl mx-auto flex justify-between items-center gap-2 sm:gap-3">
 
-        {/* Brand Logo (hidden 5-tap opens private device admin console) */}
-        <div
-          className="flex items-center gap-2.5 cursor-pointer shrink-0 select-none active:scale-95 transition-transform duration-75"
-          onClick={handleLogoTap}
-        >
-          <img
-            src="./jwala-logo.jpg"
-            alt="Jwala"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover border border-sky-400/60 shadow-md shadow-sky-500/25"
-          />
-          <h1 className="text-lg sm:text-xl font-black tracking-tight leading-none">
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-cyan-300 to-amber-300">
-              Jwala
-            </span>
-          </h1>
+        {/* Brand Logo (hidden 5-tap opens private device admin console) + Version What's New Pill */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div
+            className="flex items-center gap-2.5 cursor-pointer shrink-0 select-none active:scale-95 transition-transform duration-75"
+            onClick={handleLogoTap}
+          >
+            <img
+              src="./jwala-logo.jpg"
+              alt="Jwala"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover border border-sky-400/60 shadow-md shadow-sky-500/25"
+            />
+            <h1 className="text-lg sm:text-xl font-black tracking-tight leading-none">
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-cyan-300 to-amber-300">
+                Jwala
+              </span>
+            </h1>
+          </div>
+          {onOpenWhatsNew && (
+            <button
+              type="button"
+              onClick={onOpenWhatsNew}
+              className="inline-flex items-center gap-1 text-[10px] font-mono font-black px-2 py-0.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/40 cursor-pointer active:scale-95 transition"
+              title="See What's New in this update"
+            >
+              <Sparkles className="w-2.5 h-2.5 text-amber-300" />
+              <span>v{JWALA_APP_VERSION}</span>
+            </button>
+          )}
         </div>
 
         {/* Active Chart Badge */}
