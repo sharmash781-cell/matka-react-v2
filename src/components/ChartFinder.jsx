@@ -2,16 +2,22 @@ import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import { useChart, isRedPair, getChartDisplayName } from '../context/ChartContext';
 import { queryChart, analyzeCellOrigin } from '../ai/queryEngine';
 import {
-  processFinderChat,
   scanDrawnCells,
   stripPanaSuffix,
+  describeRecipe,
   DAY_NAMES
 } from '../ai/finderChatEngine';
+import {
+  processHybridFinderChat,
+  loadLlmConfig,
+  saveLlmConfig,
+  LLM_PROVIDERS
+} from '../ai/finderLlmBrain';
 import { ChartDrawOverlay, extractCellsFromDrawings } from './ChartDrawOverlay';
 import {
   Search, Sparkles, ArrowRight, X, MessageSquare, Send, PenTool, Circle,
   Minus, ArrowUpRight, Eraser, Undo2, Redo2, Trash2, Lock, MousePointer,
-  ArrowDownToLine, ScanSearch, Maximize2, Columns, Table
+  ArrowDownToLine, ScanSearch, Maximize2, Columns, Table, Mic, MicOff, Brain, Loader2
 } from 'lucide-react';
 
 const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
@@ -424,12 +430,20 @@ export const ChartFinder = () => {
   const [headerOffsetPx, setHeaderOffsetPx] = useState(68);
   const [dataStartPct, setDataStartPct] = useState(10);
 
-  // Chat Messages
+  // Stateful Multi-Turn Chat Session Memory + Messages + AI Brain & Voice State
+  const [chatSession, setChatSession] = useState(null);
+  const [isAiThinking, setIsAiThinking] = useState(false);
+  const [llmConfig, setLlmConfig] = useState(() => loadLlmConfig());
+  const [showLlmModal, setShowLlmModal] = useState(false);
+  const [llmDraft, setLlmDraft] = useState(() => loadLlmConfig());
+  const [isListening, setIsListening] = useState(false);
+  const speechRef = useRef(null);
   const [chatMessages, setChatMessages] = useState([
     {
       role: 'bot',
-      text: 'Hi bro! Tenglish or English lo edaina adugu:\n• "54 lo open pana ni circle chey"\n• "twin chupinchu" / "open 5" / "total 9"\n• Draw (Pen/Circle/Arrow/Erase) chesi "Scan Drawn" nokku!',
-      matches: []
+      text: 'Hi bro! Nenu nee Smart Find Assistant. Step-by-step Tenglish, Telugu, Hindi, or English lo cheppu — nenu gurthu pettukoni continue chesta!\n• "08 family pakkana 3 total chudu" → then "I mean next day ney chudu"\n• "Eppudu 16 Kindha 03 unnaya" / "53 remove chey" / "make it green"',
+      matches: [],
+      followUps: ['08 family pakkana 3 total chudu', 'Eppudu 16 Kindha 03 unnaya', 'Hot numbers enti?']
     }
   ]);
 
@@ -527,6 +541,7 @@ export const ChartFinder = () => {
     if (setActiveChartName) setActiveChartName(nextKey);
     setOriginResult(null);
     setSpotlightCellKey(null);
+    setChatSession(null);
   }, [charts, setActiveChartName]);
 
   // Snapshot Undo / Redo helpers
@@ -576,14 +591,15 @@ export const ChartFinder = () => {
   }, [userDrawings, botAnnotations]);
 
   const handleClearDrawings = useCallback(() => {
-    if (userDrawings.length === 0 && botAnnotations.length === 0 && !activeSearchQuery) return;
+    if (userDrawings.length === 0 && botAnnotations.length === 0 && !activeSearchQuery && !chatSession) return;
     pushSnapshot(userDrawings, botAnnotations);
     setUserDrawings([]);
     setBotAnnotations([]);
     setActiveSearchQuery('');
     setOriginResult(null);
     setSpotlightCellKey(null);
-  }, [pushSnapshot, userDrawings, botAnnotations, activeSearchQuery]);
+    setChatSession(null);
+  }, [pushSnapshot, userDrawings, botAnnotations, activeSearchQuery, chatSession]);
 
   const calculateCandidateChances = useCallback((colIdx, projTotal) => {
     if (projTotal === undefined || projTotal === null || !grid) return [];
@@ -745,9 +761,11 @@ export const ChartFinder = () => {
     }
   }, [grid, calculateCandidateChances, scrollToRowIndex]);
 
-  const handleRunCommand = useCallback((overrideMsg) => {
+  const handleRunCommand = useCallback(async (overrideMsg) => {
     const text = (overrideMsg !== undefined ? overrideMsg : commandInput).trim();
-    if (!text) return;
+    if (!text || isAiThinking) return;
+
+    if (overrideMsg === undefined) setCommandInput('');
 
     const drawnCells = extractCellsFromDrawings({
       userDrawings,
@@ -758,20 +776,38 @@ export const ChartFinder = () => {
       numColPct: dataStartPct
     });
 
-    const result = processFinderChat({
-      message: text,
-      charts,
-      activeChartKey: selectedChart,
-      drawnCells
-    });
+    const needsAsyncAi = Boolean(llmConfig.enabled && llmConfig.apiKey);
+    if (needsAsyncAi) setIsAiThinking(true);
+
+    let result;
+    try {
+      result = await processHybridFinderChat({
+        message: text,
+        charts,
+        activeChartKey: selectedChart,
+        drawnCells,
+        session: chatSession,
+        recentMessages: chatMessages
+      });
+    } finally {
+      if (needsAsyncAi) setIsAiThinking(false);
+    }
 
     setChatMessages((prev) => [
       ...prev.slice(-30),
       { role: 'user', text },
-      { role: 'bot', text: result.reply, matches: result.matches || [] }
+      {
+        role: 'bot',
+        text: result.reply,
+        matches: result.matches || [],
+        followUps: result.followUps || [],
+        engineUsed: result.engineUsed
+      }
     ]);
 
-    if (overrideMsg === undefined) setCommandInput('');
+    if (result.nextSession !== undefined) {
+      setChatSession(result.nextSession);
+    }
 
     if (result.switchChartKey && result.switchChartKey !== selectedChart && charts[result.switchChartKey]) {
       setSelectedChart(result.switchChartKey);
@@ -784,6 +820,19 @@ export const ChartFinder = () => {
 
     if (result.annotationMode === 'clear') {
       handleClearDrawings();
+    } else if (result.annotationMode === 'recolor' && result.recolorHex) {
+      pushSnapshot(userDrawings, botAnnotations);
+      setBotAnnotations((prev) => prev.map((a) => ({ ...a, color: result.recolorHex })));
+    } else if (result.annotationMode === 'remove_lines') {
+      pushSnapshot(userDrawings, botAnnotations);
+      setBotAnnotations((prev) => prev.filter((a) => a.type !== 'line'));
+    } else if (result.annotationMode === 'remove_user_drawings') {
+      pushSnapshot(userDrawings, botAnnotations);
+      setUserDrawings([]);
+    } else if (result.annotationMode === 'remove_bot_only') {
+      pushSnapshot(userDrawings, botAnnotations);
+      setBotAnnotations([]);
+      setActiveSearchQuery('');
     } else if (result.annotationMode === 'undo') {
       handleUndo();
     } else if (result.annotationMode === 'redo') {
@@ -808,10 +857,44 @@ export const ChartFinder = () => {
       setTimeout(() => scrollToRowIndex(result.jumpToRow, firstChip ? firstChip.c : null), 80);
     }
   }, [
-    commandInput, userDrawings, botAnnotations, headerOffsetPx, rowHeight, colsInput,
-    dataStartPct, grid, charts, selectedChart, setActiveChartName, handleClearDrawings,
-    handleUndo, handleRedo, pushSnapshot, scrollToRowIndex, viewMode
+    commandInput, isAiThinking, llmConfig, userDrawings, botAnnotations, headerOffsetPx, rowHeight,
+    colsInput, dataStartPct, grid, charts, selectedChart, chatSession, chatMessages, setActiveChartName,
+    handleClearDrawings, handleUndo, handleRedo, pushSnapshot, scrollToRowIndex, viewMode
   ]);
+
+  // Voice-to-Text Input (Telugu / Hindi / Indian English)
+  const toggleVoiceInput = useCallback(() => {
+    const SpeechRec = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!SpeechRec) {
+      setChatMessages((prev) => [
+        ...prev.slice(-30),
+        { role: 'bot', text: 'Bro, ee browser/WebView lo Voice Mic support ledu — direct keyboard Mic or typing use cheyachu!' }
+      ]);
+      return;
+    }
+    if (isListening && speechRef.current) {
+      try { speechRef.current.stop(); } catch (_) {}
+      setIsListening(false);
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = 'en-IN';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    speechRef.current = rec;
+    setIsListening(true);
+    rec.onresult = (ev) => {
+      const spoken = ev.results?.[0]?.[0]?.transcript || '';
+      setIsListening(false);
+      if (spoken.trim()) {
+        setCommandInput(spoken.trim());
+        handleRunCommand(spoken.trim());
+      }
+    };
+    rec.onerror = () => setIsListening(false);
+    rec.onend = () => setIsListening(false);
+    try { rec.start(); } catch (_) { setIsListening(false); }
+  }, [isListening, handleRunCommand]);
 
   const handleScanDrawn = useCallback(() => {
     const drawnCells = extractCellsFromDrawings({
@@ -907,33 +990,51 @@ export const ChartFinder = () => {
             )}
           </div>
 
-          {/* Right: 3-Mode Layout Switcher (Split / Big Chart / Big Chat) */}
-          <div className="inline-flex items-center bg-slate-900 p-1 rounded-xl border border-slate-700 shrink-0 gap-0.5">
-            {[
-              { id: 'split', label: 'Split', Icon: Columns },
-              { id: 'chart', label: 'Big Chart', Icon: Table },
-              { id: 'chat', label: 'Big Chat', Icon: MessageSquare }
-            ].map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                onClick={() => setViewMode(id)}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                  viewMode === id
-                    ? 'bg-gradient-to-r from-sky-400 to-cyan-400 text-slate-950 shadow'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{label}</span>
-              </button>
-            ))}
+          {/* Right: AI Brain Config + 3-Mode Layout Switcher (Split / Big Chart / Big Chat) */}
+          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+            <button
+              onClick={() => {
+                setLlmDraft(llmConfig);
+                setShowLlmModal(true);
+              }}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black border transition cursor-pointer ${
+                llmConfig.enabled && llmConfig.apiKey
+                  ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200 shadow'
+                  : 'bg-slate-900 border-slate-700 text-amber-300 hover:border-amber-400/70'
+              }`}
+              title="Connect optional Free Gemini / Groq / OpenAI key for LLM Brain"
+            >
+              <Brain className="w-3.5 h-3.5" />
+              <span>{llmConfig.enabled && llmConfig.apiKey ? `${llmConfig.provider.toUpperCase()} AI` : 'AI Brain'}</span>
+            </button>
+
+            <div className="inline-flex items-center bg-slate-900 p-1 rounded-xl border border-slate-700 shrink-0 gap-0.5">
+              {[
+                { id: 'split', label: 'Split', Icon: Columns },
+                { id: 'chart', label: 'Big Chart', Icon: Table },
+                { id: 'chat', label: 'Big Chat', Icon: MessageSquare }
+              ].map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  onClick={() => setViewMode(id)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
+                    viewMode === id
+                      ? 'bg-gradient-to-r from-sky-400 to-cyan-400 text-slate-950 shadow'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* BIG UNIFIED ASK / SEARCH INPUT BAR (Always accessible in all 3 modes!) */}
-        <div className="flex items-center gap-2">
+        {/* BIG UNIFIED ASK / SEARCH INPUT BAR + VOICE MIC */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-sky-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-sky-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={commandInput}
@@ -944,8 +1045,8 @@ export const ChartFinder = () => {
                   handleRunCommand();
                 }
               }}
-              placeholder='Ask Tenglish/English: "54 lo open pana circle chey", "twin", "open 5"...'
-              className="w-full pl-10 pr-9 py-2.5 bg-slate-900 border-2 border-sky-500/60 focus:border-sky-400 rounded-xl text-sm font-mono text-white placeholder-slate-400 outline-none focus:ring-2 focus:ring-sky-500/30"
+              placeholder='Ask naturally: "08 family pakkana 3 total", "16 kindha 03 unnaya"...'
+              className="w-full pl-9 pr-9 py-2.5 bg-slate-900 border-2 border-sky-500/60 focus:border-sky-400 rounded-xl text-sm font-mono text-white placeholder-slate-400 outline-none focus:ring-2 focus:ring-sky-500/30"
             />
             {commandInput && (
               <button
@@ -958,27 +1059,58 @@ export const ChartFinder = () => {
             )}
           </div>
           <button
-            onClick={() => handleRunCommand()}
-            className="bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300 text-slate-950 font-black px-4 py-2.5 rounded-xl text-sm flex items-center gap-1.5 shadow-md active:scale-95 transition cursor-pointer shrink-0"
+            onClick={toggleVoiceInput}
+            className={`p-2.5 rounded-xl border-2 transition cursor-pointer shrink-0 ${
+              isListening
+                ? 'bg-rose-600 border-rose-400 text-white animate-pulse shadow-lg'
+                : 'bg-slate-900 border-slate-700 hover:border-sky-400 text-sky-300'
+            }`}
+            title={isListening ? 'Stop voice listening' : 'Speak in Telugu / Hindi / English'}
           >
-            <Send className="w-4 h-4" />
-            <span>Ask</span>
+            {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
+          <button
+            onClick={() => handleRunCommand()}
+            disabled={isAiThinking}
+            className="bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300 disabled:opacity-60 text-slate-950 font-black px-3.5 sm:px-4 py-2.5 rounded-xl text-sm flex items-center gap-1.5 shadow-md active:scale-95 transition cursor-pointer shrink-0"
+          >
+            {isAiThinking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            <span>{isAiThinking ? '...' : 'Ask'}</span>
           </button>
         </div>
+
+        {/* LIVE ACTIVE CONVERSATION MEMORY BAR (shows what step the bot remembers!) */}
+        {chatSession && chatSession.chains?.length > 0 && (
+          <div className="flex items-center justify-between gap-2 bg-cyan-950/50 border border-cyan-500/40 rounded-xl px-3 py-1.5 text-xs font-mono">
+            <div className="truncate text-cyan-200">
+              <span className="text-amber-300 font-black">🔗 Active:</span>{' '}
+              <span className="font-bold text-white">{describeRecipe(chatSession.recipe) || chatSession.chartKey}</span>{' '}
+              <span className="text-cyan-300">({chatSession.chains.length})</span>
+            </div>
+            <button
+              onClick={() => handleRunCommand('remove all')}
+              className="text-[11px] font-black text-rose-300 hover:text-rose-200 bg-rose-950/70 border border-rose-700/60 px-2 py-0.5 rounded-lg shrink-0 cursor-pointer"
+            >
+              Remove ✕
+            </button>
+          </div>
+        )}
 
         {/* Quick Pills (shown in Split and Big Chat; hidden in Big Chart to maximize chart space) */}
         {viewMode !== 'chart' && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
             <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-            {[
-              { label: '54 Open Pana', q: '54 lo open pana ni circle chey' },
-              { label: 'Twin', q: 'twin chupinchu' },
-              { label: 'Red Jodi', q: 'red jodi' },
-              { label: 'Sequence Totals', q: 'sequence totals' },
-              { label: '03 Family', q: '03 family' },
-              { label: 'Scan Latest', q: 'last cell scan chey' },
-              { label: 'Clear', q: 'clear' }
-            ].map((chip) => (
+            {(latestBotMsg?.followUps?.length > 0
+              ? latestBotMsg.followUps.map((f) => ({ label: f, q: f }))
+              : [
+                  { label: '08 Fam + 3 Tot', q: '08 family pakkana 3 total chudu' },
+                  { label: '54 Open Pana', q: '54 lo open pana ni circle chey' },
+                  { label: 'Twin', q: 'twin chupinchu' },
+                  { label: 'Red Jodi', q: 'red jodi' },
+                  { label: 'Scan Latest', q: 'last cell scan chey' },
+                  { label: 'Remove All', q: 'remove chey' }
+                ]
+            ).map((chip) => (
               <button
                 key={chip.label}
                 onClick={() => handleRunCommand(chip.q)}
@@ -1424,6 +1556,105 @@ export const ChartFinder = () => {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* AI BRAIN SETTINGS MODAL (Optional Free Gemini / Groq / OpenAI Key — Stored Only On Device) */}
+      {showLlmModal && (
+        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center p-3">
+          <div className="bg-slate-900 border-2 border-sky-500/70 rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl relative">
+            <button
+              onClick={() => setShowLlmModal(false)}
+              className="absolute top-3 right-3 text-slate-400 hover:text-white bg-slate-800 w-7 h-7 rounded-full flex items-center justify-center font-bold cursor-pointer"
+            >
+              ✕
+            </button>
+            <div className="flex items-center gap-2">
+              <div className="bg-sky-500/20 border border-sky-400/50 p-2 rounded-xl text-sky-300">
+                <Brain className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-sky-300 font-mono">HYBRID AI BRAIN SETTINGS</h3>
+                <p className="text-[11px] text-slate-400 font-mono">
+                  Local 0ms NLP works free offline. Add an optional free Gemini/Groq key for full human-level Telugu/Hindi/English LLM NLU!
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 text-xs font-mono">
+              <label className="flex items-center justify-between bg-slate-950 border border-slate-800 px-3 py-2 rounded-xl cursor-pointer">
+                <span className="font-bold text-slate-200">Enable Live LLM Brain</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(llmDraft.enabled)}
+                  onChange={(e) => setLlmDraft((d) => ({ ...d, enabled: e.target.checked }))}
+                  className="w-4 h-4 accent-sky-400"
+                />
+              </label>
+
+              <div>
+                <label className="block text-[10px] text-slate-400 font-bold uppercase mb-1">Provider</label>
+                <select
+                  value={llmDraft.provider}
+                  onChange={(e) => {
+                    const p = e.target.value;
+                    setLlmDraft((d) => ({ ...d, provider: p, model: LLM_PROVIDERS[p]?.defaultModel || '' }));
+                  }}
+                  className="w-full bg-slate-950 border border-slate-700 text-white px-3 py-2 rounded-xl outline-none"
+                >
+                  {Object.values(LLM_PROVIDERS).map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-cyan-400 mt-1">{LLM_PROVIDERS[llmDraft.provider]?.hint}</p>
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-slate-400 font-bold uppercase mb-1">API Key (Saved locally on your device only)</label>
+                <input
+                  type="password"
+                  value={llmDraft.apiKey}
+                  onChange={(e) => setLlmDraft((d) => ({ ...d, apiKey: e.target.value, enabled: Boolean(e.target.value.trim()) }))}
+                  placeholder="Paste API key here..."
+                  className="w-full bg-slate-950 border border-slate-700 text-white px-3 py-2 rounded-xl outline-none focus:border-sky-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-slate-400 font-bold uppercase mb-1">Model</label>
+                <input
+                  type="text"
+                  value={llmDraft.model}
+                  onChange={(e) => setLlmDraft((d) => ({ ...d, model: e.target.value }))}
+                  className="w-full bg-slate-950 border border-slate-700 text-slate-200 px-3 py-2 rounded-xl outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                onClick={() => {
+                  const saved = saveLlmConfig(llmDraft);
+                  setLlmConfig(saved);
+                  setShowLlmModal(false);
+                }}
+                className="flex-1 bg-gradient-to-r from-sky-400 to-cyan-400 text-slate-950 font-black py-2.5 rounded-xl text-xs font-mono cursor-pointer"
+              >
+                Save AI Settings
+              </button>
+              <button
+                onClick={() => {
+                  const cleared = saveLlmConfig({ enabled: false, provider: 'gemini', apiKey: '', model: 'gemini-2.5-flash' });
+                  setLlmConfig(cleared);
+                  setLlmDraft(cleared);
+                  setShowLlmModal(false);
+                }}
+                className="px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-rose-300 font-bold rounded-xl text-xs font-mono cursor-pointer"
+              >
+                Clear Key
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
