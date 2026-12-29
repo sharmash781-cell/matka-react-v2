@@ -159,7 +159,7 @@ function main() {
     version,
     url: `${PUBLIC_BASE_URL}/${BUNDLE_NAME}?v=${encodeURIComponent(version)}`,
     checksum,
-    notes: 'Smart Find Hybrid AI Brain v2.6.0: Stateful Multi-Turn Tenglish/English NLP v4 (3-Step Chains, Near-Gap Check, Hot/Cold Stats, Selective Remove, Recolor) + Optional Live Gemini/Groq/OpenAI LLM Tool-Calling + Voice Mic',
+    notes: 'Smart Find Hybrid AI v2.6.1: Full Matka Domain Intelligence (SP/DP/TP Pana Classification & Chart Scanning, "explain 123" -> "what is its second digit?" Pronoun Memory, Terminology Q&A) + Multi-Turn Tenglish NLP v4 + Optional Live Gemini/Groq/OpenAI Brain + Voice Mic',
     builtAt: new Date().toISOString()
   };
 

@@ -32,6 +32,68 @@ const DAY_NAME_REGEX_MAP = [
 
 const STEP_COLORS = ['#06b6d4', '#f59e0b', '#10b981', '#ec4899', '#a855f7'];
 const cutDigit = (d) => (d + 5) % 10;
+const matkaRank = (d) => (d === 0 ? 10 : d);
+
+export const classifyPana = (panaStr = '') => {
+  const s = String(panaStr || '').trim();
+  if (!/^\d{3}$/.test(s)) return null;
+  const d1 = parseInt(s[0], 10);
+  const d2 = parseInt(s[1], 10);
+  const d3 = parseInt(s[2], 10);
+  const sorted = [d1, d2, d3].sort((a, b) => matkaRank(a) - matkaRank(b));
+  const canonical = sorted.join('');
+  const ank = (d1 + d2 + d3) % 10;
+  let kind = 'SP';
+  let fullName = 'Single Panna (SP)';
+  if (d1 === d2 && d2 === d3) {
+    kind = 'TP';
+    fullName = 'Triple Panna (TP)';
+  } else if (d1 === d2 || d2 === d3 || d1 === d3) {
+    kind = 'DP';
+    fullName = 'Double Panna (DP)';
+  }
+  const uniqueCount = new Set([d1, d2, d3]).size;
+  return { raw: s, canonical, d1, d2, d3, ank, kind, fullName, uniqueCount };
+};
+
+const MATKA_GLOSSARY = [
+  {
+    re: /\b(single\s*pana|sp\b)\b/i,
+    text: 'Single Panna (SP): All 3 digits are unique (e.g. 123, 148, 250). Total 120 SPs exist (12 per Ank). Sum of all 3 digits mod 10 = Ank!'
+  },
+  {
+    re: /\b(double\s*pana|dp\b)\b/i,
+    text: 'Double Panna (DP): Exactly 2 digits repeat (e.g. 112, 244, 339, 500). Total 90 DPs exist (9 per Ank).'
+  },
+  {
+    re: /\b(triple\s*pana|tp\b)\b/i,
+    text: 'Triple Panna (TP): All 3 digits are identical (000, 111, 222, 333, 444, 555, 666, 777, 888, 999). Total 10 TPs exist (1 per Ank).'
+  },
+  {
+    re: /\b(half\s*sangam)\b/i,
+    text: 'Half Sangam: Combining Open Panna + Close Ank (Type A) OR Open Ank + Close Panna (Type B) in the same draw.'
+  },
+  {
+    re: /\b(full\s*sangam|sangam)\b/i,
+    text: 'Full Sangam: Matching BOTH the exact Open Panna AND exact Close Panna together (e.g. 148-37-250).'
+  },
+  {
+    re: /\b(ank|single\s*ank|open\s*digit|close\s*digit)\b/i,
+    text: 'Ank (Single Digit 0-9): Derived by summing a 3-digit Panna and taking the last digit (e.g. 1+4+8 = 13 -> Ank 3). Open Ank + Close Ank = 2-digit Jodi!'
+  },
+  {
+    re: /\b(jodi|bracket)\b/i,
+    text: 'Jodi (Bracket): 2-digit number (00-99) formed by Open Ank + Close Ank (e.g. Open 5 + Close 4 = Jodi 54, Plus Total = 9, Diff = 9).'
+  },
+  {
+    re: /\b(cut|opposite|oppo)\b/i,
+    text: 'Cut (Opposite Digit): Adding 5 mod 10 — pairs are 0<->5, 1<->6, 2<->7, 3<->8, 4<->9. Every Jodi has up to 8 Family members (direct, cuts, reverses).'
+  },
+  {
+    re: /\b(pana|panel)\b/i,
+    text: 'Panna (Panel): A 3-digit combination sorted in canonical Matka order (1<2<3<4<5<6<7<8<9<0). There are 220 total Pannas: 120 SP + 90 DP + 10 TP!'
+  }
+];
 
 export const getJodiFamilyList = (jodiStr) => {
   if (!jodiStr || !/^\d{2}$/.test(jodiStr)) return [];
@@ -58,17 +120,95 @@ export const formatCellLoc = (r, c, dates = null) => {
   return rawDate ? `${base} (${rawDate})` : base;
 };
 
+const USER_GLOSSARY_KEY = 'jwala_user_glossary_v1';
+
+export const loadUserGlossary = () => {
+  try {
+    const raw = localStorage.getItem(USER_GLOSSARY_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === 'object' ? obj : {};
+  } catch (_) {
+    return {};
+  }
+};
+
+export const saveUserGlossaryEntry = (term, meaning) => {
+  const k = (term || '').toLowerCase().trim();
+  const v = (meaning || '').toLowerCase().trim();
+  if (!k || !v) return loadUserGlossary();
+  const cur = loadUserGlossary();
+  cur[k] = v;
+  try {
+    localStorage.setItem(USER_GLOSSARY_KEY, JSON.stringify(cur));
+  } catch (_) {}
+  return cur;
+};
+
 /**
- * Rich Tenglish + English + Mobile-Typo Normalizer
+ * Rich Multilingual Normalizer (Telugu Unicode + Tenglish + Hindi/Hinglish + English + Mobile Typos + User Glossary)
  */
 const normalizeTenglish = (text = '') => {
   let s = (text || '').toLowerCase().trim();
 
-  // Telugu Unicode digits -> ASCII
+  // Apply user-taught custom glossary entries first (Self-Learning Domain Glossary!)
+  const userGloss = loadUserGlossary();
+  for (const [term, meaning] of Object.entries(userGloss)) {
+    if (!term || !meaning) continue;
+    try {
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      s = s.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), meaning);
+    } catch (_) {}
+  }
+
+  // Telugu Unicode digits & common Telugu Matka words -> canonical Tenglish/English
   const teluguDigits = ['౦', '౧', '౨', '౩', '౪', '౫', '౬', '౭', '౮', '౯'];
   teluguDigits.forEach((td, idx) => {
     s = s.replaceAll(td, String(idx));
   });
+  const teluguScriptMap = [
+    ['కింద', ' kindha '],
+    ['క్రింద', ' kindha '],
+    ['పైన', ' paina '],
+    ['పక్కన', ' pakkana '],
+    ['తరువాత', ' taruvatha '],
+    ['తర్వాత', ' taruvatha '],
+    ['ముందు', ' mundu '],
+    ['పానా', ' pana '],
+    ['పన్నా', ' pana '],
+    ['జోడీ', ' jodi '],
+    ['జంట', ' twin '],
+    ['అంకె', ' digit '],
+    ['ఎన్ని', ' count '],
+    ['ఎక్కడ', ' ekkada '],
+    ['వచ్చింది', ' vachindi '],
+    ['ఏమి', ' em '],
+    ['ఏ', ' em '],
+    ['మొత్తం', ' total '],
+    ['తీసేయ్', ' remove '],
+    ['దీని', ' dani '],
+    ['ఈ', ' ee ']
+  ];
+  for (const [te, rep] of teluguScriptMap) {
+    if (s.includes(te)) s = s.replaceAll(te, rep);
+  }
+
+  // Hindi / Hinglish Matka equivalents -> canonical tokens
+  const hindiMap = [
+    [/\b(niche|neeche|neche)\b/g, 'kindha'],
+    [/\b(upar|oopar)\b/g, 'paina'],
+    [/\b(bagal|baju|baaju)\b/g, 'pakkana'],
+    [/\b(pehle|pahle)\b/g, 'mundu'],
+    [/\b(baad|bad\s*mein|agla|agle)\b/g, 'taruvatha'],
+    [/\b(kya\s*aaya|kya\s*aya|kaun\s*aaya)\b/g, 'em vachindi'],
+    [/\b(kitni\s*baar|kitne\s*baar|kitna)\b/g, 'count'],
+    [/\b(kahan|kaha)\b/g, 'ekkada'],
+    [/\b(anke|ankh|ank)\b/g, 'digit'],
+    [/\b(paanalo|panalo)\b/g, 'pana lo'],
+    [/\b(padithe|padindhi|padindi|paddadi)\b/g, 'unnaya']
+  ];
+  for (const [re, rep] of hindiMap) {
+    s = s.replace(re, rep);
+  }
 
   // Common fast-typing mobile typos -> canonical tokens
   const typoMap = [
@@ -396,6 +536,38 @@ const parseConditionClause = (clauseRaw = '') => {
     return { type: 'red', targetPart, dayCol, label: `${dayPrefix}Red Jodi` };
   }
 
+  // 10b. Panna Type Classification filter ("TP pana", "triple pana", "DP pana", "double pana", "SP pana", "single pana")
+  if (/\b(triple\s*pana|tp\s*pana|\btp\b)\b/i.test(s)) {
+    return {
+      type: 'panaType',
+      kind: 'TP',
+      part: wantsOpenPana ? 'openPana' : wantsClosePana ? 'closePana' : 'any',
+      targetPart: wantsClosePana ? 'closePana' : 'openPana',
+      dayCol,
+      label: `${dayPrefix}Triple Pana (TP)`
+    };
+  }
+  if (/\b(double\s*pana|dp\s*pana|\bdp\b)\b/i.test(s)) {
+    return {
+      type: 'panaType',
+      kind: 'DP',
+      part: wantsOpenPana ? 'openPana' : wantsClosePana ? 'closePana' : 'any',
+      targetPart: wantsClosePana ? 'closePana' : 'openPana',
+      dayCol,
+      label: `${dayPrefix}Double Pana (DP)`
+    };
+  }
+  if (/\b(single\s*pana|sp\s*pana|\bsp\b)\b/i.test(s)) {
+    return {
+      type: 'panaType',
+      kind: 'SP',
+      part: wantsOpenPana ? 'openPana' : wantsClosePana ? 'closePana' : 'any',
+      targetPart: wantsClosePana ? 'closePana' : 'openPana',
+      dayCol,
+      label: `${dayPrefix}Single Pana (SP)`
+    };
+  }
+
   // 11. Relative match to previous step ("same total", "same open", "same close", "same jodi", "same family", "1 up", "1 down", "cut open", "cut total")
   const sameM = s.match(/\bsame\s*(jodi|open|close|total|family|diff)\b/i);
   if (sameM) {
@@ -468,6 +640,13 @@ const matchesCondition = (cell, cond, prevCell = null) => {
       if (cond.part === 'openPana') return cell.op === cond.pana;
       if (cond.part === 'closePana') return cell.cp === cond.pana;
       return cell.op === cond.pana || cell.cp === cond.pana;
+    case 'panaType': {
+      const opType = classifyPana(cell.op)?.kind;
+      const cpType = classifyPana(cell.cp)?.kind;
+      if (cond.part === 'openPana') return opType === cond.kind;
+      if (cond.part === 'closePana') return cpType === cond.kind;
+      return opType === cond.kind || cpType === cond.kind;
+    }
     case 'day_only':
       return true;
     case 'rel_step': {
@@ -818,6 +997,121 @@ export const processFinderChat = ({
   }
 
   // ------------------------------------------------------------------
+  // 2a. SELF-LEARNING USER GLOSSARY ("teach: patti = pana", "learn: gundu = circle", "my glossary")
+  // ------------------------------------------------------------------
+  const teachM = raw.match(/^(?:teach|learn|add\s*word)\s*[:\-]?\s*([a-zA-Z0-9_\u0C00-\u0C7F\u0900-\u097F ]+?)\s*(?:=|means|ante|is|->)\s*([a-zA-Z0-9_ ]+)$/i);
+  if (teachM) {
+    const term = teachM[1].trim();
+    const meaning = teachM[2].trim();
+    const updated = saveUserGlossaryEntry(term, meaning);
+    return {
+      reply: `Saved bro! Ippati nunchi "${term}" ante "${meaning}" ani gurthu pettukunta! (Total custom words: ${Object.keys(updated).length})`,
+      followUps: ['My glossary', '08 family pakkana 3 total chudu']
+    };
+  }
+  if (/^(my\s*glossary|glossary|custom\s*words|my\s*words)$/i.test(norm)) {
+    const gloss = loadUserGlossary();
+    const entries = Object.entries(gloss);
+    return {
+      reply:
+        entries.length > 0
+          ? `Nuvvu nerpinchina custom words (${entries.length}):\n${entries.map(([k, v]) => `• "${k}" = "${v}"`).join('\n')}`
+          : 'Inka custom words levu bro. Add cheyataniki ila type chey: "teach: patti = pana" or "teach: bajulo = pakkana"!'
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // 2b. MATKA DOMAIN KNOWLEDGE, NUMBER STRUCTURE EXPLAINER & PRONOUN FOLLOW-UPS
+  //     e.g. "explain 123" -> "what is its second digit?", "explain 54", "DP ante enti?", "what is triple pana?"
+  // ------------------------------------------------------------------
+  const lastEntity = session?.lastExplained || null;
+  if (
+    lastEntity &&
+    /\b(its|dani|dhani|daani|first\s*digit|second\s*digit|third\s*digit|middle\s*digit|last\s*digit|1st\s*digit|2nd\s*digit|3rd\s*digit|ank|sum|classification|type|family|cut|reverse)\b/i.test(norm) &&
+    !/\b\d{2,3}\b/.test(norm) &&
+    !hasSession
+  ) {
+    if (lastEntity.kind === 'pana3') {
+      const p = lastEntity.info;
+      if (/\b(first|1st)\b/i.test(norm)) return { reply: `${p.raw} lo 1st digit = ${p.d1} bro!`, nextSession: session };
+      if (/\b(second|2nd|middle)\b/i.test(norm)) return { reply: `${p.raw} lo 2nd (middle) digit = ${p.d2} bro!`, nextSession: session };
+      if (/\b(third|3rd|last)\b/i.test(norm)) return { reply: `${p.raw} lo 3rd (last) digit = ${p.d3} bro!`, nextSession: session };
+      if (/\b(ank|sum|total)\b/i.test(norm)) return { reply: `${p.raw} Ank = (${p.d1}+${p.d2}+${p.d3}) % 10 = ${p.ank} bro!`, nextSession: session };
+      if (/\b(type|class|sp|dp|tp)\b/i.test(norm)) return { reply: `${p.raw} is a ${p.fullName} (canonical order: ${p.canonical}) bro!`, nextSession: session };
+    } else if (lastEntity.kind === 'jodi') {
+      const j = lastEntity.jodi;
+      const o = parseInt(j[0], 10);
+      const cl = parseInt(j[1], 10);
+      if (/\b(first|1st|open)\b/i.test(norm)) return { reply: `Jodi ${j} lo Open (1st) digit = ${o} bro!`, nextSession: session };
+      if (/\b(second|2nd|close|last)\b/i.test(norm)) return { reply: `Jodi ${j} lo Close (2nd) digit = ${cl} bro!`, nextSession: session };
+      if (/\bfamily\b/i.test(norm)) return { reply: `Jodi ${j} Family (8): ${getJodiFamilyList(j).join(', ')}`, nextSession: session };
+      if (/\bcut\b/i.test(norm)) return { reply: `Jodi ${j} Full Cut = ${cutDigit(o)}${cutDigit(cl)}, Open Cut = ${cutDigit(o)}${cl}, Close Cut = ${o}${cutDigit(cl)}`, nextSession: session };
+      if (/\breverse\b/i.test(norm)) return { reply: `Jodi ${j} Reverse (Palti) = ${cl}${o} bro!`, nextSession: session };
+    }
+  }
+
+  // "explain 123", "123 structure", "classify 339", "explain 54", "54 details"
+  const explainM = norm.match(/\b(?:explain|classify|structure|details|about|meaning|breakdown)\s*(?:of\s*)?(\d{2,3})\b/i) ||
+    norm.match(/\b(\d{2,3})\s*(?:explain|structure|ante\s*enti|enti|details|classify)\b/i);
+  if (explainM) {
+    const numStr = explainM[1];
+    if (numStr.length === 3) {
+      const info = classifyPana(numStr);
+      const panaKey = ctx.panaKey || targetChartKey;
+      const pGrid = charts?.[panaKey]?.data || [];
+      let opCnt = 0, cpCnt = 0;
+      for (const row of pGrid) {
+        if (!Array.isArray(row)) continue;
+        for (const c of row) {
+          if ((c?.openPana || '').trim() === info.canonical) opCnt++;
+          if ((c?.closePana || '').trim() === info.canonical) cpCnt++;
+        }
+      }
+      return {
+        reply: [
+          `Panna ${info.raw} Breakdown:`,
+          `• Digits: 1st=${info.d1}, 2nd=${info.d2}, 3rd=${info.d3} (${info.uniqueCount} unique digits)`,
+          `• Type: ${info.fullName} | Canonical Order: ${info.canonical}`,
+          `• Ank (Sum mod 10): (${info.d1}+${info.d2}+${info.d3}) % 10 = ${info.ank}`,
+          `• History in ${panaKey}: Open ${opCnt}x, Close ${cpCnt}x`,
+          `Follow-up: "what is its second digit?" or "${info.canonical} pana ekkada vachindi?"`
+        ].join('\n'),
+        nextSession: { chartKey: panaKey, chains: [], recipe: null, lastExplained: { kind: 'pana3', info } },
+        followUps: ['What is its second digit?', `${info.canonical} pana ekkada vachindi?`, 'TP pana chudu']
+      };
+    }
+    if (numStr.length === 2) {
+      const o = parseInt(numStr[0], 10);
+      const cl = parseInt(numStr[1], 10);
+      const tot = (o + cl) % 10;
+      const diff = (cl - o + 10) % 10;
+      const fam = getJodiFamilyList(numStr);
+      return {
+        reply: [
+          `Jodi ${numStr} Breakdown:`,
+          `• Open Ank = ${o} | Close Ank = ${cl} | ${isRedPair(numStr) ? 'Red Jodi' : 'Normal Jodi'}${TWIN_SET.has(numStr) ? ' (Twin)' : ''}`,
+          `• Plus Total = ${tot} | Diff = ${diff} | Reverse = ${cl}${o} | Cut = ${cutDigit(o)}${cutDigit(cl)}`,
+          `• Full Family (${fam.length}): ${fam.join(', ')}`
+        ].join('\n'),
+        nextSession: { chartKey: targetChartKey, chains: [], recipe: null, lastExplained: { kind: 'jodi', jodi: numStr } },
+        followUps: [`${numStr} family chudu`, `${numStr} lo open pana circle chey`, 'What is its cut?']
+      };
+    }
+  }
+
+  // Terminology Q&A ("what is single pana?", "DP ante enti?", "what is half sangam?", "cut ante enti?")
+  if (/\b(what\s*is|ante\s*enti|meaning\s*of|define|explain)\b/i.test(norm) && !/\b\d{2,3}\b/.test(norm)) {
+    for (const item of MATKA_GLOSSARY) {
+      if (item.re.test(norm)) {
+        return {
+          reply: `${item.text}\n(Note: Historical chart analysis is for educational & pattern reference only — past draws cannot guarantee future random outcomes.)`,
+          followUps: ['Explain 123', 'TP pana chudu', 'DP pana chudu']
+        };
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------
   // 3. UNDO / REDO
   // ------------------------------------------------------------------
   if (/^(undo|venakki|back)\b/i.test(norm) || /\b(undo chey)\b/i.test(norm)) {
@@ -852,7 +1146,7 @@ export const processFinderChat = ({
     const cName = colorWordM[1].toLowerCase();
     const hex = COLOR_MAP[cName];
     return {
-      reply: `Done bro! Current circles & lines color ni **${cName.toUpperCase()}** ki change chesa!`,
+      reply: `Done bro! Current circles & lines color ni ${cName.toUpperCase()} ki change chesa!`,
       annotationMode: 'recolor',
       recolorHex: hex,
       followUps: ['Next day em vachindi?', 'Remove all']
@@ -1062,7 +1356,7 @@ export const processFinderChat = ({
         .join(' | ');
       return {
         reply: [
-          `${targetChartKey} ${formatCellLoc(info.r, info.c, dates)} → **${info.val}** (Total ${info.total}, Diff ${info.diff}${info.op ? `, OpenPana ${info.op}` : ''}${info.cp ? `, ClosePana ${info.cp}` : ''})`,
+          `${targetChartKey} ${formatCellLoc(info.r, info.c, dates)} -> ${info.val} (Total ${info.total}, Diff ${info.diff}${info.op ? `, OpenPana ${info.op}` : ''}${info.cp ? `, ClosePana ${info.cp}` : ''})`,
           `Full Week R#${info.r + 1}: ${weekSummary}`
         ].join('\n'),
         switchChartKey: targetChartKey,
@@ -1087,10 +1381,28 @@ export const processFinderChat = ({
     const relMentioned = detectRelation(norm);
     const hasGapChange = /\b(?:gap\s*\d|\d\s*(?:day|days|week|weeks|cell|cells)?\s*gap)\b/i.test(norm);
 
-    // 9a. "Next day em vachindi?" / "taruvatha em vachindi?" / "kindha em vachindi?"
+    // 9a-0. Follow-up Count question ("how many times?", "enni sarlu?", "count?")
     if (
       hasSession &&
-      /\b(em\s*vachindi|em\s*ochindi|what\s*came|what\s*next|next\s*em|taruvatha\s*em|after\s*that|next\s*result|em\s*undi|em\s*unnai)\b/i.test(norm) &&
+      /\b(how\s*many|count)\b/i.test(norm) &&
+      !parseConditionClause(norm) &&
+      !relMentioned
+    ) {
+      const { latestTextLines } = buildVisualsFromChains(session.chains, activeDates);
+      return {
+        reply: `${session.chartKey} lo "${describeRecipe(session.recipe)}" total ${session.chains.length} times vachindi bro!\nLatest: ${latestTextLines.join(' | ')}`,
+        nextSession: session,
+        followUps: ['Next day em vachindi?', 'Kindha em vachindi?', 'Remove all']
+      };
+    }
+
+    // 9a. "Next day em vachindi?" / "taruvatha em vachindi?" / "kindha em pana vachindi?"
+    if (
+      hasSession &&
+      (
+        /\b(em\s*(?:pana|jodi|number|ank|digit)?\s*vachindi|em\s*ochindi|what\s*came|what\s*next|next\s*em|taruvatha\s*em|after\s*that|next\s*result|em\s*undi|em\s*unnai)\b/i.test(norm) ||
+        (relMentioned && /\b(vachindi|came|em|what)\b/i.test(norm))
+      ) &&
       !parseConditionClause(norm)
     ) {
       const forwardRel = relMentioned || 'next_day';
@@ -1102,7 +1414,7 @@ export const processFinderChat = ({
         const nexts = getNeighborCandidates(activeGrid, activeCols, last, forwardRel, gap);
         if (nexts.length > 0) {
           const nxt = nexts[0];
-          extended.push([...ch, { ...nxt, stepIdx: ch.length, dirTag: nxt.dirTag, targetPart: 'jodi' }]);
+          extended.push([...ch, { ...nxt, stepIdx: ch.length, dirTag: nxt.dirTag, targetPart: ctx.explicitPanaWanted ? 'openPana' : 'jodi' }]);
           openCounts[nxt.o] = (openCounts[nxt.o] || 0) + 1;
           closeCounts[nxt.cl] = (closeCounts[nxt.cl] || 0) + 1;
           totCounts[nxt.total] = (totCounts[nxt.total] || 0) + 1;
@@ -1120,10 +1432,20 @@ export const processFinderChat = ({
           .map(([k, v]) => `${k} (${v}x)`)
           .join(', ');
 
+      const belowPanas = ctx.explicitPanaWanted
+        ? Array.from(new Set(extended.map((ch) => ch[ch.length - 1].op).filter(Boolean))).slice(-10)
+        : [];
       const { annotations, matches } = buildVisualsFromChains(extended, activeDates);
+      const nextRecipe = session.recipe
+        ? {
+            ...session.recipe,
+            steps: [...session.recipe.steps, { rel: forwardRel, gap, cond: { type: 'day_only', label: ctx.explicitPanaWanted ? 'Pana' : 'Next' } }]
+          }
+        : null;
       return {
         reply: [
-          `Super question bro! Ee ${extended.length} matches ${REL_LABELS[forwardRel]} lo em vachindo check chesa:`,
+          `Super question bro! Ee ${extended.length} matches ${REL_LABELS[forwardRel]} lo em ${ctx.explicitPanaWanted ? 'Pana ' : ''}vachindo check chesa:`,
+          ...(belowPanas.length ? [`• Open Panas (${REL_LABELS[forwardRel]}): ${belowPanas.join(', ')}`] : []),
           `• Top Open: ${topK(openCounts)} | Top Close: ${topK(closeCounts)}`,
           `• Top Totals: ${topK(totCounts)}`,
           `Kindha chips lo click chesi direct chart lo chudu!`
@@ -1133,13 +1455,13 @@ export const processFinderChat = ({
         annotationMode: 'replace',
         matches,
         jumpToRow: extended[extended.length - 1][extended[extended.length - 1].length - 1].r,
-        nextSession: { ...session, chains: extended },
+        nextSession: { ...session, recipe: nextRecipe || session.recipe, chains: extended },
         followUps: ['Open Pana chudu', 'Only Mon', 'Remove all']
       };
     }
 
-    // 9b. "dani open pana chudu" (no new number given -> use CURRENT session cells!)
-    if (hasSession && ctx.explicitPanaWanted && !/\b\d{2,3}\b/.test(norm)) {
+    // 9b. "dani open pana chudu" (no new number and no directional shift -> use CURRENT session cells!)
+    if (hasSession && !relMentioned && ctx.explicitPanaWanted && !/\b\d{2,3}\b/.test(norm)) {
       const panaKey = ctx.panaKey || session.chartKey;
       const pObj = charts?.[panaKey];
       const pGrid = pObj?.data || activeGrid;
@@ -1476,7 +1798,10 @@ export const processFinderChat = ({
   // ------------------------------------------------------------------
   const singleCond = parseConditionClause(norm);
   if (singleCond && !/\b(sequence|master|to\s+open|to\s+close)\b/i.test(norm)) {
-    const scanKey = ctx.explicitPanaWanted || singleCond.type === 'pana3' ? (ctx.panaKey || targetChartKey) : targetChartKey;
+    const scanKey =
+      ctx.explicitPanaWanted || singleCond.type === 'pana3' || singleCond.type === 'panaType'
+        ? (ctx.panaKey || targetChartKey)
+        : targetChartKey;
     const scanObj = charts?.[scanKey];
     const scanGrid = scanObj?.data || [];
     const scanDates = Array.isArray(scanObj?.dates) ? scanObj.dates : [];
@@ -1625,6 +1950,10 @@ export const executeStructuredPlan = ({
     if (type === 'pana3' && /^\d{3}$/.test(String(c.pana || ''))) {
       return { type: 'pana3', pana: String(c.pana), part: targetPart === 'jodi' ? 'any' : targetPart, targetPart: 'openPana', dayCol, label: `Pana ${c.pana}` };
     }
+    if (type === 'panaType' && ['SP', 'DP', 'TP'].includes(String(c.kind || '').toUpperCase())) {
+      const k = String(c.kind).toUpperCase();
+      return { type: 'panaType', kind: k, part: targetPart === 'jodi' ? 'any' : targetPart, targetPart: 'openPana', dayCol, label: `${k} Pana` };
+    }
     if (type === 'day_only' && dayCol !== null) {
       return { type: 'day_only', dayCol, targetPart: 'jodi', label: `${DAY_NAMES[dayCol]} only` };
     }
@@ -1701,7 +2030,7 @@ export const executeStructuredPlan = ({
         };
       }
       return {
-        reply: `${plan.reply ? `${plan.reply}\n` : ''}${targetChartKey} lo "${describeRecipe(recipe)}" → **${chains.length}** exact match(es) dorikai!\nLatest: ${latestTextLines.join(' | ')}`,
+        reply: `${plan.reply ? `${plan.reply}\n` : ''}${targetChartKey} lo "${describeRecipe(recipe)}" -> ${chains.length} exact match(es) dorikai!\nLatest: ${latestTextLines.join(' | ')}`,
         switchChartKey: targetChartKey,
         botAnnotations: annotations,
         annotationMode: 'replace',
