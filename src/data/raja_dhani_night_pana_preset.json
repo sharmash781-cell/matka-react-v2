@@ -2,10 +2,10 @@
   "name": "RAJADHANI NIGHT (PANA)",
   "displayName": "RAJADHANI NIGHT",
   "chartType": "pana",
-  "presetVersion": 3,
+  "presetVersion": 4,
   "rows": 103,
   "cols": 5,
-  "updatedAt": "2026-12-29T20:29:11.267Z",
+  "updatedAt": "2026-12-30T19:30:12.624Z",
   "dates": [
     "30/12/2024\nTo\n03/01/2025",
     "06/01/2025\nTo\n10/01/2025",
@@ -2878,9 +2878,9 @@
         "closePana": "138"
       },
       {
-        "openPana": "",
-        "val": "",
-        "closePana": ""
+        "openPana": "127",
+        "val": "05",
+        "closePana": "249"
       },
       {
         "openPana": "",

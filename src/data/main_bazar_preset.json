@@ -2,7 +2,7 @@
   "name": "MAIN BAZAR",
   "rows": 569,
   "cols": 5,
-  "updatedAt": "2026-12-29T20:29:10.793Z",
+  "updatedAt": "2026-12-30T19:30:11.918Z",
   "data": [
     [
       {
@@ -15354,7 +15354,7 @@
       {
         "r": 568,
         "c": 2,
-        "val": ""
+        "val": "52"
       },
       {
         "r": 568,
@@ -15368,5 +15368,5 @@
       }
     ]
   ],
-  "presetVersion": 5
+  "presetVersion": 6
 }

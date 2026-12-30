@@ -2,10 +2,10 @@
   "name": "MAIN BAZAR (PANA)",
   "displayName": "MAIN BAZAR",
   "chartType": "pana",
-  "presetVersion": 3,
+  "presetVersion": 4,
   "rows": 103,
   "cols": 5,
-  "updatedAt": "2026-12-29T20:29:10.802Z",
+  "updatedAt": "2026-12-30T19:30:11.963Z",
   "dates": [
     "30/12/2024\nTo\n03/01/2025",
     "06/01/2025\nTo\n10/01/2025",
@@ -2878,9 +2878,9 @@
         "closePana": "490"
       },
       {
-        "openPana": "",
-        "val": "",
-        "closePana": ""
+        "openPana": "456",
+        "val": "52",
+        "closePana": "679"
       },
       {
         "openPana": "",
