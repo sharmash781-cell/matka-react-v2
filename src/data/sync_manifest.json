@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-30T11:51:58.523Z",
+  "syncedAt": "2026-12-30T16:10:48.753Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
@@ -33,29 +33,29 @@
       "file": "kalyan_preset.json",
       "rows": 721,
       "cols": 6,
-      "presetVersion": 8,
-      "updatedAt": "2026-12-30T11:51:50.823Z"
+      "presetVersion": 9,
+      "updatedAt": "2026-12-30T16:10:31.319Z"
     },
     "KALYAN (PANA)": {
       "file": "kalyan_pana_preset.json",
       "rows": 721,
       "cols": 6,
-      "presetVersion": 10,
-      "updatedAt": "2026-12-30T11:51:50.833Z"
+      "presetVersion": 11,
+      "updatedAt": "2026-12-30T16:10:31.327Z"
     },
     "SRIDEVI NIGHT": {
       "file": "sridevi_night_preset.json",
       "rows": 409,
       "cols": 7,
-      "presetVersion": 7,
-      "updatedAt": "2026-12-29T20:29:10.315Z"
+      "presetVersion": 8,
+      "updatedAt": "2026-12-30T16:10:32.178Z"
     },
     "SRIDEVI NIGHT (PANA)": {
       "file": "sridevi_night_pana_preset.json",
       "rows": 223,
       "cols": 7,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-29T20:29:10.336Z"
+      "presetVersion": 4,
+      "updatedAt": "2026-12-30T16:10:32.185Z"
     },
     "MAIN BAZAR": {
       "file": "main_bazar_preset.json",
@@ -103,15 +103,15 @@
       "file": "milan_nightt_preset.json",
       "rows": 411,
       "cols": 6,
-      "presetVersion": 7,
-      "updatedAt": "2026-12-29T20:29:12.598Z"
+      "presetVersion": 8,
+      "updatedAt": "2026-12-30T16:10:35.819Z"
     },
     "MILAN NIGHTT (PANA)": {
       "file": "milan_nightt_pana_preset.json",
       "rows": 222,
       "cols": 6,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-29T20:29:12.612Z"
+      "presetVersion": 4,
+      "updatedAt": "2026-12-30T16:10:35.826Z"
     },
     "KALYAN NIGHT": {
       "file": "kalyan_night_preset.json",
@@ -124,8 +124,8 @@
       "file": "sita_night_preset.json",
       "rows": 231,
       "cols": 7,
-      "presetVersion": 6,
-      "updatedAt": "2026-12-29T20:29:14.517Z"
+      "presetVersion": 7,
+      "updatedAt": "2026-12-30T16:10:36.751Z"
     },
     "STAR TARA MORNING": {
       "file": "star_tara_morning_preset.json",
@@ -138,8 +138,8 @@
       "file": "night_time_bazaar_preset.json",
       "rows": 433,
       "cols": 6,
-      "presetVersion": 7,
-      "updatedAt": "2026-12-29T20:29:15.822Z"
+      "presetVersion": 8,
+      "updatedAt": "2026-12-30T16:10:38.671Z"
     },
     "KARNATAKA DAY": {
       "file": "public/extra_charts/karnataka_day.json",
@@ -147,6 +147,132 @@
       "cols": 7,
       "presetVersion": 6,
       "updatedAt": "2026-12-30T11:51:58.522Z"
+    },
+    "PUSHPA MORNING": {
+      "file": "public/extra_charts/pushpa_morning.json",
+      "rows": 210,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:39.452Z"
+    },
+    "RAJA-RANI MORNING": {
+      "file": "public/extra_charts/raja_rani_morning.json",
+      "rows": 208,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:40.297Z"
+    },
+    "MADHUR DAY": {
+      "file": "public/extra_charts/madhur_day.json",
+      "rows": 173,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:40.430Z"
+    },
+    "RAJDHANI DAY": {
+      "file": "public/extra_charts/rajdhani_day.json",
+      "rows": 712,
+      "cols": 6,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:40.625Z"
+    },
+    "STAR DAY": {
+      "file": "public/extra_charts/star_day.json",
+      "rows": 208,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:41.120Z"
+    },
+    "SUPREME DAY": {
+      "file": "public/extra_charts/supreme_day.json",
+      "rows": 300,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:41.754Z"
+    },
+    "BAHUBALI DAY": {
+      "file": "public/extra_charts/bahubali_day.json",
+      "rows": 262,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:43.690Z"
+    },
+    "MAHARANI DAY": {
+      "file": "public/extra_charts/maharani_day.json",
+      "rows": 297,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:44.166Z"
+    },
+    "BAHUBALI NIGHT": {
+      "file": "public/extra_charts/bahubali_night.json",
+      "rows": 262,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:44.289Z"
+    },
+    "KARNATAKA NIGHT": {
+      "file": "public/extra_charts/karnataka_night.json",
+      "rows": 318,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:45.561Z"
+    },
+    "STAR NIGHT": {
+      "file": "public/extra_charts/star_night.json",
+      "rows": 208,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:46.116Z"
+    },
+    "MADHUR NIGHT": {
+      "file": "public/extra_charts/madhur_night.json",
+      "rows": 469,
+      "cols": 6,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:46.292Z"
+    },
+    "SUPREME NIGHT": {
+      "file": "public/extra_charts/supreme_night.json",
+      "rows": 300,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:46.755Z"
+    },
+    "GANGA NIGHT": {
+      "file": "public/extra_charts/ganga_night.json",
+      "rows": 210,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:46.870Z"
+    },
+    "GOVINDA NIGHT": {
+      "file": "public/extra_charts/govinda_night.json",
+      "rows": 210,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:46.986Z"
+    },
+    "RAATRANI": {
+      "file": "public/extra_charts/raatrani.json",
+      "rows": 252,
+      "cols": 6,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:47.562Z"
+    },
+    "MAHARANI NIGHT": {
+      "file": "public/extra_charts/maharani_night.json",
+      "rows": 256,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:47.927Z"
+    },
+    "PUSHPA NIGHT": {
+      "file": "public/extra_charts/pushpa_night.json",
+      "rows": 210,
+      "cols": 7,
+      "presetVersion": 2,
+      "updatedAt": "2026-12-30T16:10:48.751Z"
     }
   }
 }

@@ -253,6 +253,38 @@ export const NATIVE_SYNC_MARKETS = {
   'KARNATAKA NIGHT': {
     name: 'KARNATAKA NIGHT', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
     primary: { type: 'sk', url: 'https://sattamatkajodi.com/karnataka-night-panel-chart.php' }
+  },
+  'BAHUBALI DAY': {
+    name: 'BAHUBALI DAY', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: {
+      type: 'siya_stitch',
+      fyiUrl: 'https://siya777.fyi/charts/jodi/bahubali-day-jodi-chart/',
+      shopUrl: 'https://siya777.shop/charts/bahubali-day'
+    }
+  },
+  'BAHUBALI NIGHT': {
+    name: 'BAHUBALI NIGHT', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: {
+      type: 'siya_stitch',
+      fyiUrl: 'https://siya777.fyi/charts/jodi/bahubali-night-jodi-chart/',
+      shopUrl: 'https://siya777.shop/charts/bahubali-night'
+    }
+  },
+  'GANGA NIGHT': {
+    name: 'GANGA NIGHT', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: {
+      type: 'siya_stitch',
+      fyiUrl: 'https://siya777.fyi/charts/jodi/ganga-night-jodi-chart/',
+      shopUrl: 'https://siya777.shop/charts/ganga-night'
+    }
+  },
+  'GOVINDA NIGHT': {
+    name: 'GOVINDA NIGHT', kind: 'jodi', cols: 7, tradingCols: 7, sundayHoliday: false,
+    primary: {
+      type: 'siya_stitch',
+      fyiUrl: 'https://siya777.fyi/charts/jodi/govinda-night-jodi-chart/',
+      shopUrl: 'https://siya777.shop/charts/govinda-night'
+    }
   }
 };
 
@@ -562,7 +594,103 @@ function extractHomepageLiveOpen(html, marketLabel) {
   return null;
 }
 
+function addDaysUTC(iso, delta) {
+  const [y, mo, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, mo - 1, d + delta));
+  return dt.toISOString().slice(0, 10);
+}
+
+function isoToDMY(iso) {
+  const [y, mo, d] = iso.split('-');
+  return `${d}/${mo}/${y}`;
+}
+
+function parseSiyaFyiJodiWeeks(html) {
+  const weeks = [];
+  for (const tr of extractTrs(html)) {
+    const thMatch = tr.match(/<th[^>]*class="[^"]*wk[^"]*"[^>]*>([\s\S]*?)<\/th>/i);
+    if (!thMatch) continue;
+    const tMatch = thMatch[1].match(/<time[^>]*datetime="(\d{4}-\d{2}-\d{2})"/i);
+    if (!tMatch) continue;
+    const startISO = tMatch[1];
+    const tds = [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => stripTags(m[1]));
+    const vals = [];
+    for (let i = 0; i < 7; i++) {
+      const raw = (tds[i] || '').trim();
+      if (!raw || raw === '-' || raw === '—') vals.push('');
+      else if (isStarOrHoliday(raw)) vals.push('**');
+      else if (/^\d{2}$/.test(raw)) vals.push(raw);
+      else if (/^\d\*+$/.test(raw)) vals.push(raw[0]);
+      else vals.push('');
+    }
+    weeks.push({ startISO, vals });
+  }
+  weeks.reverse();
+  return weeks;
+}
+
+function parseSiyaShopDailyMap(html) {
+  const map = new Map();
+  for (const tr of extractTrs(html)) {
+    const txt = stripTags(tr);
+    const fullM = txt.match(/^(\d{2})\/(\d{2})\s*(202\d)\s+\w+\s+(\d{3}|\*{3})\s+(\d{2}|\*\*)\s+(\d{3}|\*{3})/);
+    if (fullM) {
+      const iso = `${fullM[3]}-${fullM[2]}-${fullM[1]}`;
+      map.set(iso, isStarOrHoliday(fullM[5]) ? '**' : fullM[5]);
+      continue;
+    }
+    const openM = txt.match(/^(\d{2})\/(\d{2})\s*(202\d)\s+\w+\s+(\d{3})\s+(\d)\*/);
+    if (openM) {
+      const iso = `${openM[3]}-${openM[2]}-${openM[1]}`;
+      if (!map.has(iso)) map.set(iso, openM[5]);
+    }
+  }
+  return map;
+}
+
 async function fetchParsedSource(source, market, customFetcher, htmlCache) {
+  if (source.type === 'siya_stitch') {
+    const fyiHtml = await fetchHtmlValidated(source.fyiUrl, customFetcher, htmlCache);
+    const weeks = parseSiyaFyiJodiWeeks(fyiHtml);
+    let shopMap = new Map();
+    if (source.shopUrl) {
+      try {
+        const shopHtml = await fetchHtmlValidated(source.shopUrl, customFetcher, htmlCache);
+        shopMap = parseSiyaShopDailyMap(shopHtml);
+      } catch {
+        // Fallback to siya777.fyi only if .shop temporarily unreachable
+      }
+    }
+    const weekMap = new Map(weeks.map((w) => [w.startISO, [...w.vals]]));
+    for (const [iso, val] of shopMap.entries()) {
+      const dt = new Date(iso + 'T00:00:00Z');
+      const colIdx = (dt.getUTCDay() + 6) % 7;
+      const mondayISO = addDaysUTC(iso, -colIdx);
+      if (!weekMap.has(mondayISO)) weekMap.set(mondayISO, Array(7).fill(''));
+      const arr = weekMap.get(mondayISO);
+      if (!arr[colIdx] || (/^\d$/.test(arr[colIdx]) && /^\d{2}$/.test(val))) {
+        arr[colIdx] = val;
+      }
+    }
+    const sorted = [...weekMap.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    const rows = [];
+    for (const [startISO, vals] of sorted) {
+      const endISO = addDaysUTC(startISO, market.cols - 1);
+      const cells = vals.slice(0, market.cols).map((v) =>
+        v === '**' ? holidayPanaCell() : v ? { openPana: '', val: v, closePana: '' } : emptyPanaCell()
+      );
+      if (cells.some((c) => c.val !== '')) {
+        rows.push({
+          startISO,
+          endISO,
+          label: `${isoToDMY(startISO)} to ${isoToDMY(endISO)}`,
+          panaDate: `${isoToDMY(startISO)}\nTo\n${isoToDMY(endISO)}`,
+          cells: padRowCells(cells, market.cols)
+        });
+      }
+    }
+    return rows;
+  }
   const html = await fetchHtmlValidated(source.url, customFetcher, htmlCache);
   if (source.type === 'khabar') return parseKhabarLite(html, market.tradingCols, market.cols);
   if (source.type === 'sk') return parsePanelThreeCol(html, market.tradingCols, market.cols);
