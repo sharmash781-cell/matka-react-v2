@@ -292,6 +292,40 @@ function packDigits(arr = []) {
   return arr.map((x) => ({ d: x.digit, r: x.role === 'CUT' ? 'C' : 'M' }));
 }
 
+function packSideML(side) {
+  if (!side || !side.label) return null;
+  return {
+    g: side.grade,
+    s: Boolean(side.strong),
+    l: side.label,
+    sc: side.score
+  };
+}
+
+function packMarketML(ci) {
+  if (!ci || !ci.label) return null;
+  return {
+    g: ci.mlGrade,
+    s: Boolean(ci.mlStrong),
+    l: ci.label,
+    sc: ci.mlScore
+  };
+}
+
+function fmtSideVerdict(ml, compact = false) {
+  if (!ml || !ml.l) return '';
+  const icon = ml.s
+    ? '💎'
+    : ml.g === 'PLAY'
+    ? '✅'
+    : ml.g === 'SKIP'
+    ? '⛔'
+    : '👀';
+  if (compact) return ` <i>(${icon} ${ml.l})</i>`;
+  const sc = typeof ml.sc === 'number' ? ` (${ml.sc})` : '';
+  return ` • ${icon} <b>${ml.l}</b>${sc}`;
+}
+
 function findNextTarget(grid, cols) {
   let lastR = -1;
   let lastC = -1;
@@ -438,7 +472,10 @@ function computeMarketSnapshot(m) {
         day: DAYS[latestCell.c] || `C${latestCell.c + 1}`,
         val,
         preOpens: packDigits(pre.topOpens),
-        openHit: expand4(pre.topOpens).has(o)
+        openHit: expand4(pre.topOpens).has(o),
+        preML: packMarketML(pre.confidenceInfo),
+        preOpenML: packSideML(pre.confidenceInfo?.openML),
+        preCloseML: packSideML(pre.confidenceInfo?.closeML)
       };
     } else {
       const o = parseInt(val[0], 10);
@@ -459,7 +496,10 @@ function computeMarketSnapshot(m) {
         openHit: expand4(pre.topOpens).has(o),
         closeHit: expand4(pre.topCloses).has(cl),
         totHit: preTotals.includes(pt),
-        jodiHit: preJodis.includes(val)
+        jodiHit: preJodis.includes(val),
+        preML: packMarketML(pre.confidenceInfo),
+        preOpenML: packSideML(pre.confidenceInfo?.openML),
+        preCloseML: packSideML(pre.confidenceInfo?.closeML)
       };
     }
   }
@@ -487,7 +527,10 @@ function computeMarketSnapshot(m) {
         topOpens: packDigits(nextPred.topOpens),
         topCloses: packDigits(nextPred.topCloses),
         topTotals: (nextPred.topPlusTotals || []).slice(0, 2).map((x) => x.digit),
-        top3Jodis: (nextPred.top3 || []).map((x) => x.jodi)
+        top3Jodis: (nextPred.top3 || []).map((x) => x.jodi),
+        ml: packMarketML(nextPred.confidenceInfo),
+        openML: packSideML(nextPred.confidenceInfo?.openML),
+        closeML: packSideML(nextPred.confidenceInfo?.closeML)
       };
 
   const rolling = mainMeta ? computeRollingStats(grid, cols, m.name, 30) : { stats7d: null, stats30d: null };
@@ -607,8 +650,8 @@ function buildTodayMasterMessage(snapshot, istInfo) {
           `<blockquote><b>${num} ${bigName}</b>`,
           `✅ <b>${fmtKeycapJodi(l.val)}</b>  •  <b>${badge}</b>`,
           '',
-          `🟢 <b>Open:</b> ${fmtOneLineDigits(l.preOpens)} ${l.openHit ? '🔥' : '❌'}`,
-          `🔵 <b>Close:</b> ${fmtOneLineDigits(l.preCloses)} ${l.closeHit ? '🔥' : '❌'}`,
+          `🟢 <b>Open:</b> ${fmtOneLineDigits(l.preOpens)} ${l.openHit ? '🔥' : '❌'}${fmtSideVerdict(l.preOpenML, true)}`,
+          `🔵 <b>Close:</b> ${fmtOneLineDigits(l.preCloses)} ${l.closeHit ? '🔥' : '❌'}${fmtSideVerdict(l.preCloseML, true)}`,
           '',
           `🟡 <b>Total:</b> <b>${l.preTotals.join(' · ')}</b> ${l.totHit ? '🔥' : '❌'}`,
           `🎯 <b>Jodi:</b> <b>${l.preJodis.join(' · ')}</b> ${l.jodiHit ? '🔥🔥' : '❌'}</blockquote>`
@@ -629,7 +672,7 @@ function buildTodayMasterMessage(snapshot, istInfo) {
       const openBadge = openHit === null ? '' : openHit ? ' (🔥 PASS)' : ' (❌ Miss)';
       const origOpenLine =
         Array.isArray(n.topOpens) && n.topOpens.length > 0 && openHit !== null
-          ? [`🟢 <b>Open:</b> ${fmtOneLineDigits(n.topOpens)} ${openHit ? '🔥' : '❌'}`]
+          ? [`🟢 <b>Open:</b> ${fmtOneLineDigits(n.topOpens)} ${openHit ? '🔥' : '❌'}${fmtSideVerdict(n.openML || snap.latest?.preOpenML, true)}`]
           : [];
       activeBlocks.push(
         [
@@ -638,7 +681,7 @@ function buildTodayMasterMessage(snapshot, istInfo) {
           ...origOpenLine,
           '⏳ <b>WAITING FOR CLOSE</b>',
           '',
-          `🔵 <b>${toBigText('CLOSE')}</b>`,
+          `🔵 <b>${toBigText('CLOSE')}</b>${fmtSideVerdict(n.closeML || snap.latest?.preCloseML)}`,
           fmtBigDigits(n.topCloses),
           '',
           `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
@@ -655,12 +698,12 @@ function buildTodayMasterMessage(snapshot, istInfo) {
       activeBlocks.push(
         [
           `<blockquote><b>${num} ${bigName}</b>`,
-          `<i>${g.openTime} • ⏳ WAITING</i>`,
+          `<i>${g.openTime} • ⏳ WAITING</i>${fmtSideVerdict(n.ml, true)}`,
           '',
-          `🟢 <b>${toBigText('OPEN')}</b>`,
+          `🟢 <b>${toBigText('OPEN')}</b>${fmtSideVerdict(n.openML)}`,
           fmtBigDigits(n.topOpens),
           '',
-          `🔵 <b>${toBigText('CLOSE')}</b>`,
+          `🔵 <b>${toBigText('CLOSE')}</b>${fmtSideVerdict(n.closeML)}`,
           fmtBigDigits(n.topCloses),
           '',
           `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
@@ -809,12 +852,12 @@ function buildSingleMarketCard(snap, istInfo) {
     blocks.push(
       [
         '<blockquote>' + headerLines.join('\n'),
-        '⏳ <b>WAITING FOR RESULT</b>',
+        `⏳ <b>WAITING FOR RESULT</b>${fmtSideVerdict(n.ml)}`,
         '',
-        `🟢 <b>${toBigText('OPEN')}</b>`,
+        `🟢 <b>${toBigText('OPEN')}</b>${fmtSideVerdict(n.openML)}`,
         fmtBigDigits(n.topOpens),
         '',
-        `🔵 <b>${toBigText('CLOSE')}</b>`,
+        `🔵 <b>${toBigText('CLOSE')}</b>${fmtSideVerdict(n.closeML)}`,
         fmtBigDigits(n.topCloses),
         '',
         `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
@@ -827,7 +870,7 @@ function buildSingleMarketCard(snap, istInfo) {
     const oBadge = openHit === null ? '' : openHit ? ' (🔥 PASS)' : ' (❌ Miss)';
     const origOpenLine =
       Array.isArray(n.topOpens) && n.topOpens.length > 0 && openHit !== null
-        ? [`🟢 <b>Open:</b> ${fmtOneLineDigits(n.topOpens)} ${openHit ? '🔥' : '❌'}`]
+        ? [`🟢 <b>Open:</b> ${fmtOneLineDigits(n.topOpens)} ${openHit ? '🔥' : '❌'}${fmtSideVerdict(n.openML || l?.preOpenML, true)}`]
         : [];
     blocks.push(
       [
@@ -836,7 +879,7 @@ function buildSingleMarketCard(snap, istInfo) {
         ...origOpenLine,
         '⏳ <b>WAITING FOR CLOSE</b>',
         '',
-        `🔵 <b>${toBigText('CLOSE')}</b>`,
+        `🔵 <b>${toBigText('CLOSE')}</b>${fmtSideVerdict(n.closeML || l?.preCloseML)}`,
         fmtBigDigits(n.topCloses),
         '',
         `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
@@ -854,8 +897,8 @@ function buildSingleMarketCard(snap, istInfo) {
         `✅ <b>${fmtKeycapJodi(l.val)}</b>  •  <b>${badge}</b>`,
         `<i>Open ${o} · Close ${cl} · Total ${pt}</i>`,
         '',
-        `🟢 <b>Open:</b> ${fmtOneLineDigits(l.preOpens)} ${l.openHit ? '🔥' : '❌'}`,
-        `🔵 <b>Close:</b> ${fmtOneLineDigits(l.preCloses)} ${l.closeHit ? '🔥' : '❌'}`,
+        `🟢 <b>Open:</b> ${fmtOneLineDigits(l.preOpens)} ${l.openHit ? '🔥' : '❌'}${fmtSideVerdict(l.preOpenML, true)}`,
+        `🔵 <b>Close:</b> ${fmtOneLineDigits(l.preCloses)} ${l.closeHit ? '🔥' : '❌'}${fmtSideVerdict(l.preCloseML, true)}`,
         '',
         `🟡 <b>Total:</b> <b>${l.preTotals.join(' · ')}</b> ${l.totHit ? '🔥' : '❌'}`,
         `🎯 <b>Jodi:</b> <b>${l.preJodis.join(' · ')}</b> ${l.jodiHit ? '🔥🔥' : '❌'}</blockquote>`
@@ -864,12 +907,12 @@ function buildSingleMarketCard(snap, istInfo) {
     if (n) {
       blocks.push(
         [
-          `<blockquote>⏭ <b>${toBigText(`NEXT ${n.day.toUpperCase()}`)}</b>`,
+          `<blockquote>⏭ <b>${toBigText(`NEXT ${n.day.toUpperCase()}`)}</b>${fmtSideVerdict(n.ml, true)}`,
           '',
-          `🟢 <b>${toBigText('OPEN')}</b>`,
+          `🟢 <b>${toBigText('OPEN')}</b>${fmtSideVerdict(n.openML)}`,
           fmtBigDigits(n.topOpens),
           '',
-          `🔵 <b>${toBigText('CLOSE')}</b>`,
+          `🔵 <b>${toBigText('CLOSE')}</b>${fmtSideVerdict(n.closeML)}`,
           fmtBigDigits(n.topCloses),
           '',
           `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
@@ -885,12 +928,12 @@ function buildSingleMarketCard(snap, istInfo) {
         ...(n
           ? [
               '',
-              `⏭ <b>${toBigText(`NEXT ${n.day.toUpperCase()}`)}</b>`,
+              `⏭ <b>${toBigText(`NEXT ${n.day.toUpperCase()}`)}</b>${fmtSideVerdict(n.ml, true)}`,
               '',
-              `🟢 <b>${toBigText('OPEN')}</b>`,
+              `🟢 <b>${toBigText('OPEN')}</b>${fmtSideVerdict(n.openML)}`,
               fmtBigDigits(n.topOpens),
               '',
-              `🔵 <b>${toBigText('CLOSE')}</b>`,
+              `🔵 <b>${toBigText('CLOSE')}</b>${fmtSideVerdict(n.closeML)}`,
               fmtBigDigits(n.topCloses),
               '',
               `🟡 <b>Total:</b> <b>${n.topTotals.join(' · ')}</b>`,
@@ -948,18 +991,21 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', sna
     `<i>Wk #${r + 1} ${day}</i>`
   ];
 
+  const preOpenML = packSideML(prePred.confidenceInfo?.openML);
+  const preCloseML = packSideML(prePred.confidenceInfo?.closeML);
+
   if (val.length === 1) {
     const openDigit = parseInt(val, 10);
     const openHit = expand4(prePred.topOpens).has(openDigit);
     const lines = [
       '<blockquote>' + head.join('\n'),
       `🔓 <b>OPEN: ${toKeycap(val)}</b> ${openHit ? '(🔥 PASS)' : '(❌ Miss)'}`,
-      `🟢 <b>Open:</b> ${fmtOneLineDigits(packDigits(prePred.topOpens))} ${openHit ? '🔥' : '❌'}`,
+      `🟢 <b>Open:</b> ${fmtOneLineDigits(packDigits(prePred.topOpens))} ${openHit ? '🔥' : '❌'}${fmtSideVerdict(preOpenML, true)}`,
       '⏳ <b>WAITING FOR CLOSE</b>'
     ];
     if (!prePred.empty) {
       lines.push('');
-      lines.push(`🔵 <b>${toBigText('CLOSE')}</b>`);
+      lines.push(`🔵 <b>${toBigText('CLOSE')}</b>${fmtSideVerdict(preCloseML)}`);
       lines.push(fmtBigDigits(prePred.topCloses));
       lines.push('');
       lines.push(`🟡 <b>Total:</b> ${fmtTotals(prePred.topPlusTotals)}`);
@@ -985,8 +1031,8 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', sna
       `✅ <b>${fmtKeycapJodi(val)}</b>  •  <b>${statusTxt}</b>`,
       `<i>O:${o} C:${cl} • +T:${pt}</i>`,
       '',
-      `🟢 <b>Open:</b> ${fmtOneLineDigits(packDigits(prePred.topOpens))} ${openHit ? '🔥' : '❌'}`,
-      `🔵 <b>Close:</b> ${fmtOneLineDigits(packDigits(prePred.topCloses))} ${closeHit ? '🔥' : '❌'}`,
+      `🟢 <b>Open:</b> ${fmtOneLineDigits(packDigits(prePred.topOpens))} ${openHit ? '🔥' : '❌'}${fmtSideVerdict(preOpenML, true)}`,
+      `🔵 <b>Close:</b> ${fmtOneLineDigits(packDigits(prePred.topCloses))} ${closeHit ? '🔥' : '❌'}${fmtSideVerdict(preCloseML, true)}`,
       '',
       `🟡 <b>Total:</b> ${fmtTotals(prePred.topPlusTotals)} ${totHit ? '🔥' : '❌'}`,
       `🎯 <b>Jodi:</b> ${fmtJodis(prePred.top3)} ${jodiHit ? '🔥🔥' : '❌'}</blockquote>`
@@ -1004,12 +1050,15 @@ function buildUpdateMessage(marketName, grid, cols, r, c, val, prevVal = '', sna
     });
     if (!nextPred.empty) {
       const nextDay = DAYS[next.c] || `Col ${next.colNum}`;
+      const nextML = packMarketML(nextPred.confidenceInfo);
+      const nextOpenML = packSideML(nextPred.confidenceInfo?.openML);
+      const nextCloseML = packSideML(nextPred.confidenceInfo?.closeML);
       blocks.push(
         [
-          `<blockquote>⏭ <b>${toBigText(`NEXT ${nextDay.toUpperCase()}`)}</b>`,
-          ...(!next.val ? ['', `🟢 <b>${toBigText('OPEN')}</b>`, fmtBigDigits(nextPred.topOpens)] : []),
+          `<blockquote>⏭ <b>${toBigText(`NEXT ${nextDay.toUpperCase()}`)}</b>${fmtSideVerdict(nextML, true)}`,
+          ...(!next.val ? ['', `🟢 <b>${toBigText('OPEN')}</b>${fmtSideVerdict(nextOpenML)}`, fmtBigDigits(nextPred.topOpens)] : []),
           '',
-          `🔵 <b>${toBigText('CLOSE')}</b>`,
+          `🔵 <b>${toBigText('CLOSE')}</b>${fmtSideVerdict(nextCloseML)}`,
           fmtBigDigits(nextPred.topCloses),
           '',
           `🟡 <b>Total:</b> ${fmtTotals(nextPred.topPlusTotals)}`,
