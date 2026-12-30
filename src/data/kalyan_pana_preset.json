@@ -2,10 +2,10 @@
   "name": "KALYAN (PANA)",
   "displayName": "KALYAN",
   "chartType": "pana",
-  "presetVersion": 9,
+  "presetVersion": 10,
   "rows": 721,
   "cols": 6,
-  "updatedAt": "2026-12-29T12:30:19.589Z",
+  "updatedAt": "2026-12-30T11:51:50.833Z",
   "dates": [
     "31/12/2012\nTo\n5/01/2013",
     "7/01/2013\nTo\n12/01/2013",
@@ -23782,8 +23782,8 @@
         "closePana": "157"
       },
       {
-        "openPana": "",
-        "val": "",
+        "openPana": "678",
+        "val": "1",
         "closePana": ""
       },
       {
