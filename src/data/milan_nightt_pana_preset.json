@@ -2,10 +2,10 @@
   "name": "MILAN NIGHTT (PANA)",
   "displayName": "MILAN NIGHTT",
   "chartType": "pana",
-  "presetVersion": 5,
+  "presetVersion": 6,
   "rows": 222,
   "cols": 6,
-  "updatedAt": "2026-12-30T19:30:14.166Z",
+  "updatedAt": "2026-12-31T20:15:08.317Z",
   "dates": [
     "26/09/2022\nTo\n01/10/2022",
     "03/10/2022\nTo\n08/10/2022",
@@ -7320,9 +7320,9 @@
         "closePana": "469"
       },
       {
-        "openPana": "",
-        "val": "",
-        "closePana": ""
+        "openPana": "245",
+        "val": "18",
+        "closePana": "116"
       },
       {
         "openPana": "",

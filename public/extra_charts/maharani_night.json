@@ -4,8 +4,8 @@
   "chartType": "jodi",
   "rows": 256,
   "cols": 7,
-  "presetVersion": 3,
-  "updatedAt": "2026-12-30T19:30:32.784Z",
+  "presetVersion": 4,
+  "updatedAt": "2026-12-31T20:15:24.522Z",
   "data": [
     [
       {
@@ -5895,7 +5895,7 @@
       {
         "r": 255,
         "c": 3,
-        "val": ""
+        "val": "70"
       },
       {
         "r": 255,
