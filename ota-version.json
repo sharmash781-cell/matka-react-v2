@@ -2,7 +2,7 @@
   "version": "2.7.1",
   "title": "Super Clean Mobile AI & Find UI + Fit-to-Screen Charts",
   "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.7.1",
-  "checksum": "d5b7116fec840cbc45f1288f206cb7ab26dba5cc4998329863e47f98c9ff344d",
+  "checksum": "4596164656aa1ae75ea30e2bb6b70da0008d12b1651ee624eeec187ac1b7e7d5",
   "notes": "[UI] Brand-new Super Clean Mobile AI Studio — sleek dark theme, single-row header, 3 clean tabs (Patterns, Analyze, Visual / Draw), swipe pattern cards & collapsible Filter drawer. | [FIX] Fixed Find Mobile Header Overflow — moved Split / Big Chart / Big Chat cleanly onto its own symmetric row below the market bar so the chart fits 100% edge-to-edge with zero right-side cutoff! | [FIX] AI Visual Chart 100% Fit-to-Screen — both 5-day and 7-day Pana & Jodi charts now fit edge-to-edge on phones with ZERO horizontal scroll and crisp DPBoss alignment. | [PRO] 1-Tap Expand Full Chart button in AI Studio + Zero-Lag Lazy-Loaded Classic 5-Scanners with 0ms LRU caches.",
   "changes": [
     {
@@ -22,5 +22,5 @@
       "text": "1-Tap Expand Full Chart button in AI Studio + Zero-Lag Lazy-Loaded Classic 5-Scanners with 0ms LRU caches."
     }
   ],
-  "builtAt": "2027-01-01T12:48:01.409Z"
+  "builtAt": "2027-01-01T20:52:46.523Z"
 }
