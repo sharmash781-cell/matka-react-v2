@@ -1,47 +1,47 @@
 {
-  "syncedAt": "2026-12-31T20:15:24.702Z",
+  "syncedAt": "2027-01-01T12:47:32.811Z",
   "charts": {
     "SRIDEVI": {
       "file": "sridevi_preset.json",
       "rows": 456,
       "cols": 7,
-      "presetVersion": 9,
-      "updatedAt": "2026-12-31T20:15:04.510Z"
+      "presetVersion": 10,
+      "updatedAt": "2027-01-01T12:47:09.617Z"
     },
     "SRIDEVI (PANA)": {
       "file": "sridevi_pana_preset.json",
       "rows": 456,
       "cols": 7,
-      "presetVersion": 11,
-      "updatedAt": "2026-12-31T20:15:04.522Z"
+      "presetVersion": 12,
+      "updatedAt": "2027-01-01T12:47:09.631Z"
     },
     "TIME BAZAR": {
       "file": "time_bazar_preset.json",
       "rows": 482,
       "cols": 7,
-      "presetVersion": 6,
-      "updatedAt": "2026-12-31T20:15:05.194Z"
+      "presetVersion": 7,
+      "updatedAt": "2027-01-01T12:47:10.483Z"
     },
     "TIME BAZAR (PANA)": {
       "file": "time_bazar_pana_preset.json",
       "rows": 482,
       "cols": 7,
-      "presetVersion": 8,
-      "updatedAt": "2026-12-31T20:15:05.204Z"
+      "presetVersion": 9,
+      "updatedAt": "2027-01-01T12:47:10.551Z"
     },
     "KALYAN": {
       "file": "kalyan_preset.json",
       "rows": 721,
       "cols": 6,
-      "presetVersion": 10,
-      "updatedAt": "2026-12-31T20:15:05.653Z"
+      "presetVersion": 11,
+      "updatedAt": "2027-01-01T12:47:11.296Z"
     },
     "KALYAN (PANA)": {
       "file": "kalyan_pana_preset.json",
       "rows": 721,
       "cols": 6,
-      "presetVersion": 12,
-      "updatedAt": "2026-12-31T20:15:05.666Z"
+      "presetVersion": 13,
+      "updatedAt": "2027-01-01T12:47:11.307Z"
     },
     "SRIDEVI NIGHT": {
       "file": "sridevi_night_preset.json",
@@ -89,15 +89,15 @@
       "file": "milan_dayy_preset.json",
       "rows": 411,
       "cols": 7,
-      "presetVersion": 9,
-      "updatedAt": "2026-12-31T20:15:07.650Z"
+      "presetVersion": 10,
+      "updatedAt": "2027-01-01T12:47:14.645Z"
     },
     "MILAN DAYY (PANA)": {
       "file": "milan_dayy_pana_preset.json",
       "rows": 235,
       "cols": 7,
-      "presetVersion": 7,
-      "updatedAt": "2026-12-31T20:15:07.659Z"
+      "presetVersion": 8,
+      "updatedAt": "2027-01-01T12:47:14.654Z"
     },
     "MILAN NIGHTT": {
       "file": "milan_nightt_preset.json",
@@ -131,8 +131,8 @@
       "file": "star_tara_morning_preset.json",
       "rows": 158,
       "cols": 7,
-      "presetVersion": 7,
-      "updatedAt": "2026-12-31T12:18:39.153Z"
+      "presetVersion": 8,
+      "updatedAt": "2027-01-01T12:47:18.065Z"
     },
     "NIGHT TIME BAZAAR": {
       "file": "night_time_bazaar_preset.json",
@@ -145,50 +145,50 @@
       "file": "public/extra_charts/karnataka_day.json",
       "rows": 318,
       "cols": 7,
-      "presetVersion": 7,
-      "updatedAt": "2026-12-31T12:18:40.756Z"
+      "presetVersion": 8,
+      "updatedAt": "2027-01-01T12:47:19.131Z"
     },
     "PUSHPA MORNING": {
       "file": "public/extra_charts/pushpa_morning.json",
       "rows": 210,
       "cols": 7,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-31T12:18:41.500Z"
+      "presetVersion": 4,
+      "updatedAt": "2027-01-01T12:47:19.913Z"
     },
     "RAJA-RANI MORNING": {
       "file": "public/extra_charts/raja_rani_morning.json",
       "rows": 208,
       "cols": 7,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-31T12:18:42.915Z"
+      "presetVersion": 4,
+      "updatedAt": "2027-01-01T12:47:21.235Z"
     },
     "MADHUR DAY": {
       "file": "public/extra_charts/madhur_day.json",
       "rows": 173,
       "cols": 7,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-31T12:18:43.546Z"
+      "presetVersion": 4,
+      "updatedAt": "2027-01-01T12:47:21.493Z"
     },
     "RAJDHANI DAY": {
       "file": "public/extra_charts/rajdhani_day.json",
       "rows": 712,
       "cols": 6,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-31T12:18:43.665Z"
+      "presetVersion": 4,
+      "updatedAt": "2027-01-01T12:47:22.274Z"
     },
     "STAR DAY": {
       "file": "public/extra_charts/star_day.json",
       "rows": 208,
       "cols": 7,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-31T12:18:44.240Z"
+      "presetVersion": 4,
+      "updatedAt": "2027-01-01T12:47:22.821Z"
     },
     "SUPREME DAY": {
       "file": "public/extra_charts/supreme_day.json",
       "rows": 300,
       "cols": 7,
-      "presetVersion": 3,
-      "updatedAt": "2026-12-31T12:18:44.514Z"
+      "presetVersion": 4,
+      "updatedAt": "2027-01-01T12:47:23.155Z"
     },
     "BAHUBALI DAY": {
       "file": "public/extra_charts/bahubali_day.json",
