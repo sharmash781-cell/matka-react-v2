@@ -2,10 +2,10 @@
   "name": "SRIDEVI NIGHT (PANA)",
   "displayName": "SRIDEVI NIGHT",
   "chartType": "pana",
-  "presetVersion": 5,
+  "presetVersion": 6,
   "rows": 223,
   "cols": 7,
-  "updatedAt": "2026-12-31T20:15:06.091Z",
+  "updatedAt": "2027-01-01T20:51:59.315Z",
   "dates": [
     "26/09/2022\nTo\n02/10/2022",
     "03/10/2022\nTo\n09/10/2022",
@@ -8468,9 +8468,9 @@
         "closePana": "230"
       },
       {
-        "openPana": "",
-        "val": "",
-        "closePana": ""
+        "openPana": "899",
+        "val": "62",
+        "closePana": "778"
       },
       {
         "openPana": "",

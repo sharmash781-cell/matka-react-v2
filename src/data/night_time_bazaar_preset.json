@@ -2,8 +2,8 @@
   "name": "NIGHT TIME BAZAAR",
   "rows": 433,
   "cols": 6,
-  "presetVersion": 10,
-  "updatedAt": "2026-12-31T20:15:12.105Z",
+  "presetVersion": 11,
+  "updatedAt": "2027-01-01T20:52:05.855Z",
   "data": [
     [
       {
@@ -13853,7 +13853,7 @@
       {
         "r": 432,
         "c": 4,
-        "val": ""
+        "val": "24"
       },
       {
         "r": 432,
