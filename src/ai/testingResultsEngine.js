@@ -173,9 +173,12 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
     new Set(top2TotalsRaw.map((d) => cutDigit(d)).filter((cd) => !top2TotalsRaw.includes(cd)))
   );
   const top2MinusTotals = (res.topMinusTotals || []).slice(0, 2).map((x) => x.digit);
-  const top8Items = res.top8 || res.top5 || res.top3 || [];
-  const top8Jodis = top8Items.map((x) => x.jodi);
-  const top3Jodis = top8Jodis;
+  const top10Items = res.top10 || res.top8 || res.top5 || res.top3 || [];
+  const top10Jodis = top10Items.map((x) => x.jodi);
+  const top8Jodis = top10Jodis;
+  const top3Jodis = top10Jodis;
+  const jodiSharp = Boolean(res.jodiSharpInfo?.isSharp);
+  const jodiMassPct = res.jodiSharpInfo?.massPct ?? null;
   const top2Conds = (res.topConditionPairs || []).slice(0, 2).map((x) => x.condPair);
   const ci = res.confidenceInfo || null;
   const mlGrade = ci?.mlGrade || null;
@@ -233,6 +236,9 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
       minusExactPass: false,
       top3Jodis,
       top8Jodis,
+      top10Jodis,
+      jodiSharp,
+      jodiMassPct,
       jodiTop1Pass: false,
       jodiExactPass: false,
       jodiRevPass: false,
@@ -262,10 +268,10 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
   const totalInfo = getTop2TotalCutInfo(res.topPlusTotals, actualPlusTotal);
   const minusExactPass = top2MinusTotals.includes(actualMinusTotal);
 
-  const jodiTop1Pass = top8Jodis[0] === val;
-  const jodiExactPass = top8Jodis.includes(val);
-  const jodiRevPass = !jodiExactPass && o !== cl && top8Jodis.includes(revJodi);
-  const jodiFamPass = top8Items.some((x) => getJodiFamilyKey(x.open, x.close) === actualFam);
+  const jodiTop1Pass = top10Jodis[0] === val;
+  const jodiExactPass = top10Jodis.includes(val);
+  const jodiRevPass = !jodiExactPass && o !== cl && top10Jodis.includes(revJodi);
+  const jodiFamPass = top10Items.some((x) => getJodiFamilyKey(x.open, x.close) === actualFam);
   const jodiStatus = jodiTop1Pass
     ? 'TOP1'
     : jodiExactPass
@@ -323,6 +329,9 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
     minusExactPass,
     top3Jodis,
     top8Jodis,
+    top10Jodis,
+    jodiSharp,
+    jodiMassPct,
     jodiTop1Pass,
     jodiExactPass,
     jodiRevPass,
@@ -342,6 +351,7 @@ const finalizeJodiSummary = (rows) => {
   let closePass = 0, closeDirect = 0, closeCut = 0;
   let totalExactPass = 0, totalWithCutPass = 0, minusExactPass = 0;
   let jodiExactPass = 0, jodiTop1Pass = 0, jodiRevPass = 0, jodiFamPass = 0, condPass = 0;
+  let jodiSharpPass = 0, jodiSharpTotal = 0;
   let mlPlayPass = 0, mlPlayTotal = 0, mlStrongPass = 0, mlStrongTotal = 0;
   let mlWatchPass = 0, mlWatchTotal = 0, mlSkipPass = 0, mlSkipTotal = 0, mlRightCount = 0, mlCheckedTotal = 0;
   const passedJodis = [];
@@ -380,6 +390,10 @@ const finalizeJodiSummary = (rows) => {
     if (r.jodiExactPass) {
       jodiExactPass++;
       passedJodis.push(r.jodiTop1Pass ? `${r.actualJodi}(#1)` : r.actualJodi);
+    }
+    if (r.jodiSharp) {
+      jodiSharpTotal++;
+      if (r.jodiExactPass) jodiSharpPass++;
     }
     if (r.jodiTop1Pass) jodiTop1Pass++;
     if (r.jodiRevPass) jodiRevPass++;
@@ -422,6 +436,9 @@ const finalizeJodiSummary = (rows) => {
     jodiExactOrRevPass: jodiExactPass + jodiRevPass,
     jodiFamPass,
     jodiFamPct: pct(jodiFamPass, n),
+    jodiSharpPass,
+    jodiSharpTotal,
+    jodiSharpPct: pct(jodiSharpPass, jodiSharpTotal),
     condPass,
     passedJodis,
     mlPlayPass,
@@ -1088,6 +1105,8 @@ export const aggregateJodiSummaries = (summaries = []) => {
     jodiTop1Pass: 0,
     jodiRevPass: 0,
     jodiFamPass: 0,
+    jodiSharpPass: 0,
+    jodiSharpTotal: 0,
     condPass: 0,
     mlPlayPass: 0,
     mlPlayTotal: 0,
@@ -1119,6 +1138,8 @@ export const aggregateJodiSummaries = (summaries = []) => {
     acc.jodiTop1Pass += s.jodiTop1Pass || 0;
     acc.jodiRevPass += s.jodiRevPass || 0;
     acc.jodiFamPass += s.jodiFamPass || 0;
+    acc.jodiSharpPass += s.jodiSharpPass || 0;
+    acc.jodiSharpTotal += s.jodiSharpTotal || 0;
     acc.condPass += s.condPass || 0;
     acc.mlPlayPass += s.mlPlayPass || 0;
     acc.mlPlayTotal += s.mlPlayTotal || 0;
@@ -1147,6 +1168,7 @@ export const aggregateJodiSummaries = (summaries = []) => {
     jodiExactPct: pct(acc.jodiExactPass, acc.n),
     jodiExactOrRevPass: acc.jodiExactPass + acc.jodiRevPass,
     jodiFamPct: pct(acc.jodiFamPass, acc.n),
+    jodiSharpPct: pct(acc.jodiSharpPass, acc.jodiSharpTotal),
     mlPlayPct: pct(acc.mlPlayPass, acc.mlPlayTotal),
     mlStrongPct: pct(acc.mlStrongPass, acc.mlStrongTotal),
     mlWatchPct: pct(acc.mlWatchPass, acc.mlWatchTotal),
