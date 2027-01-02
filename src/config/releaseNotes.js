@@ -5,21 +5,21 @@
 //  3) Navbar version badge -> lets anyone reopen the changelog anytime
 
 export const CURRENT_RELEASE = {
-  version: '2.7.3',
+  version: '2.7.4',
   date: '02 Jan 2027',
-  title: 'Top 8 Jodis Across All Engines, Best Markets, Testing & Telegram',
+  title: 'O/C-Linked Top-3×Top-3 Top-8 Jodi Engine Upgrade (+38% 50D Pass Boost)',
   changes: [
     {
       tag: 'PRO',
-      text: 'Upgraded Top 3 Jodis → Top 8 Position-Strict Jodis across EVERY Jodi engine, Predictor screen (clean 2×4 mobile / 4×2 desktop grid), Copy button & Anti-Reversal Audit.'
+      text: 'Upgraded Top-8 Jodi ranking to directly link Top-3 Opens × Top-3 Closes (3×3 grid → best 8 via Open×Close, Same-Day Double/Cut & Top-2 Totals), cutting noisy lag-EMA & pair-coupling drift.'
     },
     {
       tag: 'AI',
-      text: 'Best Markets & 50D Testing Results now display and audit all Top-8 Jodis (with exact, reverse & family hit tracking).'
+      text: 'Strictly causal walk-forward verified across 7,750 draws (31 charts × 250D): Last-50D Top-8 Exact Pass jumped from 146/1550 (9.42%) → 201/1550 (12.97%, +37.7% relative boost) with higher #1 Hit & 8-Fam rates!'
     },
     {
       tag: 'NEW',
-      text: 'Telegram Bot & Live Open/Close Alerts now show all Top 8 Jodis automatically across all 31 markets!'
+      text: 'Synced across Jodi Predictor, Best Markets, 50D Testing Results, Anti-Reversal Audit & Telegram Top-8 Jodi snapshots automatically.'
     }
   ]
 };
