@@ -2,7 +2,7 @@
   "version": "2.7.4",
   "title": "O/C-Linked Top-3×Top-3 Top-8 Jodi Engine Upgrade (+38% 50D Pass Boost)",
   "url": "https://sharmash781-cell.github.io/matka-react-v2/jwala-bundle.zip?v=2.7.4",
-  "checksum": "dd82477a752cbce5a0c6b8f128d1144535f2f05a2974356d1d31230fe2432c7a",
+  "checksum": "4bd7804a99f4783f2ea4e19c37be1b466a1d1ea7ecd23c6239aaef6ba46f6c63",
   "notes": "[PRO] Upgraded Top-8 Jodi ranking to directly link Top-3 Opens × Top-3 Closes (3×3 grid → best 8 via Open×Close, Same-Day Double/Cut & Top-2 Totals), cutting noisy lag-EMA & pair-coupling drift. | [AI] Strictly causal walk-forward verified across 7,750 draws (31 charts × 250D): Last-50D Top-8 Exact Pass jumped from 146/1550 (9.42%) → 201/1550 (12.97%, +37.7% relative boost) with higher #1 Hit & 8-Fam rates! | [NEW] Synced across Jodi Predictor, Best Markets, 50D Testing Results, Anti-Reversal Audit & Telegram Top-8 Jodi snapshots automatically.",
   "changes": [
     {
@@ -18,5 +18,5 @@
       "text": "Synced across Jodi Predictor, Best Markets, 50D Testing Results, Anti-Reversal Audit & Telegram Top-8 Jodi snapshots automatically."
     }
   ],
-  "builtAt": "2027-01-02T10:24:43.961Z"
+  "builtAt": "2027-01-02T11:29:12.679Z"
 }
