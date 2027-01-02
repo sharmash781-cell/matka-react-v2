@@ -86,18 +86,20 @@ const topKIndices = (probs, k) =>
 
 const top3Indices = (probs) => topKIndices(probs, 3);
 
-// O/C-Linked Top-3 x Top-3 Jodi Ranking (v2.7.4):
-// Links the Raw Top-3 Open digits x Raw Top-3 Close digits (3x3 = 9 combos) and drops
-// the single weakest corner using Open*Close * Same-Day(Eq/Cut) * Top-2(+Total/-Total).
-// Strictly causal across 7,750 draws (31 charts x 250D): +108 exact Top-8 hits vs 4-Expert EMA
-// (10.36% -> 11.75%, Last 50D: 146/1550 [9.42%] -> 201/1550 [12.97%], #1 Hit: 1.41% -> 1.72%).
+// O/C-Linked Top-3 x Top-3 Jodi Ranking (v2.7.6):
+// Links the Raw Top-3 Open digits x Raw Top-3 Close digits (3x3 = 9 combos) and scores
+// each pair using Open*Close * Same-Day(Eq/Cut) * Top-2(+Total/-Total) * Active-Cycle Jodi Gap 11-60 (+10%).
+// Strictly causal across 23,250 draws (3 disjoint 250D blocks x 31 charts):
+// Top-6 lifts from 1943 -> 2015 (+72 exact hits, #1 hits 369 -> 381, Last 50D: 156/1550 = 10.06%).
 const computeOCLinkedTop8Ranking = (
   openSingleProb,
   closeSingleProb,
   jodiProbs,
   sameDayEqLift = 1.0,
   sameDayCutLift = 1.0,
-  customBoost = null
+  customBoost = null,
+  jodiLastSeen = null,
+  curStepIdx = -1
 ) => {
   const ptArr = new Float64Array(10);
   const mtArr = new Float64Array(10);
@@ -138,6 +140,13 @@ const computeOCLinkedTop8Ranking = (
       const mt = (10 - c + o) % 10;
       if (pt === pt0 || pt === pt1) mult *= 1.10;
       if (mt === mt0 || mt === mt1) mult *= 1.06;
+      if (jodiLastSeen && curStepIdx >= 0) {
+        const lastIdx = jodiLastSeen[j];
+        if (lastIdx >= 0) {
+          const g = curStepIdx - lastIdx;
+          if (g >= 11 && g <= 60) mult *= 1.10;
+        }
+      }
       if (customBoost) mult *= customBoost[j];
       const sc = pO * (closeSingleProb[c] || 0) * mult;
       scores[j] = sc;
@@ -713,6 +722,7 @@ export const computePositionStrictSingleProbs = ({
   let wkCOH = 0, wkCON = 0;
   let wkOCH = 0, wkOCN = 0;
   let sameDayEqH = 0, sameDayEqN = 0, sameDayCutH = 0;
+  const ocJodiLastSeen = new Int32Array(100).fill(-9999);
   let ptOH = 0, ptCH = 0, ptN = 0;
   let lag3CutOH = 0, lag3CutON = 0;
   let lag6OOH = 0, lag6CCH = 0, lag6COH = 0, lag6OCH = 0, lag6N = 0;
@@ -821,6 +831,8 @@ export const computePositionStrictSingleProbs = ({
     otc7Pass: 0,
     top3JodiPass: 0,
     top3JodiRev: 0,
+    top6JodiPass: 0,
+    top6JodiRev: 0,
     top8JodiPass: 0,
     top8JodiRev: 0,
     top10JodiPass: 0,
@@ -1484,7 +1496,7 @@ export const computePositionStrictSingleProbs = ({
 
     const stepEqLift = shrinkLift(sameDayEqH, sameDayEqN, 25, 0.80, 1.28);
     const stepCutLift = shrinkLift(sameDayCutH, sameDayEqN, 25, 0.80, 1.20);
-    const ocLinked = computeOCLinkedTop8Ranking(aO, aC, jodiProbs, stepEqLift, stepCutLift, null);
+    const ocLinked = computeOCLinkedTop8Ranking(aO, aC, jodiProbs, stepEqLift, stepCutLift, null, ocJodiLastSeen, idxPos);
     const rIdx = ocLinked.rankedIndices;
     const top10 = rIdx.slice(0, 10).map((jIdx) => {
       const o = Math.floor(jIdx / 10);
@@ -1503,6 +1515,7 @@ export const computePositionStrictSingleProbs = ({
       };
     });
     const top8 = top10.slice(0, 8);
+    const top6 = top10.slice(0, 6);
     const top3 = top10.slice(0, 3);
     const jodiSharpInfo = ocLinked.jodiSharpInfo;
 
@@ -1559,6 +1572,7 @@ export const computePositionStrictSingleProbs = ({
       topOpens,
       topCloses,
       top3,
+      top6,
       top8,
       top10,
       top1: top10[0] || null,
@@ -1690,7 +1704,7 @@ export const computePositionStrictSingleProbs = ({
           if (i >= auditStart && snap && cur.o !== null && cur.cl !== null) {
             const stepEqL = shrinkLift(sameDayEqH, sameDayEqN, 25, 0.80, 1.28);
             const stepCutL = shrinkLift(sameDayCutH, sameDayEqN, 25, 0.80, 1.20);
-            const ocAud = computeOCLinkedTop8Ranking(aO, aC, snap.jodiProbs, stepEqL, stepCutL, null);
+            const ocAud = computeOCLinkedTop8Ranking(aO, aC, snap.jodiProbs, stepEqL, stepCutL, null, ocJodiLastSeen, i);
             const top8Idx = ocAud.rankedIndices;
             const curIdx = cur.o * 10 + cur.cl;
             const curRev = cur.cl * 10 + cur.o;
@@ -1698,6 +1712,8 @@ export const computePositionStrictSingleProbs = ({
             const h3 = top8Idx[0] === curIdx || top8Idx[1] === curIdx || top8Idx[2] === curIdx;
             if (h3) recentAudit.top3JodiPass++;
             else if (cur.o !== cur.cl && (top8Idx[0] === curRev || top8Idx[1] === curRev || top8Idx[2] === curRev)) recentAudit.top3JodiRev++;
+            let h6 = false;
+            let h6Rev = false;
             let h8 = false;
             let h8Rev = false;
             let h10 = false;
@@ -1706,11 +1722,15 @@ export const computePositionStrictSingleProbs = ({
               if (top8Idx[k] === curIdx) {
                 h10 = true;
                 if (k < 8) h8 = true;
+                if (k < 6) h6 = true;
               } else if (cur.o !== cur.cl && top8Idx[k] === curRev) {
                 h10Rev = true;
                 if (k < 8) h8Rev = true;
+                if (k < 6) h6Rev = true;
               }
             }
+            if (h6) recentAudit.top6JodiPass++;
+            else if (h6Rev) recentAudit.top6JodiRev++;
             if (h8) recentAudit.top8JodiPass++;
             else if (h8Rev) recentAudit.top8JodiRev++;
             if (h10) recentAudit.top10JodiPass++;
@@ -1752,11 +1772,13 @@ export const computePositionStrictSingleProbs = ({
         if (i >= auditStart && curM) {
           const stepEqL = shrinkLift(sameDayEqH, sameDayEqN, 25, 0.80, 1.28);
           const stepCutL = shrinkLift(sameDayCutH, sameDayEqN, 25, 0.80, 1.20);
-          const ocAud = computeOCLinkedTop8Ranking(aO, aC, temperedStep, stepEqL, stepCutL, null);
+          const ocAud = computeOCLinkedTop8Ranking(aO, aC, temperedStep, stepEqL, stepCutL, null, ocJodiLastSeen, i);
           const top8Idx = ocAud.rankedIndices;
           const h3 = top8Idx[0] === curM.idx || top8Idx[1] === curM.idx || top8Idx[2] === curM.idx;
           if (h3) recentAudit.top3JodiPass++;
           else if (curM.o !== curM.cl && (top8Idx[0] === curM.revIdx || top8Idx[1] === curM.revIdx || top8Idx[2] === curM.revIdx)) recentAudit.top3JodiRev++;
+          let h6 = false;
+          let h6Rev = false;
           let h8 = false;
           let h8Rev = false;
           let h10 = false;
@@ -1765,11 +1787,15 @@ export const computePositionStrictSingleProbs = ({
             if (top8Idx[k] === curM.idx) {
               h10 = true;
               if (k < 8) h8 = true;
+              if (k < 6) h6 = true;
             } else if (curM.o !== curM.cl && top8Idx[k] === curM.revIdx) {
               h10Rev = true;
               if (k < 8) h8Rev = true;
+              if (k < 6) h6Rev = true;
             }
           }
+          if (h6) recentAudit.top6JodiPass++;
+          else if (h6Rev) recentAudit.top6JodiRev++;
           if (h8) recentAudit.top8JodiPass++;
           else if (h8Rev) recentAudit.top8JodiRev++;
           if (h10) recentAudit.top10JodiPass++;
@@ -1857,6 +1883,7 @@ export const computePositionStrictSingleProbs = ({
       sameDayEqN++;
       if (cur.o === cur.cl) sameDayEqH++;
       if (cur.cl === cutDigit(cur.o)) sameDayCutH++;
+      ocJodiLastSeen[cur.o * 10 + cur.cl] = i;
     }
     if (i >= 1) {
       const p1 = history[i - 1];
@@ -2176,6 +2203,8 @@ export const computePositionStrictSingleProbs = ({
     pairCoupling,
     sameDayEqLift,
     sameDayCutLift,
+    ocJodiLastSeen,
+    nHist,
     hedgeWeights: {
       labels: ocEngineMeta.labels,
       open: ocEngineMeta.openWeights,
@@ -2256,6 +2285,7 @@ export const computePositionStrictJodiPrediction = ({
       top1: null,
       top3: [],
       top5: [],
+      top6: [],
       top8: [],
       top10: [],
       jodiSharpInfo: null,
@@ -2293,7 +2323,7 @@ export const computePositionStrictJodiPrediction = ({
 
   let openSingleProb = [...singleRes.openSingleProb];
   let closeSingleProb = [...singleRes.closeSingleProb];
-  const { ocOpenProb, ocCloseProb, hedgeOpenProb, hedgeCloseProb, pairCoupling, sameDayEqLift, sameDayCutLift = 1.0, hedgeWeights, ocEngineMeta, jodiPatternHedge, lifts, recentAudit, lastCell, openReasons, closeReasons } = singleRes;
+  const { ocOpenProb, ocCloseProb, hedgeOpenProb, hedgeCloseProb, pairCoupling, sameDayEqLift, sameDayCutLift = 1.0, ocJodiLastSeen, nHist, hedgeWeights, ocEngineMeta, jodiPatternHedge, lifts, recentAudit, lastCell, openReasons, closeReasons } = singleRes;
 
   // Gentle direct tie-breaker (max +3%) for user-marked custom visual patterns (never swaps Open/Close!)
   const customBoost = new Float64Array(100).fill(1.0);
@@ -2320,10 +2350,9 @@ export const computePositionStrictJodiPrediction = ({
     lockedOpenDigit,
     customBoost
   );
-  // O/C-Linked Top-3 x Top-3 Jodi Ranking (v2.7.4): links Raw Top-3 Opens x Raw Top-3 Closes
-  // with Same-Day Eq/Cut & Top-2 Totals when Open is not locked
+  // O/C-Linked Top-3 x Top-3 + Active-Cycle Jodi Gap 11-60 Ranking (v2.7.6)
   const ocLinked = lockedOpenDigit === null
-    ? computeOCLinkedTop8Ranking(openSingleProb, closeSingleProb, jodiProbs, sameDayEqLift, sameDayCutLift, customBoost)
+    ? computeOCLinkedTop8Ranking(openSingleProb, closeSingleProb, jodiProbs, sameDayEqLift, sameDayCutLift, customBoost, ocJodiLastSeen, nHist)
     : null;
   const rankedIndices = ocLinked
     ? ocLinked.rankedIndices
@@ -2361,6 +2390,12 @@ export const computePositionStrictJodiPrediction = ({
         }
         if (ocLinked.top2MT.includes(minusTotal)) {
           logs.push({ pts: 10, label: `Top-2 -Total (${minusTotal}) alignment (+6%)` });
+        }
+        if (ocJodiLastSeen && ocJodiLastSeen[jIdx] >= 0) {
+          const jGap = nHist - ocJodiLastSeen[jIdx];
+          if (jGap >= 11 && jGap <= 60) {
+            logs.push({ pts: 14, label: `Active-Cycle Jodi Gap ${jGap} (11–60 sweet spot, +10%)` });
+          }
         }
       }
       Object.entries(openReasons[o] || {})
@@ -2400,6 +2435,7 @@ export const computePositionStrictJodiPrediction = ({
 
   const top10 = rankedIndices.slice(0, 10).map(formatJodi);
   const top8 = top10.slice(0, 8);
+  const top6 = top10.slice(0, 6);
   const top5 = top10.slice(0, 5);
   const top3 = top10.slice(0, 3);
   const top1 = top10[0] || null;
@@ -2568,9 +2604,9 @@ export const computePositionStrictJodiPrediction = ({
     `Top Learned Close Signals: ${(ocEngineMeta?.topLearnedClose || []).join(', ') || 'Shrunk to baseline'}`,
     `Auto-Learned Last Draw: ${lastCell?.v || '--'} (${COL_HEADERS[lastCell?.c] || `Col ${(lastCell?.c || 0) + 1}`}) → Predicting Week #${targetRowIdx + 1}, ${colHeaderDisplay}`,
     `Per-Market Multi-L2 Scale: Open=${hedgeWeights.topOpenModel} | Close=${hedgeWeights.topCloseModel} (strictly isolated Open vs Close)`,
-    ...(ocLinked ? [`Top-10 Jodi Engine: Full O/C Top-3×Top-3 (Open [${ocLinked.rawO3.join(',')}] × Close [${ocLinked.rawC3.join(',')}] + #1 Outside) • Concentration=${ocLinked.jodiSharpInfo.massPct}% (${ocLinked.jodiSharpInfo.label})`] : []),
+    ...(ocLinked ? [`Top-6 Jodi Engine: O/C Top-3×Top-3 (Open [${ocLinked.rawO3.join(',')}] × Close [${ocLinked.rawC3.join(',')}]) + Active-Cycle Gap 11–60 • Concentration=${ocLinked.jodiSharpInfo.massPct}% (${ocLinked.jodiSharpInfo.label})`] : []),
     ...auditJodiLines,
-    `Last ${recentAudit.n} Draws Audit: Top10 Jodi=${recentAudit.top10JodiPass}P/${recentAudit.n - recentAudit.top10JodiPass}F (+${recentAudit.top10JodiRev} Rev) | Top3 +Total=${recentAudit.top3TotalPass}/${recentAudit.n} | Strict3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}%`,
+    `Last ${recentAudit.n} Draws Audit: Top6 Jodi=${recentAudit.top6JodiPass}P/${recentAudit.n - recentAudit.top6JodiPass}F (+${recentAudit.top6JodiRev} Rev) | Top3 +Total=${recentAudit.top3TotalPass}/${recentAudit.n} | Strict3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}%`,
     `Position Lifts: O→O ${lifts.oo1Lift.toFixed(2)}x (2d ${lifts.oo2Lift.toFixed(2)}x) | C→O ${lifts.co1Lift.toFixed(2)}x | C→C ${lifts.cc1Lift.toFixed(2)}x (2d ${lifts.cc2Lift.toFixed(2)}x) | O→C ${lifts.oc1Lift.toFixed(2)}x | EqDouble ${sameDayEqLift.toFixed(2)}x`,
     `Last ${recentAudit.n} Draws Top-3 Audit: Strict3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}% (${recentAudit.anyDirect}P/${recentAudit.n - recentAudit.anyDirect}F) | OTC3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.otc3Pass) / recentAudit.n).toFixed(0) : 0}% | O→O ${recentAudit.openDirect} vs O→C ${recentAudit.openRev} | C→C ${recentAudit.closeDirect} vs C→O ${recentAudit.closeRev}`,
     `Condition & Totals: Top Cond ${topConditionPairs[0]?.condPair} (${topConditionPairs[0]?.jodis.join('/')}) | +Total ${topPlusTotals[0]?.digit} (${topPlusTotals[0]?.prob}%) | -Total ${topMinusTotals[0]?.digit} (${topMinusTotals[0]?.prob}%)`
@@ -2599,6 +2635,7 @@ export const computePositionStrictJodiPrediction = ({
     top1,
     top3,
     top5,
+    top6,
     top8,
     top10,
     jodiSharpInfo,

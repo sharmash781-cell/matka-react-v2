@@ -593,7 +593,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                 valueClass="text-amber-300"
               />
               <KpiCard
-                label="Top-10 Brackets"
+                label="Top-6 Brackets"
                 value={`${aggJodi.jodiExactPass}/${aggJodi.n}`}
                 sub={`Exact ${aggJodi.jodiExactPct}% • #1: ${aggJodi.jodiTop1Pass} • Fam: ${aggJodi.jodiFamPass}${aggJodi.jodiSharpTotal ? ` • Sharp: ${aggJodi.jodiSharpPass}/${aggJodi.jodiSharpTotal} (${aggJodi.jodiSharpPct}%)` : ''}`}
                 accent="border-purple-500/35"
@@ -696,7 +696,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                       <th className="py-3 px-3 text-center">Close</th>
                       <th className="py-3 px-3 text-center">Both</th>
                       <th className="py-3 px-3 text-center">Top-2 +Total</th>
-                      <th className="py-3 px-3 text-center">Top-10 Jodi</th>
+                      <th className="py-3 px-3 text-center">Top-6 Jodi</th>
                       <th className="py-3 px-3 text-center">ML Play</th>
                       <th className="py-3 px-4 text-right">Details</th>
                     </tr>
@@ -869,7 +869,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                           </td>
                           <td className="py-3 px-3 text-center">
                             <span className="text-purple-300 font-black">{s.jodiExactPass}</span>/{s.n}
-                            <span className="block text-[9px] text-slate-400">F10:{s.jodiFamPass} R:{s.jodiRevPass}</span>
+                            <span className="block text-[9px] text-slate-400">F6:{s.jodiFamPass} R:{s.jodiRevPass}</span>
                           </td>
                           <td className="py-3 px-3 text-center">
                             {s.mlPlayTotal > 0 ? (
@@ -1178,9 +1178,9 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                     valueClass="text-amber-300"
                   />
                   <KpiCard
-                    label="Top-10 Jodis"
+                    label="Top-6 Jodis"
                     value={`${selectedResult.summary.jodiExactPass}/${selectedResult.summary.n}`}
-                    sub={`#1:${selectedResult.summary.jodiTop1Pass} • F10:${selectedResult.summary.jodiFamPass}${selectedResult.summary.jodiSharpTotal ? ` • 🎯${selectedResult.summary.jodiSharpPass}/${selectedResult.summary.jodiSharpTotal}` : ''}`}
+                    sub={`#1:${selectedResult.summary.jodiTop1Pass} • F6:${selectedResult.summary.jodiFamPass}${selectedResult.summary.jodiSharpTotal ? ` • 🎯${selectedResult.summary.jodiSharpPass}/${selectedResult.summary.jodiSharpTotal}` : ''}`}
                     accent="border-purple-500/35"
                     valueClass="text-purple-300"
                   />
@@ -1401,8 +1401,8 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                                 status={rec.jodiStatus}
                                 text={
                                   rec.isOpenOnly
-                                    ? `Top-10 (${(rec.top10Jodis || rec.top8Jodis || rec.top3Jodis || []).join(',')}): ⏳ Wait`
-                                    : `Top-10 (${(rec.top10Jodis || rec.top8Jodis || rec.top3Jodis || []).join(',')}): ${rec.jodiExactPass ? '✓ Hit' : rec.jodiRevPass ? '↺ Rev' : rec.jodiFamPass ? 'Fam' : '✕'}`
+                                    ? `Top-6 (${(rec.top6Jodis || rec.top10Jodis || rec.top8Jodis || rec.top3Jodis || []).join(',')}): ⏳ Wait`
+                                    : `Top-6 (${(rec.top6Jodis || rec.top10Jodis || rec.top8Jodis || rec.top3Jodis || []).join(',')}): ${rec.jodiExactPass ? '✓ Hit' : rec.jodiRevPass ? '↺ Rev' : rec.jodiFamPass ? 'Fam' : '✕'}`
                                 }
                               />
                             ) : (
@@ -1465,7 +1465,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Close Top 3 (+Cut)</th>
                           <th className="py-2.5 px-2 text-center">Close</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Top-2 +Total</th>
-                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Top-10 Brackets</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Top-6 Brackets</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Day Result</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">ML Result</th>
                         </tr>
@@ -1616,8 +1616,8 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                               </div>
                             </td>
                             <td className="py-2 px-3 text-center">
-                              <div className="inline-flex flex-wrap justify-center items-center gap-1 mb-0.5 max-w-[165px]">
-                                {(row.top10Jodis || row.top8Jodis || row.top3Jodis || []).map((j) => (
+                              <div className="inline-flex flex-wrap justify-center items-center gap-1 mb-0.5 max-w-[130px]">
+                                {(row.top6Jodis || row.top10Jodis || row.top8Jodis || row.top3Jodis || []).map((j) => (
                                   <span
                                     key={`bj_${j}`}
                                     className={`px-1 rounded ${
@@ -1648,7 +1648,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                                   }
                                 />
                                 {row.jodiSharp && (
-                                  <span title={`Top-10 O×C Sharp (${row.jodiMassPct}%)`} className="text-[9px] px-1 rounded bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-200 font-black">
+                                  <span title={`Top-6 O×C Sharp (${row.jodiMassPct}%)`} className="text-[9px] px-1 rounded bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-200 font-black">
                                     🎯
                                   </span>
                                 )}

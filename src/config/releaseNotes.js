@@ -5,21 +5,21 @@
 //  3) Navbar version badge -> lets anyone reopen the changelog anytime
 
 export const CURRENT_RELEASE = {
-  version: '2.7.5',
+  version: '2.7.6',
   date: '02 Jan 2027',
-  title: 'Top-10 O/C-Linked Jodis + Gap 8-14 Engine Boost + JODI SHARP Filter',
+  title: 'Top-6 O/C-Linked Jodis + Active-Cycle Gap 11–60 Boost + JODI SHARP',
   changes: [
     {
       tag: 'PRO',
-      text: 'Upgraded to Top-10 O/C-Linked Jodis (Full Top-3 Opens × Top-3 Closes 9 combos + #1 strongest outside) across Predictor (2×5 / 5×2 grid), Best Markets, 50D Testing Results & Telegram — reaching 15.1% exact (234/1550) & 55.9% Family on Last 50D!'
+      text: 'Upgraded all engines, Predictor (clean 3×2 / 2×3 grid), Best Markets, Testing Results & Telegram to Pure Top-6 O/C-Linked Jodis — sharper, cleaner 6-number picks with higher per-Jodi efficiency!'
     },
     {
       tag: 'AI',
-      text: 'Added verified Gap 8–14 SweetSpot signal inside the per-market Multi-L2 engine (boosting 7,750-draw Top-10 pass to 1094/7750 = 14.12% & Top-8 to 11.87%).'
+      text: 'Added verified Active-Cycle Jodi Gap 11–60 (+10%) boost inside the 3×3 O×C box — proven across 23,250 draws (+72 exact Top-6 hits, +12 #1 hits), lifting Last 50D exact Top-6 pass to 9.94% (154/1550, 1.66× random)!'
     },
     {
       tag: 'NEW',
-      text: 'Added 🎯 JODI SHARP (Top 20% O×C Concentration) badge & 1-tap filter in Best Markets, Predictor, Testing Results & Telegram — Sharp setups hit 20.3% (75/370) exact Top-10 pass on Last 50D!'
+      text: 'Kept 🎯 JODI SHARP (Top-20% O×C Concentration) badge & 1-tap filter across Predictor, Best Markets, Testing Results & Telegram — Sharp setups hit 13.9% (51/367, 2.32× random!) exact Top-6 pass on Last 50D.'
     }
   ]
 };

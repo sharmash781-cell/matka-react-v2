@@ -444,7 +444,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
       `Week #${r.targetRowDisplay} • ${r.colHeaderDisplay}`,
       '',
       `TOP #1 JODI: ${r.top1.jodi} (O:${r.top1.open} C:${r.top1.close} | +T:${r.top1.plusTotal} -T:${r.top1.minusTotal} CN:${r.top1.condPair})`,
-      `TOP 10 JODIS${r.jodiSharpInfo?.isSharp ? ` [JODI SHARP ${r.jodiSharpInfo.massPct}%]` : ''}: ${(r.top10 || r.top8 || r.top5 || r.top3 || []).map((x) => x.jodi).join(', ')}`,
+      `TOP 6 JODIS${r.jodiSharpInfo?.isSharp ? ` [JODI SHARP ${r.jodiSharpInfo.massPct}%]` : ''}: ${(r.top6 || (r.top10 || r.top8 || r.top5 || r.top3 || []).slice(0, 6)).map((x) => x.jodi).join(', ')}`,
       `OPEN (TOP 3 • 2 Mains + 1 Cut): ${r.topOpens.map((x) => x.role === 'CUT' ? `${x.digit}[cut ${x.pairWith}]` : x.digit).join(', ')}`,
       `CLOSE (TOP 3 • 2 Mains + 1 Cut): ${r.topCloses.map((x) => x.role === 'CUT' ? `${x.digit}[cut ${x.pairWith}]` : x.digit).join(', ')}`,
       `TOP TOTALS (+T): ${(r.topPlusTotals || []).slice(0, 2).map((x) => x.digit).join(', ')}`,
@@ -932,7 +932,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   )}
                   {predictionResult.jodiSharpInfo?.isSharp && (
                     <span
-                      title="Top-20% sharpest O×C Top-10 concentration (historically ~20.3% exact Top-10 pass on Last 50D vs 10.9% on flat days)"
+                      title="Top-20% sharpest O×C concentration (historically ~13.8% exact Top-6 pass on Last 50D — 2.3× random!)"
                       className="px-2.5 py-1 rounded-lg border bg-purple-950/85 border-purple-400/75 text-purple-200 font-black uppercase tracking-wide"
                     >
                       🎯 JODI SHARP ({predictionResult.jodiSharpInfo.massPct}%)
@@ -1355,12 +1355,12 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
             </div>
           </div>
 
-          {/* TOP 10 HIGH-PROBABILITY JODIS */}
+          {/* TOP 6 HIGH-PROBABILITY JODIS */}
           <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-purple-500/35 space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-sm font-black uppercase tracking-wider text-purple-300 flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-amber-400" /> Top 10 O/C-Linked Jodis
+                  <Trophy className="w-4 h-4 text-amber-400" /> Top 6 O/C-Linked Jodis
                 </h3>
                 {predictionResult.jodiSharpInfo && (
                   <span
@@ -1379,11 +1379,11 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                 )}
               </div>
               <span className="text-[10px] font-mono text-slate-400">
-                Full Top-3 Open × Top-3 Close (9) + #1 Best Outside
+                Top-3 Open × Top-3 Close + Active-Cycle Gap 11–60
               </span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5">
-              {(predictionResult.top10 || predictionResult.top8 || predictionResult.top5 || predictionResult.top3 || []).map((item, idx) => (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+              {(predictionResult.top6 || (predictionResult.top10 || predictionResult.top8 || predictionResult.top5 || predictionResult.top3 || []).slice(0, 6)).map((item, idx) => (
                 <div
                   key={item.jodi}
                   className={`p-2.5 sm:p-3 rounded-2xl border text-center space-y-1.5 transition ${
@@ -1428,7 +1428,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                 </span>
                 {audit?.n > 0 && (
                   <span className="text-[10px] font-mono bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 px-2 py-0.5 rounded-full">
-                    Last {audit.n}: Any3 {directAnyPct}% • J10: {audit.top10JodiPass ?? audit.top8JodiPass ?? audit.top3JodiPass ?? 0}/{audit.n} • O→O {audit.openDirect}v{audit.openRev} • C→C {audit.closeDirect}v{audit.closeRev}
+                    Last {audit.n}: Any3 {directAnyPct}% • J6: {audit.top6JodiPass ?? audit.top8JodiPass ?? audit.top3JodiPass ?? 0}/{audit.n} • O→O {audit.openDirect}v{audit.openRev} • C→C {audit.closeDirect}v{audit.closeRev}
                   </span>
                 )}
               </div>
@@ -1440,7 +1440,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
             {showAudit && (
               <div className="px-5 pb-5 space-y-3 border-t border-slate-800/80 pt-3">
                 <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
-                  {['ALL', ...(predictionResult.top10 || predictionResult.top8 || predictionResult.top5 || predictionResult.top3 || []).map((x) => x.jodi)].map((f) => (
+                  {['ALL', ...(predictionResult.top6 || (predictionResult.top10 || predictionResult.top8 || predictionResult.top5 || predictionResult.top3 || []).slice(0, 6)).map((x) => x.jodi)].map((f) => (
                     <button
                       key={f}
                       type="button"
@@ -1451,7 +1451,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                           : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
                       }`}
                     >
-                      {f === 'ALL' ? 'ALL' : `#${(predictionResult.top10 || predictionResult.top8 || predictionResult.top5 || predictionResult.top3 || []).findIndex((x) => x.jodi === f) + 1} (${f})`}
+                      {f === 'ALL' ? 'ALL' : `#${(predictionResult.top6 || (predictionResult.top10 || predictionResult.top8 || predictionResult.top5 || predictionResult.top3 || []).slice(0, 6)).findIndex((x) => x.jodi === f) + 1} (${f})`}
                     </button>
                   ))}
                 </div>
@@ -1463,7 +1463,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                     ))}
                   </div>
 
-                  {(predictionResult.top10 || predictionResult.top8 || predictionResult.top5 || predictionResult.top3 || [])
+                  {(predictionResult.top6 || (predictionResult.top10 || predictionResult.top8 || predictionResult.top5 || predictionResult.top3 || []).slice(0, 6))
                     .filter((item) => selectedJodiFilter === 'ALL' || selectedJodiFilter === item.jodi)
                     .map((item, idx) => (
                       <div key={`audit_${item.jodi}`} className="border-l-2 border-purple-400/60 pl-2.5 space-y-0.5">

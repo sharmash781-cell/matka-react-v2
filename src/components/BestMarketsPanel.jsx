@@ -378,7 +378,7 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                 cooldownInfo: pred.cooldownInfo || null,
                 topOpens: (pred.topOpens || []).map((x) => x.digit).join(' '),
                 topCloses: (pred.topCloses || []).map((x) => x.digit).join(' '),
-                top10Jodis: (pred.top10 || pred.top8 || pred.top5 || pred.top3 || []).map((x) => x.jodi).join(' · '),
+                top6Jodis: (pred.top6 || (pred.top10 || pred.top8 || pred.top5 || pred.top3 || []).slice(0, 6)).map((x) => x.jodi).join(' · '),
                 jodiSharpInfo: pred.jodiSharpInfo || null
               };
 
@@ -392,8 +392,8 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                 const dayBoth = openEval.pass && closeEval.pass;
                 const dayResult = dayBoth ? 'BOTH' : dayPass ? 'PASS' : 'FAIL';
                 const mlRight = ci.mlGrade === 'SKIP' ? !dayPass : dayPass;
-                const top10List = (pred.top10 || pred.top8 || pred.top5 || pred.top3 || []).map((x) => x.jodi);
-                const jodiExactPass = top10List.includes(actualJodi);
+                const top6List = (pred.top6 || (pred.top10 || pred.top8 || pred.top5 || pred.top3 || []).slice(0, 6)).map((x) => x.jodi);
+                const jodiExactPass = top6List.includes(actualJodi);
                 const avoidOpenPass = avoidOpenArr.length > 0 ? !avoidOpenArr.includes(actualO) : null;
                 const avoidClosePass = avoidCloseArr.length > 0 ? !avoidCloseArr.includes(actualC) : null;
                 const avoidBothPass =
@@ -1109,14 +1109,14 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
               </div>
               <div className="bg-slate-950/75 rounded-xl px-2.5 py-1.5 border border-purple-500/30">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[9px] text-purple-300 font-bold uppercase">Top-10 Jodi</span>
+                  <span className="text-[9px] text-purple-300 font-bold uppercase">Top-6 Jodi</span>
                   {top1.jodiSharpInfo?.isSharp && (
                     <span className="text-[8px] font-black px-1 rounded bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-400/50">
                       🎯 SHARP
                     </span>
                   )}
                 </div>
-                <span className="text-purple-100 font-black block mt-0.5 text-[10px] leading-snug break-words">{top1.top10Jodis}</span>
+                <span className="text-purple-100 font-black block mt-0.5 text-[10.5px] leading-snug break-words">{top1.top6Jodis}</span>
               </div>
             </div>
           </button>
@@ -1813,10 +1813,10 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                           m.jodiExactPass ? 'bg-purple-950/45 border-purple-400/50' : 'bg-slate-900/80 border-slate-800/80'
                         }`}>
                           <span className="block text-[8.5px] text-purple-300 font-bold uppercase">
-                            Top-10 Jodi {m.jodiExactPass ? '★ HIT' : ''} {m.jodiSharpInfo?.isSharp ? '🎯' : ''}
+                            Top-6 Jodi {m.jodiExactPass ? '★ HIT' : ''} {m.jodiSharpInfo?.isSharp ? '🎯' : ''}
                           </span>
-                          <span className="text-slate-200 font-bold text-[9.5px] block mt-0.5 leading-snug break-words">
-                            {m.top10Jodis}
+                          <span className="text-slate-200 font-bold text-[10px] block mt-0.5 leading-snug break-words">
+                            {m.top6Jodis}
                           </span>
                         </div>
                       </div>
@@ -1972,21 +1972,21 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                     </span>
                   </div>
                 </div>
-                {m.top10Jodis && (
+                {m.top6Jodis && (
                   <div className={`mt-1.5 rounded-lg px-2 py-1 font-mono text-[10px] flex items-center justify-between gap-2 border ${
                     m.jodiSharpInfo?.isSharp
                       ? 'bg-fuchsia-950/35 border-fuchsia-500/45'
                       : 'bg-purple-950/30 border-purple-500/25'
                   }`}>
                     <span className="text-[8.5px] text-purple-300 font-bold uppercase shrink-0 flex items-center gap-1">
-                      Top-10 Jodi
+                      Top-6 Jodi
                       {m.jodiSharpInfo?.isSharp && (
                         <span className="px-1 rounded bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-400/55 text-[7.5px] font-black">
                           🎯 SHARP {m.jodiSharpInfo.massPct}%
                         </span>
                       )}
                     </span>
-                    <span className="text-purple-100 font-black text-[10px] text-right leading-snug">{m.top10Jodis}</span>
+                    <span className="text-purple-100 font-black text-[10.5px] text-right leading-snug">{m.top6Jodis}</span>
                   </div>
                 )}
               </button>

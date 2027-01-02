@@ -173,10 +173,11 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
     new Set(top2TotalsRaw.map((d) => cutDigit(d)).filter((cd) => !top2TotalsRaw.includes(cd)))
   );
   const top2MinusTotals = (res.topMinusTotals || []).slice(0, 2).map((x) => x.digit);
-  const top10Items = res.top10 || res.top8 || res.top5 || res.top3 || [];
-  const top10Jodis = top10Items.map((x) => x.jodi);
-  const top8Jodis = top10Jodis;
-  const top3Jodis = top10Jodis;
+  const top6Items = res.top6 || (res.top10 || res.top8 || res.top5 || res.top3 || []).slice(0, 6);
+  const top6Jodis = top6Items.map((x) => x.jodi);
+  const top10Jodis = top6Jodis;
+  const top8Jodis = top6Jodis;
+  const top3Jodis = top6Jodis;
   const jodiSharp = Boolean(res.jodiSharpInfo?.isSharp);
   const jodiMassPct = res.jodiSharpInfo?.massPct ?? null;
   const top2Conds = (res.topConditionPairs || []).slice(0, 2).map((x) => x.condPair);
@@ -235,6 +236,7 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
       top2MinusTotals,
       minusExactPass: false,
       top3Jodis,
+      top6Jodis,
       top8Jodis,
       top10Jodis,
       jodiSharp,
@@ -268,10 +270,10 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
   const totalInfo = getTop2TotalCutInfo(res.topPlusTotals, actualPlusTotal);
   const minusExactPass = top2MinusTotals.includes(actualMinusTotal);
 
-  const jodiTop1Pass = top10Jodis[0] === val;
-  const jodiExactPass = top10Jodis.includes(val);
-  const jodiRevPass = !jodiExactPass && o !== cl && top10Jodis.includes(revJodi);
-  const jodiFamPass = top10Items.some((x) => getJodiFamilyKey(x.open, x.close) === actualFam);
+  const jodiTop1Pass = top6Jodis[0] === val;
+  const jodiExactPass = top6Jodis.includes(val);
+  const jodiRevPass = !jodiExactPass && o !== cl && top6Jodis.includes(revJodi);
+  const jodiFamPass = top6Items.some((x) => getJodiFamilyKey(x.open, x.close) === actualFam);
   const jodiStatus = jodiTop1Pass
     ? 'TOP1'
     : jodiExactPass
@@ -328,6 +330,7 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
     top2MinusTotals,
     minusExactPass,
     top3Jodis,
+    top6Jodis,
     top8Jodis,
     top10Jodis,
     jodiSharp,
