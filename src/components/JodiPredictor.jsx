@@ -40,6 +40,14 @@ const COL_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Col 8'];
 // App-only display cards (NOT sent to Telegram, NOT affecting main engine predictions)
 const DIGIT_SUM_MARKETS = new Set(['SRIDEVI', 'TIME BAZAR', 'SRIDEVI NIGHT']);
 const MILAN_DAY_TOTAL_STEP_MARKETS = new Set(['MILAN DAYY', 'MILAN DAY']);
+const DOUBLE_TOTAL_STEP_MARKETS = new Set([
+  'KALYAN',
+  'KALYAN NIGHT',
+  'MAIN BAZAR',
+  'MAIN BAZAAR',
+  'MILAN NIGHTT',
+  'MILAN NIGHT'
+]);
 
 const findPrevCompletedJodi = (grid, cols, targetRowIdx, targetColIdx) => {
   if (!Array.isArray(grid) || grid.length === 0) return null;
@@ -130,6 +138,44 @@ const computeMilanDayTotalStep = (grid, cols, targetRowIdx, targetColIdx, chartN
       { digit: down2, step: '-2' }
     ],
     formula: `${prev.prevVal} → Total ${total} → +1,+2,-1,-2`
+  };
+};
+
+// KALYAN / KALYAN NIGHT / MAIN BAZAR / MILAN NIGHT app-only card:
+// Yesterday's Jodi → Total T → Double D = (T*2)%10 → One Up (D+1), Cut, One Down (D-1), Cut
+const computeDoubleTotalStep = (grid, cols, targetRowIdx, targetColIdx, chartName) => {
+  const rawKey = (chartName || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s*\(PANA\)$/i, '')
+    .replace(/\s+(?:PANA|PANEL)$/i, '')
+    .trim();
+  if (!DOUBLE_TOTAL_STEP_MARKETS.has(rawKey)) return null;
+
+  const prev = findPrevCompletedJodi(grid, cols, targetRowIdx, targetColIdx);
+  if (!prev) return null;
+
+  const num = parseInt(prev.prevVal, 10);
+  const total = (Math.floor(num / 10) + (num % 10)) % 10;
+  const doubled = (total * 2) % 10;
+  const up = (doubled + 1) % 10;
+  const upCut = (up + 5) % 10;
+  const down = (doubled + 9) % 10;
+  const downCut = (down + 5) % 10;
+
+  return {
+    prevVal: prev.prevVal,
+    prevRowDisplay: prev.prevRow + 1,
+    prevDay: COL_HEADERS[prev.prevCol] || `Col ${prev.prevCol + 1}`,
+    total,
+    doubled,
+    items: [
+      { digit: up, step: '+1', isCut: false },
+      { digit: upCut, step: 'CUT', isCut: true },
+      { digit: down, step: '-1', isCut: false },
+      { digit: downCut, step: 'CUT', isCut: true }
+    ],
+    formula: `${prev.prevVal} → +T ${total} → ×2 = ${doubled} → ${up},${down} + Cut (${upCut},${downCut})`
   };
 };
 
@@ -432,6 +478,13 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
     const tRowIdx = (predictionResult.targetRowDisplay || parseInt(targetRow, 10) || 1) - 1;
     const tColIdx = (predictionResult.targetColDisplay || parseInt(targetCol, 10) || 1) - 1;
     return computeMilanDayTotalStep(activeChart.data, maxCols, tRowIdx, tColIdx, activeChartName);
+  }, [predictionResult, activeChart?.data, maxCols, targetRow, targetCol, activeChartName]);
+
+  const doubleTotalStepInfo = useMemo(() => {
+    if (!predictionResult || predictionResult.empty || !activeChart?.data) return null;
+    const tRowIdx = (predictionResult.targetRowDisplay || parseInt(targetRow, 10) || 1) - 1;
+    const tColIdx = (predictionResult.targetColDisplay || parseInt(targetCol, 10) || 1) - 1;
+    return computeDoubleTotalStep(activeChart.data, maxCols, tRowIdx, tColIdx, activeChartName);
   }, [predictionResult, activeChart?.data, maxCols, targetRow, targetCol, activeChartName]);
 
   const staleStatus = useMemo(() => {
@@ -1255,6 +1308,39 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   </div>
                   <p className="text-[9px] font-mono text-slate-400 text-center">
                     {milanTotalStepInfo.formula}
+                  </p>
+                </div>
+              )}
+
+              {doubleTotalStepInfo && (
+                <div className="glass-panel p-4 rounded-2xl border border-cyan-400/45 bg-slate-950/70 space-y-2.5 shadow-lg">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-cyan-300">Double-Total ±1 Pattern</h3>
+                    <span className="text-[9px] font-mono text-cyan-200/85">
+                      {doubleTotalStepInfo.prevDay}: {doubleTotalStepInfo.prevVal} (+T {doubleTotalStepInfo.total} → {doubleTotalStepInfo.doubled})
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {doubleTotalStepInfo.items.map((item) => (
+                      <div
+                        key={`dtstep_${item.step}_${item.digit}`}
+                        className={`rounded-2xl py-3 text-center font-mono border shadow-md ${
+                          item.isCut
+                            ? 'bg-slate-900/85 border-cyan-500/35 shadow-slate-950/40'
+                            : 'bg-cyan-950/55 border-cyan-400/65 shadow-cyan-950/40'
+                        }`}
+                      >
+                        <span className={`block text-3xl sm:text-4xl font-black leading-none ${item.isCut ? 'text-cyan-300/90' : 'text-cyan-100'}`}>
+                          {item.digit}
+                        </span>
+                        <span className={`block text-[9px] font-bold mt-1 ${item.isCut ? 'text-amber-300/80' : 'text-cyan-300'}`}>
+                          {item.step}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[9px] font-mono text-slate-400 text-center">
+                    {doubleTotalStepInfo.formula}
                   </p>
                 </div>
               )}

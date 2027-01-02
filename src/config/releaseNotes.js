@@ -5,25 +5,21 @@
 //  3) Navbar version badge -> lets anyone reopen the changelog anytime
 
 export const CURRENT_RELEASE = {
-  version: '2.7.1',
-  date: '30 Dec 2026',
-  title: 'Super Clean Mobile AI & Find UI + Fit-to-Screen Charts',
+  version: '2.7.2',
+  date: '02 Jan 2027',
+  title: 'Double-Total ±1 Pattern Card (Kalyan, Kalyan Night, Main Bazar & Milan Night)',
   changes: [
     {
-      tag: 'UI',
-      text: 'Brand-new Super Clean Mobile AI Studio — sleek dark theme, single-row header, 3 clean tabs (Patterns, Analyze, Visual / Draw), swipe pattern cards & collapsible Filter drawer.'
-    },
-    {
-      tag: 'FIX',
-      text: 'Fixed Find Mobile Header Overflow — moved Split / Big Chart / Big Chat cleanly onto its own symmetric row below the market bar so the chart fits 100% edge-to-edge with zero right-side cutoff!'
-    },
-    {
-      tag: 'FIX',
-      text: 'AI Visual Chart 100% Fit-to-Screen — both 5-day and 7-day Pana & Jodi charts now fit edge-to-edge on phones with ZERO horizontal scroll and crisp DPBoss alignment.'
+      tag: 'NEW',
+      text: 'Added Double-Total ±1 Pattern card right below Top-2 Totals for KALYAN, KALYAN NIGHT, MAIN BAZAR & MILAN NIGHT (Yesterday Total → ×2 → +1/-1 & Cuts in big bold digits).'
     },
     {
       tag: 'PRO',
-      text: '1-Tap Expand Full Chart button in AI Studio + Zero-Lag Lazy-Loaded Classic 5-Scanners with 0ms LRU caches.'
+      text: 'Automatically skips market holidays & leave days (e.g. Fri→Mon or Sat→Mon) so the calculation always uses the real previous completed bracket.'
+    },
+    {
+      tag: 'AI',
+      text: 'All 39 Core + Extra charts (including Bahubali, Pushpa, Raja-Rani, Madhur, Supreme, Maharani & Raatrani) now stay auto-synced every 30 minutes.'
     }
   ]
 };
