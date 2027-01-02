@@ -713,6 +713,8 @@ export const computePositionStrictSingleProbs = ({
     otc7Pass: 0,
     top3JodiPass: 0,
     top3JodiRev: 0,
+    top8JodiPass: 0,
+    top8JodiRev: 0,
     top3TotalPass: 0,
     lastDrawMissedBoth: false
   };
@@ -1373,7 +1375,7 @@ export const computePositionStrictSingleProbs = ({
     const rIdx = rankedIndices && rankedIndices.length === 100
       ? rankedIndices
       : Array.from({ length: 100 }, (_, k) => k).sort((a, b) => jodiProbs[b] - jodiProbs[a]);
-    const top3 = rIdx.slice(0, 3).map((jIdx) => {
+    const top8 = rIdx.slice(0, 8).map((jIdx) => {
       const o = Math.floor(jIdx / 10);
       const c = jIdx % 10;
       const jodi = `${o}${c}`;
@@ -1389,6 +1391,7 @@ export const computePositionStrictSingleProbs = ({
         prob: parseFloat((jodiProbs[jIdx] * 100).toFixed(2))
       };
     });
+    const top3 = top8.slice(0, 3);
 
     const plusTotalProbs = new Float64Array(10);
     const minusTotalProbs = new Float64Array(10);
@@ -1443,7 +1446,8 @@ export const computePositionStrictSingleProbs = ({
       topOpens,
       topCloses,
       top3,
-      top1: top3[0] || null,
+      top8,
+      top1: top8[0] || null,
       topPlusTotals,
       topMinusTotals,
       topConditionPairs,
@@ -1592,17 +1596,31 @@ export const computePositionStrictSingleProbs = ({
         }
 
         if (i >= auditStart && curM) {
-          let b1 = -1, b2 = -1, b3 = -1;
-          let s1 = -1, s2 = -1, s3 = -1;
+          const top8Idx = [-1, -1, -1, -1, -1, -1, -1, -1];
+          const top8Sc = [-1, -1, -1, -1, -1, -1, -1, -1];
           for (let j = 0; j < 100; j++) {
             const v = smoothed[j];
-            if (v > s1) { s3 = s2; b3 = b2; s2 = s1; b2 = b1; s1 = v; b1 = j; }
-            else if (v > s2) { s3 = s2; b3 = b2; s2 = v; b2 = j; }
-            else if (v > s3) { s3 = v; b3 = j; }
+            if (v <= top8Sc[7]) continue;
+            let pos = 7;
+            while (pos > 0 && v > top8Sc[pos - 1]) {
+              top8Sc[pos] = top8Sc[pos - 1];
+              top8Idx[pos] = top8Idx[pos - 1];
+              pos--;
+            }
+            top8Sc[pos] = v;
+            top8Idx[pos] = j;
           }
-          const h3 = b1 === curM.idx || b2 === curM.idx || b3 === curM.idx;
+          const h3 = top8Idx[0] === curM.idx || top8Idx[1] === curM.idx || top8Idx[2] === curM.idx;
           if (h3) recentAudit.top3JodiPass++;
-          else if (curM.o !== curM.cl && (b1 === curM.revIdx || b2 === curM.revIdx || b3 === curM.revIdx)) recentAudit.top3JodiRev++;
+          else if (curM.o !== curM.cl && (top8Idx[0] === curM.revIdx || top8Idx[1] === curM.revIdx || top8Idx[2] === curM.revIdx)) recentAudit.top3JodiRev++;
+          let h8 = false;
+          let h8Rev = false;
+          for (let k = 0; k < 8; k++) {
+            if (top8Idx[k] === curM.idx) h8 = true;
+            else if (curM.o !== curM.cl && top8Idx[k] === curM.revIdx) h8Rev = true;
+          }
+          if (h8) recentAudit.top8JodiPass++;
+          else if (h8Rev) recentAudit.top8JodiRev++;
           const ptScores = new Float64Array(10);
           for (let j = 0; j < 100; j++) {
             if (smoothed[j] > 0) ptScores[((j / 10) | 0) + (j % 10) >= 10 ? (((j / 10) | 0) + (j % 10) - 10) : (((j / 10) | 0) + (j % 10))] += Math.pow(Math.max(1e-9, smoothed[j]), 0.82);
@@ -2085,6 +2103,7 @@ export const computePositionStrictJodiPrediction = ({
       top1: null,
       top3: [],
       top5: [],
+      top8: [],
       topOpens: [],
       topCloses: [],
       top4Opens: [],
@@ -2201,9 +2220,10 @@ export const computePositionStrictJodiPrediction = ({
     };
   };
 
-  const top5 = rankedIndices.slice(0, 5).map(formatJodi);
-  const top3 = top5.slice(0, 3);
-  const top1 = top3[0] || null;
+  const top8 = rankedIndices.slice(0, 8).map(formatJodi);
+  const top5 = top8.slice(0, 5);
+  const top3 = top8.slice(0, 3);
+  const top1 = top8[0] || null;
 
   // Top Opens & Top Closes (strictly isolated positions, ALWAYS 2 Mains + 1 Cut, unchanged by Live Open)
   const openSel = selectPairPlusOne(openSingleProb);
@@ -2369,7 +2389,7 @@ export const computePositionStrictJodiPrediction = ({
     `Auto-Learned Last Draw: ${lastCell?.v || '--'} (${COL_HEADERS[lastCell?.c] || `Col ${(lastCell?.c || 0) + 1}`}) → Predicting Week #${targetRowIdx + 1}, ${colHeaderDisplay}`,
     `Per-Market Multi-L2 Scale: Open=${hedgeWeights.topOpenModel} | Close=${hedgeWeights.topCloseModel} (strictly isolated Open vs Close)`,
     ...auditJodiLines,
-    `Last ${recentAudit.n} Draws Audit: Top3 Jodi=${recentAudit.top3JodiPass}P/${recentAudit.n - recentAudit.top3JodiPass}F (+${recentAudit.top3JodiRev} Rev) | Top3 +Total=${recentAudit.top3TotalPass}/${recentAudit.n} | Strict3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}%`,
+    `Last ${recentAudit.n} Draws Audit: Top8 Jodi=${recentAudit.top8JodiPass}P/${recentAudit.n - recentAudit.top8JodiPass}F (+${recentAudit.top8JodiRev} Rev) | Top3 +Total=${recentAudit.top3TotalPass}/${recentAudit.n} | Strict3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}%`,
     `Position Lifts: O→O ${lifts.oo1Lift.toFixed(2)}x (2d ${lifts.oo2Lift.toFixed(2)}x) | C→O ${lifts.co1Lift.toFixed(2)}x | C→C ${lifts.cc1Lift.toFixed(2)}x (2d ${lifts.cc2Lift.toFixed(2)}x) | O→C ${lifts.oc1Lift.toFixed(2)}x | EqDouble ${sameDayEqLift.toFixed(2)}x`,
     `Last ${recentAudit.n} Draws Top-3 Audit: Strict3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.anyDirect) / recentAudit.n).toFixed(0) : 0}% (${recentAudit.anyDirect}P/${recentAudit.n - recentAudit.anyDirect}F) | OTC3(2M+1C)=${recentAudit.n ? ((100 * recentAudit.otc3Pass) / recentAudit.n).toFixed(0) : 0}% | O→O ${recentAudit.openDirect} vs O→C ${recentAudit.openRev} | C→C ${recentAudit.closeDirect} vs C→O ${recentAudit.closeRev}`,
     `Condition & Totals: Top Cond ${topConditionPairs[0]?.condPair} (${topConditionPairs[0]?.jodis.join('/')}) | +Total ${topPlusTotals[0]?.digit} (${topPlusTotals[0]?.prob}%) | -Total ${topMinusTotals[0]?.digit} (${topMinusTotals[0]?.prob}%)`
@@ -2398,6 +2418,7 @@ export const computePositionStrictJodiPrediction = ({
     top1,
     top3,
     top5,
+    top8,
     topOpens,
     topCloses,
     top4Opens,

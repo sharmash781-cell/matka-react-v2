@@ -5,21 +5,21 @@
 //  3) Navbar version badge -> lets anyone reopen the changelog anytime
 
 export const CURRENT_RELEASE = {
-  version: '2.7.2',
+  version: '2.7.3',
   date: '02 Jan 2027',
-  title: 'Double-Total ±1 Pattern Card (Kalyan, Kalyan Night, Main Bazar & Milan Night)',
+  title: 'Top 8 Jodis Across All Engines, Best Markets, Testing & Telegram',
   changes: [
     {
-      tag: 'NEW',
-      text: 'Added Double-Total ±1 Pattern card right below Top-2 Totals for KALYAN, KALYAN NIGHT, MAIN BAZAR & MILAN NIGHT (Yesterday Total → ×2 → +1/-1 & Cuts in big bold digits).'
-    },
-    {
       tag: 'PRO',
-      text: 'Automatically skips market holidays & leave days (e.g. Fri→Mon or Sat→Mon) so the calculation always uses the real previous completed bracket.'
+      text: 'Upgraded Top 3 Jodis → Top 8 Position-Strict Jodis across EVERY Jodi engine, Predictor screen (clean 2×4 mobile / 4×2 desktop grid), Copy button & Anti-Reversal Audit.'
     },
     {
       tag: 'AI',
-      text: 'All 39 Core + Extra charts (including Bahubali, Pushpa, Raja-Rani, Madhur, Supreme, Maharani & Raatrani) now stay auto-synced every 30 minutes.'
+      text: 'Best Markets & 50D Testing Results now display and audit all Top-8 Jodis (with exact, reverse & family hit tracking).'
+    },
+    {
+      tag: 'NEW',
+      text: 'Telegram Bot & Live Open/Close Alerts now show all Top 8 Jodis automatically across all 31 markets!'
     }
   ]
 };

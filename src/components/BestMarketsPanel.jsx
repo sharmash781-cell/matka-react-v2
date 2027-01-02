@@ -378,7 +378,7 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                 cooldownInfo: pred.cooldownInfo || null,
                 topOpens: (pred.topOpens || []).map((x) => x.digit).join(' '),
                 topCloses: (pred.topCloses || []).map((x) => x.digit).join(' '),
-                top3Jodis: (pred.top3 || []).map((x) => x.jodi).join(' · ')
+                top8Jodis: (pred.top8 || pred.top5 || pred.top3 || []).map((x) => x.jodi).join(' · ')
               };
 
               if (cls.status === 'COMPLETED_TODAY') {
@@ -391,8 +391,8 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                 const dayBoth = openEval.pass && closeEval.pass;
                 const dayResult = dayBoth ? 'BOTH' : dayPass ? 'PASS' : 'FAIL';
                 const mlRight = ci.mlGrade === 'SKIP' ? !dayPass : dayPass;
-                const top3List = (pred.top3 || []).map((x) => x.jodi);
-                const jodiExactPass = top3List.includes(actualJodi);
+                const top8List = (pred.top8 || pred.top5 || pred.top3 || []).map((x) => x.jodi);
+                const jodiExactPass = top8List.includes(actualJodi);
                 const avoidOpenPass = avoidOpenArr.length > 0 ? !avoidOpenArr.includes(actualO) : null;
                 const avoidClosePass = avoidCloseArr.length > 0 ? !avoidCloseArr.includes(actualC) : null;
                 const avoidBothPass =
@@ -1100,8 +1100,8 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                 </span>
               </div>
               <div className="bg-slate-950/75 rounded-xl px-2.5 py-1.5 border border-purple-500/30">
-                <span className="text-[9px] text-purple-300 font-bold uppercase block">Top-3 Jodi</span>
-                <span className="text-purple-100 font-black truncate block mt-0.5">{top1.top3Jodis}</span>
+                <span className="text-[9px] text-purple-300 font-bold uppercase block">Top-8 Jodi</span>
+                <span className="text-purple-100 font-black block mt-0.5 text-[10px] leading-snug break-words">{top1.top8Jodis}</span>
               </div>
             </div>
           </button>
@@ -1798,10 +1798,10 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                           m.jodiExactPass ? 'bg-purple-950/45 border-purple-400/50' : 'bg-slate-900/80 border-slate-800/80'
                         }`}>
                           <span className="block text-[8.5px] text-purple-300 font-bold uppercase">
-                            Top-3 Jodi {m.jodiExactPass ? '★ HIT' : ''}
+                            Top-8 Jodi {m.jodiExactPass ? '★ HIT' : ''}
                           </span>
-                          <span className="text-slate-200 font-bold text-[10px] block mt-0.5 truncate">
-                            {m.top3Jodis}
+                          <span className="text-slate-200 font-bold text-[9.5px] block mt-0.5 leading-snug break-words">
+                            {m.top8Jodis}
                           </span>
                         </div>
                       </div>
@@ -1957,6 +1957,12 @@ export const BestMarketsPanel = ({ onSelectMarket }) => {
                     </span>
                   </div>
                 </div>
+                {m.top8Jodis && (
+                  <div className="mt-1.5 bg-purple-950/30 border border-purple-500/25 rounded-lg px-2 py-1 font-mono text-[10px] flex items-center justify-between gap-2">
+                    <span className="text-[8.5px] text-purple-300 font-bold uppercase shrink-0">Top-8 Jodi</span>
+                    <span className="text-purple-100 font-black text-[10px] text-right leading-snug">{m.top8Jodis}</span>
+                  </div>
+                )}
               </button>
             );
           })}

@@ -541,7 +541,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
               <KpiCard
                 label={`Jodi Charts (${jodiKeys.length})`}
                 value={`${aggJodi.dayPass}P / ${aggJodi.dayFail}F`}
-                sub={`${aggJodi.dayPassPct}% (2-Fam) • Both: ${aggJodi.dayBoth} • Jodi-3: ${aggJodi.jodiExactPass}`}
+                sub={`${aggJodi.dayPassPct}% (2-Fam) • Both: ${aggJodi.dayBoth} • Jodi-8: ${aggJodi.jodiExactPass}`}
                 accent="border-emerald-500/35"
                 valueClass={pctTone(aggJodi.dayPassPct)}
               />
@@ -591,7 +591,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                 valueClass="text-amber-300"
               />
               <KpiCard
-                label="Top-3 Brackets"
+                label="Top-8 Brackets"
                 value={`${aggJodi.jodiExactPass}/${aggJodi.n}`}
                 sub={`Exact ${aggJodi.jodiExactPct}% • #1: ${aggJodi.jodiTop1Pass} • Rev: ${aggJodi.jodiRevPass} • Fam: ${aggJodi.jodiFamPass}`}
                 accent="border-purple-500/35"
@@ -694,7 +694,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                       <th className="py-3 px-3 text-center">Close</th>
                       <th className="py-3 px-3 text-center">Both</th>
                       <th className="py-3 px-3 text-center">Top-2 +Total</th>
-                      <th className="py-3 px-3 text-center">Top-3 Jodi</th>
+                      <th className="py-3 px-3 text-center">Top-8 Jodi</th>
                       <th className="py-3 px-3 text-center">ML Play</th>
                       <th className="py-3 px-4 text-right">Details</th>
                     </tr>
@@ -1176,7 +1176,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                     valueClass="text-amber-300"
                   />
                   <KpiCard
-                    label="Top-3 Jodis"
+                    label="Top-8 Jodis"
                     value={`${selectedResult.summary.jodiExactPass}/${selectedResult.summary.n}`}
                     sub={`#1:${selectedResult.summary.jodiTop1Pass} • Rev:${selectedResult.summary.jodiRevPass} • F8:${selectedResult.summary.jodiFamPass}`}
                     accent="border-purple-500/35"
@@ -1399,8 +1399,8 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                                 status={rec.jodiStatus}
                                 text={
                                   rec.isOpenOnly
-                                    ? `Top-3 (${rec.top3Jodis.join(',')}): ⏳ Wait`
-                                    : `Top-3 (${rec.top3Jodis.join(',')}): ${rec.jodiExactPass ? '✓ Hit' : rec.jodiRevPass ? '↺ Rev' : rec.jodiFamPass ? 'Fam' : '✕'}`
+                                    ? `Top-8 (${(rec.top8Jodis || rec.top3Jodis || []).join(',')}): ⏳ Wait`
+                                    : `Top-8 (${(rec.top8Jodis || rec.top3Jodis || []).join(',')}): ${rec.jodiExactPass ? '✓ Hit' : rec.jodiRevPass ? '↺ Rev' : rec.jodiFamPass ? 'Fam' : '✕'}`
                                 }
                               />
                             ) : (
@@ -1463,7 +1463,7 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Close Top 3 (+Cut)</th>
                           <th className="py-2.5 px-2 text-center">Close</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Top-2 +Total</th>
-                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Top-3 Brackets</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Top-8 Brackets</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">Day Result</th>
                           <th className="py-2.5 px-3 text-center whitespace-nowrap">ML Result</th>
                         </tr>
@@ -1613,9 +1613,9 @@ export const TestingResults = ({ initialMode = 'jodi', initialChartKey = null, i
                                 />
                               </div>
                             </td>
-                            <td className="py-2 px-3 text-center whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1 mb-0.5">
-                                {row.top3Jodis.map((j) => (
+                            <td className="py-2 px-3 text-center">
+                              <div className="inline-flex flex-wrap justify-center items-center gap-1 mb-0.5 max-w-[140px]">
+                                {(row.top8Jodis || row.top3Jodis || []).map((j) => (
                                   <span
                                     key={`bj_${j}`}
                                     className={`px-1 rounded ${

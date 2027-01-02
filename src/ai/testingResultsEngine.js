@@ -173,8 +173,9 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
     new Set(top2TotalsRaw.map((d) => cutDigit(d)).filter((cd) => !top2TotalsRaw.includes(cd)))
   );
   const top2MinusTotals = (res.topMinusTotals || []).slice(0, 2).map((x) => x.digit);
-  const top3Items = res.top3 || (res.top5 || []).slice(0, 3);
-  const top3Jodis = top3Items.map((x) => x.jodi);
+  const top8Items = res.top8 || res.top5 || res.top3 || [];
+  const top8Jodis = top8Items.map((x) => x.jodi);
+  const top3Jodis = top8Jodis;
   const top2Conds = (res.topConditionPairs || []).slice(0, 2).map((x) => x.condPair);
   const ci = res.confidenceInfo || null;
   const mlGrade = ci?.mlGrade || null;
@@ -231,6 +232,7 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
       top2MinusTotals,
       minusExactPass: false,
       top3Jodis,
+      top8Jodis,
       jodiTop1Pass: false,
       jodiExactPass: false,
       jodiRevPass: false,
@@ -260,10 +262,10 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
   const totalInfo = getTop2TotalCutInfo(res.topPlusTotals, actualPlusTotal);
   const minusExactPass = top2MinusTotals.includes(actualMinusTotal);
 
-  const jodiTop1Pass = top3Jodis[0] === val;
-  const jodiExactPass = top3Jodis.includes(val);
-  const jodiRevPass = !jodiExactPass && o !== cl && top3Jodis.includes(revJodi);
-  const jodiFamPass = top3Items.some((x) => getJodiFamilyKey(x.open, x.close) === actualFam);
+  const jodiTop1Pass = top8Jodis[0] === val;
+  const jodiExactPass = top8Jodis.includes(val);
+  const jodiRevPass = !jodiExactPass && o !== cl && top8Jodis.includes(revJodi);
+  const jodiFamPass = top8Items.some((x) => getJodiFamilyKey(x.open, x.close) === actualFam);
   const jodiStatus = jodiTop1Pass
     ? 'TOP1'
     : jodiExactPass
@@ -320,6 +322,7 @@ const buildJodiRowRecord = (cell, idx, res, dates) => {
     top2MinusTotals,
     minusExactPass,
     top3Jodis,
+    top8Jodis,
     jodiTop1Pass,
     jodiExactPass,
     jodiRevPass,

@@ -444,7 +444,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
       `Week #${r.targetRowDisplay} • ${r.colHeaderDisplay}`,
       '',
       `TOP #1 JODI: ${r.top1.jodi} (O:${r.top1.open} C:${r.top1.close} | +T:${r.top1.plusTotal} -T:${r.top1.minusTotal} CN:${r.top1.condPair})`,
-      `TOP 3 JODIS: ${(r.top3 || r.top5.slice(0, 3)).map((x) => x.jodi).join(', ')}`,
+      `TOP 8 JODIS: ${(r.top8 || r.top5 || r.top3 || []).map((x) => x.jodi).join(', ')}`,
       `OPEN (TOP 3 • 2 Mains + 1 Cut): ${r.topOpens.map((x) => x.role === 'CUT' ? `${x.digit}[cut ${x.pairWith}]` : x.digit).join(', ')}`,
       `CLOSE (TOP 3 • 2 Mains + 1 Cut): ${r.topCloses.map((x) => x.role === 'CUT' ? `${x.digit}[cut ${x.pairWith}]` : x.digit).join(', ')}`,
       `TOP TOTALS (+T): ${(r.topPlusTotals || []).slice(0, 2).map((x) => x.digit).join(', ')}`,
@@ -820,7 +820,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
               profile.marketKey === 'SRIDEVI'
                 ? 'Running SRIDEVI 50/50 Blend (Multi-L2 + 5-Model Hedge) + Jodi Engine...'
                 : `Running ${profile.marketKey} 50/50 Blend (Multi-L2 + 5-Model Hedge) & 4-Expert Jodi...`,
-              'Ranking Top 3 Jodis, +Total/-Total, Open/Close Singles & Condition pairs...'
+              'Ranking Top 8 Jodis, +Total/-Total, Open/Close Singles & Condition pairs...'
             ].map((label, idx) => {
               const done = scanStep > idx;
               const active = scanStep === idx;
@@ -1347,11 +1347,11 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
             </div>
           </div>
 
-          {/* TOP 3 HIGH-PROBABILITY JODIS */}
+          {/* TOP 8 HIGH-PROBABILITY JODIS */}
           <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-purple-500/35 space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="text-sm font-black uppercase tracking-wider text-purple-300 flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-400" /> Top 3 Position-Strict Jodis
+                <Trophy className="w-4 h-4 text-amber-400" /> Top 8 Position-Strict Jodis
               </h3>
               <span className="text-[10px] font-mono text-slate-400">
                 {predictionResult.jodiPatternHedge?.isDedicatedMarketEngine
@@ -1359,18 +1359,20 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                   : 'Pattern-Hedge ranked • exact Open & Close order'}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              {(predictionResult.top3 || predictionResult.top5.slice(0, 3)).map((item, idx) => (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+              {(predictionResult.top8 || predictionResult.top5 || predictionResult.top3 || []).map((item, idx) => (
                 <div
                   key={item.jodi}
-                  className={`p-2.5 sm:p-4 rounded-2xl border text-center space-y-1.5 transition ${
+                  className={`p-2.5 sm:p-3.5 rounded-2xl border text-center space-y-1.5 transition ${
                     idx === 0
                       ? 'bg-gradient-to-b from-pink-950/55 to-purple-950/55 border-pink-400/65 shadow-lg'
+                      : idx < 3
+                      ? 'bg-slate-950/80 border-purple-500/40 hover:border-purple-400/65'
                       : 'bg-slate-950/65 border-slate-800 hover:border-blue-500/40'
                   }`}
                 >
                   <div className="flex items-center justify-between text-[9px] font-mono">
-                    <span className={`px-2 py-0.5 rounded-full font-black ${idx === 0 ? 'bg-pink-500 text-white' : 'bg-slate-800 text-slate-300'}`}>
+                    <span className={`px-2 py-0.5 rounded-full font-black ${idx === 0 ? 'bg-pink-500 text-white' : idx < 3 ? 'bg-purple-500/25 text-purple-200 border border-purple-400/40' : 'bg-slate-800 text-slate-300'}`}>
                       #{idx + 1}
                     </span>
                     <span className="text-purple-300 font-bold">{item.matchPct}%</span>
@@ -1403,7 +1405,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                 </span>
                 {audit?.n > 0 && (
                   <span className="text-[10px] font-mono bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 px-2 py-0.5 rounded-full">
-                    Last {audit.n}: Any3 {directAnyPct}% • J3: {audit.top3JodiPass || 0}/{audit.n} • O→O {audit.openDirect}v{audit.openRev} • C→C {audit.closeDirect}v{audit.closeRev}
+                    Last {audit.n}: Any3 {directAnyPct}% • J8: {audit.top8JodiPass ?? audit.top3JodiPass ?? 0}/{audit.n} • O→O {audit.openDirect}v{audit.openRev} • C→C {audit.closeDirect}v{audit.closeRev}
                   </span>
                 )}
               </div>
@@ -1415,7 +1417,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
             {showAudit && (
               <div className="px-5 pb-5 space-y-3 border-t border-slate-800/80 pt-3">
                 <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
-                  {['ALL', ...(predictionResult.top3 || predictionResult.top5.slice(0, 3)).map((x) => x.jodi)].map((f) => (
+                  {['ALL', ...(predictionResult.top8 || predictionResult.top5 || predictionResult.top3 || []).map((x) => x.jodi)].map((f) => (
                     <button
                       key={f}
                       type="button"
@@ -1426,7 +1428,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                           : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
                       }`}
                     >
-                      {f === 'ALL' ? 'ALL' : `#${(predictionResult.top3 || predictionResult.top5.slice(0, 3)).findIndex((x) => x.jodi === f) + 1} (${f})`}
+                      {f === 'ALL' ? 'ALL' : `#${(predictionResult.top8 || predictionResult.top5 || predictionResult.top3 || []).findIndex((x) => x.jodi === f) + 1} (${f})`}
                     </button>
                   ))}
                 </div>
@@ -1438,7 +1440,7 @@ export const JodiPredictor = ({ onOpenTesting } = {}) => {
                     ))}
                   </div>
 
-                  {(predictionResult.top3 || predictionResult.top5.slice(0, 3))
+                  {(predictionResult.top8 || predictionResult.top5 || predictionResult.top3 || [])
                     .filter((item) => selectedJodiFilter === 'ALL' || selectedJodiFilter === item.jodi)
                     .map((item, idx) => (
                       <div key={`audit_${item.jodi}`} className="border-l-2 border-purple-400/60 pl-2.5 space-y-0.5">
